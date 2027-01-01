@@ -1,0 +1,236 @@
+[
+  {
+    "t": "AVALON",
+    "n": "Avalon Technologies",
+    "day": "2026-11-13",
+    "filed": "2026-11-19",
+    "metric": "FY27 revenue growth",
+    "old": "26–30%",
+    "new": "Around 30%",
+    "note": "About 2 pp above the 28% midpoint. The 26% floor was never the whole target. Doubling by FY29 is a separate goal.",
+    "quote": "given our strong H1 performance and healthy order book, we are raising our FY27 revenue growth guidance to around 30%, from 26 to 30% earlier.",
+    "url": "https://www.avalontec.com/investor/weblink/Avalon-Technologies-Earning-call-Transcript-Q2-FY27.pdf#page=5"
+  },
+  {
+    "t": "SAHASRA",
+    "n": "Sahasra Electronic Solutions",
+    "day": "2026-11-21",
+    "filed": "2026-11-25",
+    "metric": "FY27 post-merger revenue",
+    "old": "Scope unverified",
+    "new": "₹300–325 Cr",
+    "note": "Do not mix group revenue with ₹200 Cr excluding mergers. The 10–12% PAT discussion on p. 16 differs from the medium-term standalone EBITDA floor of 15% on p. 6.",
+    "quote": "at a consolidated level post merger was Rs.325 Crores or so, anywhere between Rs.300 Crores to Rs.325 Crores and FY2028",
+    "url": "https://nsearchives.nseindia.in/corporate/SAHASRA_25112026152713_final_transcipt.pdf#page=18"
+  },
+  {
+    "t": "BANKBARODA",
+    "n": "Bank of Baroda",
+    "day": "2026-10-30",
+    "filed": "2026-11-04",
+    "metric": "FY27 credit and deposit growth",
+    "old": "12–14% · 10–12%",
+    "new": "13–15% · 11–13%",
+    "note": "Each midpoint rose 100 bp. Credit cost stayed below 0.6% on p. 22.",
+    "quote": "on the credit growth from 12 to 14% guidance, we are upsizing that to 13 to 15%. Similarly, the deposit guidance we had given 10 to 12% we are upsizing that to 11 to 13%.",
+    "url": "https://nsearchives.nseindia.in/corporate/BANKBARODA_04112026175646_SEQ2MMAMT.pdf#page=6",
+    "pairs": [
+      [
+        "Credit growth",
+        12,
+        14,
+        13,
+        15
+      ],
+      [
+        "Deposit growth",
+        10,
+        12,
+        11,
+        13
+      ]
+    ]
+  },
+  {
+    "t": "GODREJPROP",
+    "n": "Godrej Properties",
+    "day": "2026-10-23",
+    "filed": "2026-10-27",
+    "metric": "FY27 bookings",
+    "old": "₹39,000 Cr",
+    "new": "Hopes to cross ₹40,000 Cr",
+    "note": "The threshold is 2.56% higher. Management described an ambition to beat guidance, without confirming a new floor.",
+    "quote": "We hope to cross INR40,000 crores this year.",
+    "url": "https://nsearchives.nseindia.in/corporate/GODREJPROP_27102026171202_SEIntimationTranscript.pdf#page=9",
+    "priorQuote": "the INR39,000 crores bookings, INR24,000 crores collection",
+    "priorUrl": "https://nsearchives.nseindia.in/corporate/GODREJPROP_06082026173005_SEIntimationTranscript.pdf#page=11"
+  },
+  {
+    "t": "TDPOWERSYS",
+    "n": "TD Power Systems",
+    "day": "2026-11-13",
+    "filed": "2026-11-19",
+    "metric": "FY27 sales",
+    "old": "₹2,600 Cr",
+    "new": "₹2,900–3,000 Cr",
+    "note": "The August call supplies the missing comparator. ₹2,950 Cr midpoint implies +₹350 Cr (+13.46%, endpoints +11.54% and +15.38%) if scope matches. Confirm basis before ranking. FY28 is separate.",
+    "quote": "We revised our final guidance for FY27, our final guidance to INR2,900 crores- INR3,000 crores",
+    "url": "https://nsearchives.nseindia.in/corporate/TDPOWERSYS_19112026173453_CL_-_Transcript_-_sg.pdf#page=4",
+    "priorQuote": "we revised our guidance for FY '27 at INR2,600 crores",
+    "priorUrl": "https://nsearchives.nseindia.in/corporate/TDPOWERSYS_18082026131351_Transcript_-_sg.pdf#page=4"
+  },
+  {
+    "t": "KMEW",
+    "n": "Knowledge Marine & Engineering Works",
+    "day": "2026-11-06",
+    "filed": "2026-11-16",
+    "metric": "FY27 sales growth",
+    "old": "60% reference",
+    "new": "80% outlook",
+    "note": "An indicative 20 pp step, conditional on inflows. The earlier call described potential above 60%. No exact percentage revision from a floor.",
+    "quote": "It was revised upward to 60%. And with the current order inflow and the expected inflow, we can look to revise it upwards to 80%.",
+    "url": "https://nsearchives.nseindia.in/corporate/KMEW_16112026182103_Earnings_Call_-_Transcript-s.pdf#page=12"
+  },
+  {
+    "t": "ACMESOLAR",
+    "n": "ACME Solar Holdings",
+    "day": "2026-10-29",
+    "filed": "2026-11-04",
+    "metric": "FY27 BESS commissioning",
+    "old": "10 GWh",
+    "new": "More than 12 GWh",
+    "note": "Over 20% higher. The 2030 roadmap separately lifts generation capacity from 10 to 15 GW and storage from 25 to 50 GWh.",
+    "quote": "BESS commissioning guidance raised from 10 gigawatt- hour to more than 12 gigawatt-hour, driven by our early deployment strategy.",
+    "url": "https://nsearchives.nseindia.in/corporate/ACMECS_04112026191833_intimation04112026m.pdf#page=4"
+  },
+  {
+    "t": "EMCURE",
+    "n": "Emcure Pharmaceuticals",
+    "day": "2026-11-03",
+    "filed": "2026-11-06",
+    "metric": "FY27 revenue growth",
+    "old": "Mid-teens",
+    "new": "Above 20%",
+    "note": "No precise old rate. EBITDA margin improvement is toward the upper end of 75–100 bp, a change in margin rather than a margin level.",
+    "quote": "We now expect revenue growth to exceed 20% compared to mid-teens mentioned earlier. EBITDA margin improvement for the year is now expected to be at the upper end of our guidance range of 75 to 100 basis points.",
+    "url": "https://nsearchives.nseindia.in/corporate/EMCURE_06112026164953_TranscriptofEarningCallQ2FY27.pdf#page=5"
+  },
+  {
+    "t": "AGARWALEYE",
+    "n": "Dr. Agarwal’s Health Care",
+    "day": "2026-11-05",
+    "filed": "2026-11-11",
+    "metric": "FY27 new facilities",
+    "old": "60 total · 40 surgical",
+    "new": "65 total · 55 surgical",
+    "note": "Total additions +8.33%. Surgical sites are included. Capex was raised from ₹400 to ₹500 Cr on p. 7. Check utilisation as new sites open.",
+    "quote": "We are now targeting an addition of 65 new facilities during the year, which includes 55 new surgical facilities as against the earlier guidance of 60 facilities, which included 40 surgical centers.",
+    "url": "https://nsearchives.nseindia.in/corporate/DRAGARWALS_11112026151449_C056_Transcript_SE.pdf#page=6"
+  },
+  {
+    "t": "FEDFINA",
+    "n": "Fedbank Financial Services",
+    "day": "2026-10-15",
+    "filed": "2026-10-22",
+    "metric": "AUM growth and ROA",
+    "old": "Existing targets",
+    "new": "Unchanged",
+    "note": "Management explicitly denied a revision. The question about a possible upgrade is not evidence of one.",
+    "quote": "I have not revised the AUM guidance or the ROA",
+    "url": "https://nsearchives.nseindia.in/corporate/FEDFINA_22102026192128_SEIntimationInvestormeettranscriptsigned.pdf#page=15"
+  },
+  {
+    "t": "GPPL",
+    "n": "Gujarat Pipavav Port",
+    "day": "2026-11-05",
+    "filed": null,
+    "metric": "FY27 EBIT growth",
+    "old": "20–24%",
+    "new": "22–26%",
+    "note": "The midpoint moved from 22% to 24%, up 2 pp. Container volume is a separate forecast.",
+    "quote": "we increase our EBIT growth outlook to 22% to 26% for the full year.",
+    "url": "https://cms-cd.apmterminals.com/pipavav/-/media/mainsite/asia-and-pacific/Pipavav/investors-quarterly-results/fy-2027/q-2-fy-2027/Transcript.pdf?rev=80cb5f306e7c40978dc02718e1028164&hash=693F118887C6A86BF5FF22859A21A526#page=1",
+    "priorQuote": "an overall EBIT growth between 20 and 24% year on year.",
+    "priorUrl": "https://cms-cd.apmterminals.com/pipavav/-/media/mainsite/asia-and-pacific/Pipavav/investors-quarterly-results/fy-2027/q-1-fy-2027/Transcript.pdf?rev=49f624401eb74e78acade648a702f691&hash=18192D20C5764CA9E8662762E70DB8BD#page=1",
+    "pairs": [
+      [
+        "EBIT growth",
+        20,
+        24,
+        22,
+        26
+      ]
+    ]
+  },
+  {
+    "t": "JSFB",
+    "n": "Jana Small Finance Bank",
+    "day": "2026-10-23",
+    "filed": "2026-10-29",
+    "metric": "FY27 PAT growth",
+    "old": "80%",
+    "new": "100%",
+    "note": "Up 20 pp. The company cited H1 profit matching the prior full year. This is separate from advances and deposits.",
+    "quote": "Guidance has been revised from 80% in PAT growth to 100% in PAT growth",
+    "url": "https://nsearchives.nseindia.in/corporate/sanath_rao_janabank_com_29102026153629_Transcript.pdf#page=8",
+    "pairs": [
+      [
+        "Net profit growth",
+        80,
+        80,
+        100,
+        100
+      ]
+    ]
+  },
+  {
+    "t": "MHRIL",
+    "n": "Mahindra Holidays & Resorts India",
+    "day": "2026-10-21",
+    "filed": "2026-10-27",
+    "metric": "Gross room additions",
+    "old": "About 1,000 in FY27",
+    "new": "About 1,000 over six months",
+    "note": "Different horizons. No confirmed upgrade. Membership upgrades are sales activity.",
+    "quote": "on track to add about 1,000 gross keys in the next 6 months.",
+    "url": "https://nsearchives.nseindia.in/corporate/MHRIL_27102026112716_SE_Intimation_Transcript_Earnings_Call.pdf#page=4",
+    "priorQuote": "we expect to add about 1,000 keys at the gross level.",
+    "priorUrl": "https://nsearchives.nseindia.in/corporate/MHRIL_28072026132656_SE_Intimation.pdf#page=4"
+  },
+  {
+    "t": "MUTHOOTFIN",
+    "n": "Muthoot Finance",
+    "day": "2026-10-31",
+    "filed": "2026-10-31",
+    "metric": "FY27 gold loan growth",
+    "old": "Unverified",
+    "new": "Upward by an additional 10%",
+    "note": "The release confirms direction. An exact endpoint and whether the change is relative or in points remain unverified.",
+    "quote": "We are also revising our gold loan growth guidance for FY27 upward by an additional 10%.",
+    "url": "https://nsearchives.nseindia.in/corporate/MUTHOOTFIN_31102026152912_MFIN_Press_Release_Final_SD.pdf#page=8"
+  },
+  {
+    "t": "KISSHT",
+    "n": "OnEMI Technology Solutions",
+    "day": "2026-10-29",
+    "filed": "2026-11-04",
+    "metric": "FY27 AUM growth",
+    "old": "40%+",
+    "new": "60%+",
+    "note": "The stated minimum increased by 20 pp. Both targets are open-ended. Impairment cost guidance is independent.",
+    "quote": "we are raising our FY27 AUM growth guidance from 40% plus to 60% plus.",
+    "url": "https://nsearchives.nseindia.in/corporate/ONEMI_04112026152235_Earningscalltranscript_.pdf#page=6"
+  },
+  {
+    "t": "SANATHAN",
+    "n": "Sanathan Textiles",
+    "day": "2026-11-05",
+    "filed": "2026-11-09",
+    "metric": "FY27 EBITDA",
+    "old": "About ₹520–540 Cr",
+    "new": "Above ₹560 Cr",
+    "note": "More than ₹30 Cr above the old midpoint. See the prior range on p. 13. The open upper bound prevents an exact midpoint revision.",
+    "quote": "We are also now talking about north of INR560 crores as the EBITDA target for the year.",
+    "url": "https://nsearchives.nseindia.in/corporate/SANATHAN_09112026145646_Earnings_Call_transcript_November_05_2026.pdf#page=14"
+  }
+]

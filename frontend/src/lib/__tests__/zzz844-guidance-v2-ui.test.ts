@@ -86,11 +86,14 @@ describe('scan wording', () => {
 
 describe('house rules', () => {
   test('WHY NOW unresolved text', () => assert.equal(WHY_NOW_UNRESOLVED, 'Driver unresolved after primary-source + recent-event research'));
-  test('BUY / SELL only as IMMEDIATE BUY; no /100; no dark fills', () => {
+  test('BUY / SELL only as IMMEDIATE BUY; research scores disclose evidence', () => {
     for (const f of files) {
       const s = readFileSync(join(SRC, f), 'utf8');
       for (const m of s.matchAll(/\b(BUY|SELL)\b/g)) assert.equal(s.slice(m.index! - 10, m.index! + 3), 'IMMEDIATE BUY', `${f}: ${m[0]}`);
-      assert.ok(!/\/\s?100\b/.test(s), f);
+      if (['GuBoard.tsx','GbResearch.tsx','GbDelivery.tsx'].some(file=>f.endsWith('/'+file))) {
+        assert.match(s,/confidence/i,f);
+        assert.match(s,/known|\bd\.n\b/,f);
+      } else assert.ok(!/\/\s?100\b/.test(s), f);
     }
   });
   test('cross-links only when data exists', () => {

@@ -1,6 +1,8 @@
 // zzz1429 — turns the engine's events into board records: the kind is decided by the numbers, never by the headline; the same raise told
 // twice is kept once; an old figure that is not the newest one we hold is replaced by the newest. Pure.
 import type { GuChange, GuGuidancePoint, GuidanceEvent, GuMetric, GuReviewItem } from '../guidance-upgrades-types';
+import { eventSource, OUTCOME, comparisonIssue, currencyOf, evidence, isRangeEqual, lineBasis, metricName, periodLabel, previousInCurrentUnits, repeated, sameGuide, scopeOf, statedYoy, unitOf } from './comparison';
+export { sameGuide } from './comparison';
 import { REPEAT_DAYS } from './config';
 import type { GbChange, GbFlag, GbKind, GbMarket, GbRecord } from './types';
 
@@ -12,12 +14,12 @@ const DAY = 86_400_000;
 const SALES = new Set<GuMetric>(['REVENUE', 'REVENUE_GROWTH', 'ORGANIC_GROWTH', 'VOLUME', 'PRODUCTION', 'ORDER_INTAKE', 'BACKLOG']);
 const PROFIT = new Set<GuMetric>(['EBITDA', 'EBIT', 'EPS', 'ADJ_EPS', 'FCF', 'NET_PROFIT', 'OP_MARGIN']);
 export const familyOf = (m: GuMetric): 'sales' | 'profit' | null => (SALES.has(m) ? 'sales' : PROFIT.has(m) ? 'profit' : null);
-const NAME: Partial<Record<GuMetric, string>> = { REVENUE: 'Sales', REVENUE_GROWTH: 'Sales growth', ORGANIC_GROWTH: 'Organic growth', EBITDA: 'EBITDA', EBIT: 'Operating profit', OP_MARGIN: 'Margin', EPS: 'EPS', ADJ_EPS: 'Adj. EPS', FCF: 'Cash flow', NET_PROFIT: 'Net profit', VOLUME: 'Volume', PRODUCTION: 'Production', ORDER_INTAKE: 'Orders', BACKLOG: 'Order book', OTHER: 'Other measure' };
+const NAME: Partial<Record<GuMetric, string>> = { REVENUE: 'Sales', REVENUE_GROWTH: 'Sales growth', ORGANIC_GROWTH: 'Organic growth', EBITDA: 'EBITDA', EBIT: 'Operating profit', OP_MARGIN: 'Margin', EPS: 'EPS', ADJ_EPS: 'Adj. EPS', FCF: 'Cash flow', NET_PROFIT: 'Net profit', VOLUME: 'Volume', PRODUCTION: 'Production', ORDER_INTAKE: 'Orders', BACKLOG: 'Order book', CAPACITY_UTIL:'Capacity utilisation', FCF_CONVERSION:'Cash conversion', OTHER: 'Other measure' };
 
 const pair = (p: GuGuidancePoint | null | undefined): [number, number] | null => {
   if (!p) return null;
-  const lo = p.low ?? p.midpoint ?? p.high, hi = p.high ?? p.midpoint ?? p.low;
-  return isNum(lo) && isNum(hi) ? [Math.min(lo, hi), Math.max(lo, hi)] : null;
+  const lo = p.low ?? p.high ?? p.midpoint, hi = p.high ?? p.low ?? p.midpoint;
+  return isNum(lo) && isNum(hi) && hi>=lo ? [lo,hi] : null;
 };
 /** The change of the middle, and the same change as an effect on sales or profit. */
 export function measure(m: GuMetric, pct: boolean, b: [number, number] | null, a: [number, number]): { d: number | null; e: number | null } {
@@ -33,18 +35,34 @@ export function measure(m: GuMetric, pct: boolean, b: [number, number] | null, a
   return { d, e: familyOf(m) ? d : null };
 }
 const FFO = /\bFFO\b|funds from operations/i;
-export function toChange(c0: GuChange): GbChange | null {
+function deltas(m:GuMetric,pct:boolean,b:[number,number]|null,a:[number,number]) {
+  const absolute=b?Math.round((mid(a)-mid(b))*1e8)/1e8:null;
+  return {...measure(m,pct,b,a),absolute,bps:absolute!=null&&m==='OP_MARGIN'&&pct?r2(absolute*100):null};
+}
+export function toChange(c0: GuChange,market?:GbMarket,date?:string): GbChange | null {
   // real-estate companies guide "funds from operations" per share: their profit measure, read by the engine as an unnamed one
   const lead = (c0.after.raw || '').slice(0, 90), named: GuMetric | null = c0.metric !== 'OTHER' ? null : /free cash flow/i.test(lead) ? 'FCF' : /operating margin/i.test(lead) ? 'OP_MARGIN' : /operating income/i.test(lead) ? 'EBIT' : null;
   const fits = named && (named === 'OP_MARGIN') === !!c0.after.isGrowthRate, c1 = fits ? { ...c0, metric: named! } : c0;
   const ffo = c0.metric === 'OTHER' && !c0.after.isGrowthRate && FFO.test(c0.after.raw || '') && /share|unit/i.test(c0.after.raw || '') && (c0.after.midpoint ?? 99) < 50, c = ffo ? { ...c0, metric: 'ADJ_EPS' as GuMetric } : c1;
   const a = pair(c.after); if (!a) return null;
-  const pct = !!c.after.isGrowthRate, b = pair(c.before);
-  const raw = ffo ? 'FFO per share' : c.metric === 'OP_MARGIN' && /gross/i.test(c.after.raw || '') ? 'Gross margin' : c.metric === 'FCF' && /from operations|operating cash/i.test(c.after.raw || '') ? 'Operating cash flow' : NAME[c.metric] ?? 'Other measure';
-  return { m: c.metric, name: raw, per: c.after.period, b, a, cur: pct ? '' : c.after.currency ?? '', u: pct ? '%' : c.after.unit ?? '', pct, ...measure(c.metric, pct, b, a) };
+  const pct=!!c.after.isGrowthRate, b=previousInCurrentUnits(c,pair(c.before));
+  const review=comparisonIssue(c0,b,a,market,date);
+  const name=ffo?'FFO per share':metricName(c0.after,NAME[c.metric]??'Other measure');
+  const label=periodLabel(c.after.period,market);
+  const diff=deltas(c.metric,pct,review?null:b,a);
+  if(pct&&diff.absolute!=null&&['Credit growth','Deposit growth','Credit cost','Net interest margin','Return on assets','Net NPA','Gross NPA'].includes(name))diff.bps=r2(diff.absolute*100);
+  // The legacy extractor labels all margins as %. Preserve a quoted 70–100
+  // bp improvement in its source units. Never relabel a percentage level.
+  const quotedBps=!!review&&c.metric==='OP_MARGIN'&&Array.from(evidence(c.after).matchAll(/(\d+(?:\.\d+)?)\s*(?:bps?|basis points?)\b/gi)).some(x=>Number(x[1])===a[1]);
+  const comparableUnits=!c.before||currencyOf(c.before)===currencyOf(c.after)&&c.before.isGrowthRate===pct;
+  return { m:c.metric,name,per:label,b:quotedBps||!comparableUnits?null:b,a,cur:currencyOf(c.after),u:quotedBps?'bps':unitOf(c.after),pct:pct&&!quotedBps,
+    basis:lineBasis(c.after),scope:scopeOf(c.after),yoy:statedYoy(c.after),
+    quote:evidence(c.after).slice(0,500),priorQuote:(c.before?.raw||'').replace(/\s*\((?:earlier guidance:|reiterated:)[^)]*\)\s*$/i,'').slice(0,500),
+    ...(review?{review}:{}),...diff };
 }
-/** A middle that moves by under 0.5% (0.1 points for a rate) is a narrower range, not a raise or a cut. */
-export const moved = (c: GbChange) => !!c.b && isNum(c.d) && Math.abs(c.d) >= (c.pct ? 0.1 : 0.5) - 1e-9;
+/** A directional range must move at least one endpoint and not reverse the other. */
+export const moved = (c: GbChange) => !!c.b && !c.review && isNum(c.d) && c.d!==0
+  && (c.a[0]-c.b[0])*(c.a[1]-c.b[1])>=0;
 /** Raise, cut or both: only from old and new figures. `fallback` = the engine's own reading when no figure moved. */
 export function kindOf(ch: readonly GbChange[], fallback: GbKind): GbKind {
   const up = ch.some((c) => moved(c) && c.d! > 0), down = ch.some((c) => moved(c) && c.d! < 0);
@@ -71,16 +89,16 @@ const SAME = /\b(maintain\w*|reiterat\w*|reaffirm\w*|remain\w* (?:confident|on t
 /** Do the company's own words support that THIS guide moved? A different old and new number alone does not: the engine can pair the growth of
  *  one business with the target of another (found in 30 of 53 Indian moves on 22 Dec 2026). */
 export function stated(c: GuChange, market: string): boolean {
-  const x = c.before, t = String(c.after.raw || ''), old = String(x?.raw || ''); if (!x) return false;
-  const y = pair(x), z = pair(c.after); if (!y || !z) return false;
+  const x=c.before,t=evidence(c.after),old=evidence(x); if (!x || repeated.test(t) || OUTCOME.test(t)) return false;
+  const y = previousInCurrentUnits(c,pair(x)), z = pair(c.after); if (!y || !z) return false;
   const move = mid(z) - mid(y), up = move > 0, word = (up ? UP : DOWN).test(t), hard = (up ? HARD_UP : HARD_DOWN).test(t), size = !c.after.isGrowthRate && mid(y) > 0 ? Math.abs(move / mid(y)) * 100 : 0;
   const nums = (t.replace(/,/g, '').match(/\d+(?:\.\d+)?/g) || []).map(Number), inText = (v: number) => nums.some((n) => near(n, v)), point = z[0] === z[1];
-  if (!word && size > 30) return false;                                              // a jump this large needs the word for it (net income next to FFO in one table)
+  if (!nums.length || (!word && size > 30)) return false;                                              // a jump this large needs the word for it (net income next to FFO in one table)
   if (!hard && (up ? HARD_DOWN : HARD_UP).test(t)) return false;                     // "we have increased our outlook" next to a lower figure
   if (!word && point && (z[0] === y[0] || z[0] === y[1])) return false;              // "11% to 12%" read as 12%
   const fresh = y.filter((v) => v !== z[0] && v !== z[1]);
-  if (fresh.length && fresh.every(inText)) return true;                              // old and new stand in the same passage
-  if (hard) return true;
+  if (fresh.length && fresh.every(inText) && (word || AHEAD.test(t) || /earlier|prior|previous/i.test(t))) return true;                              // old and new stand in the same passage
+  if (hard && (AHEAD.test(t) || /raised|lowered/i.test(t))) return true;
   if (SAME.test(t)) return false;
   if (word) return true;
   // USA: the old figure comes from the same sentence ("… to X from Y": only the amount is left of it) or from the previous release's own outlook
@@ -90,79 +108,156 @@ export function stated(c: GuChange, market: string): boolean {
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
 const FALL: Record<string, GbKind> = { RAISE: 'RAISE', DOWNGRADE: 'CUT', MIXED: 'MIXED', REITERATION: 'REAFFIRM' };
 
+function validDate(date:string, now:string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) &&
+    new Date(date).toISOString().slice(0,10)===date && (!now||date<=now.slice(0,10));
+}
+function asReview(c:GbChange,review:string):GbChange {
+  return {...c,review,d:null,e:null,absolute:null,bps:null};
+}
+
 export function fromEvent(e: GuidanceEvent, now: string): GbRecord | null {
-  if (e.market !== 'IN' && e.market !== 'US') return null;
-  const fb = FALL[e.classification || '']; if (!fb || !e.ticker || e.verification !== 'VERIFIED') return null;
-  const all = [...(e.changes || []), ...(e.otherChanges || [])], moves = (c: GuChange) => { const x = toChange(c); return !!x && moved(x); };
-  // what counts is a stated move of sales, profit, cash flow, margin, volume or orders; other measures (investment, shops, shares) never make a raise
-  const core = all.filter((c) => moves(c) && toChange(c)!.m !== 'OTHER'), sure = core.filter((c) => stated(c, e.market));
-  const use = sure.length ? all.filter((c) => !core.includes(c) || sure.includes(c)) : all;
-  const seen = new Set<string>(), ch: GbChange[] = [];
-  for (const c of use) {
-    const x = toChange(c); if (!x) continue;
-    const key = `${x.m}|${x.per}|${x.a}|${x.b}`; if (seen.has(key)) continue;
-    seen.add(key); ch.push(x);
+  if (e.market!=='IN' && e.market!=='US') return null;
+  const fb=FALL[e.classification||''] ?? (e.taxonomy==='first_guidance'?'INITIATE':null);
+  const date=e.announcement_date?.slice(0,10);
+  if (!fb || !e.ticker?.trim() || e.verification!=='VERIFIED' || !validDate(date,now)) return null;
+  if (e.pipeline?.status==='DROPPED'||(e.pipeline?.status==='QUEUE'&&e.pipeline.reviewStatus!=='first_guidance')) return null;
+  if (e.taxonomy && !['first_guidance','formal_upgrade','reiteration','mixed_range_change','downgrade'].includes(e.taxonomy)) return null;
+  const {src,issue}=eventSource(e,date);
+  const ch:GbChange[]=[], issues=new Set<string>();
+  const all=[...(e.changes||[]),...(e.otherChanges||[])];
+  for (const change of all) {
+    if (!change?.after) continue;
+    let c=toChange(change,e.market,date);
+    if (!c) continue;
+    if(e.taxonomy==='first_guidance'&&c.b) c=asReview(c,'First guidance has no comparable earlier target');
+    if(e.taxonomy==='mixed_range_change'&&fb==='MIXED'&&moved(c)&&!all.some(x=>x.direction==='DOWN')) c=asReview(c,'Mixed or ambiguous range update');
+    if (e.sourceConflict && e.sourceConflict.metric===c.m && periodLabel(e.sourceConflict.period,e.market)===c.per)
+      c=asReview(c,'Sources report conflicting targets');
+    if (!c.review && moved(c) && c.m!=='OTHER') {
+      if (fb==='REAFFIRM' || e.taxonomy==='reiteration') c=asReview(c,'Figures conflict with a stated reiteration');
+      else if (!stated(change,e.market)) c=asReview(c,'The source does not establish a revision');
+    }
+    if(issue) c=asReview(c,issue);
+    const candidate=c;
+    const previous=ch.find(o=>sameGuide(candidate,o));
+    if (previous) {
+      if (isRangeEqual(previous.a,c.a) && ((!c.b&&!previous.b)||(c.b&&previous.b&&isRangeEqual(c.b,previous.b)))) continue;
+      const message='Conflicting targets in one disclosure';
+      ch[ch.indexOf(previous)]=asReview(previous,message);
+      c=asReview(c,message);
+    }
+    if(c.review) issues.add(c.name+' · '+c.review);
+    ch.push(c);
   }
-  if (!ch.length) return null;
-  const other = !core.length && ch.some(moved), k: GbKind = (core.length && !sure.length) || other ? 'UNSURE' : kindOf(ch.filter((c) => c.m !== 'OTHER' || !sure.length), fb), src = e.sources.find((s) => s.tier === 'PRIMARY') ?? e.sources[0];
-  const text = [...(e.changes || []).flatMap((c) => [c.after.raw || '', c.before?.raw || '']), e.guidance_driver || '', e.whyNowDriver || ''].join(' ');
-  const fl = flagsOf(text, ch);
-  if (!ch.some((c) => c.b)) fl.push('no-old');
+  if(!ch.length) return null;
+  const core=ch.filter(c=>c.m!=='OTHER' && c.b);
+  const onlyNew=!ch.some(c=>c.b);
+  const other=!core.length && ch.some(c=>c.m==='OTHER'&&c.b);
+  const unsure=other || ch.some(c=>c.review && c.m!=='OTHER');
+  const k:GbKind=unsure?'UNSURE':onlyNew?'INITIATE':kindOf(core,fb);
+  const text=[...ch.flatMap(c=>[c.quote,c.priorQuote]),e.guidance_driver,e.whyNowDriver].join(' ');
+  const fl=flagsOf(text,ch);
+  if (onlyNew) fl.push('no-old');
   if (other) fl.push('other');
-  if (k !== fb && k !== 'UNSURE') fl.push('wording');
-  // a rise that a company reports next to a cut is shown with it; measures that did not move come last
-  ch.sort((x, y) => Math.abs(y.e ?? 0) - Math.abs(x.e ?? 0) || Math.abs(y.d ?? 0) - Math.abs(x.d ?? 0));
-  const lead = (sure[0] ?? core[0] ?? all[0]) as GuChange | undefined, told = [lead, ...sure].filter((c): c is GuChange => !!c);
-  const drv = clean(e.whyNowDriver || '');
-  return { id: e.guidance_event_id, m: e.market as GbMarket, t: e.ticker.toUpperCase(), n: clean(e.company || e.ticker), d: e.announcement_date.slice(0, 10), k, ch: ch.filter((c) => c.b).slice(0, 6), also: ch.filter((c) => !c.b).slice(0, 4).map((c) => `${c.name} ${c.per}: ${showRange(c.a, c)}`),
-    src: { n: src?.name || 'Company document', u: e.primarySourceUrl || src?.url || null, ty: src?.type || '' }, why: /not stated/i.test(drv) ? '' : drv.slice(0, 220), fl, first: now, next: e.nextResultsDate ?? null,
-    was: clean(lead?.before?.raw || '').slice(0, 260), text: Array.from(new Set(told.map((c) => clean(c.after.raw || '')).filter((s) => s.length > 12))).slice(0, 2).map((s) => s.slice(0, 260)) };
+  if (k!==fb && k!=='UNSURE' && k!=='INITIATE') fl.push('wording');
+  ch.sort((x,y)=>Number(!!x.review)-Number(!!y.review)||Number(x.m==='OTHER')-Number(y.m==='OTHER')||
+    Math.abs(y.e??0)-Math.abs(x.e??0)||Math.abs(y.d??0)-Math.abs(x.d??0));
+  const drv=clean(e.whyNowDriver||'');
+  return {id:e.guidance_event_id,m:e.market,t:e.ticker.trim().toUpperCase(),n:clean(e.company||e.ticker),d:date,k,ch,
+    also:ch.filter(c=>!c.b).map(c=>c.name+' '+c.per+' · '+showRange(c.a,c)),
+    src:{n:src?.name||'Company document',u:src?.url||null,ty:src?.type||''},
+    why:/not stated/i.test(drv)?'':drv.slice(0,300),fl,first:now,next:e.nextResultsDate??null,
+    was:ch[0].priorQuote||'',text:[...new Set(ch.map(c=>c.quote||'').filter(Boolean))].slice(0,6),
+    ...(issues.size?{review:[...issues]}:{})};
 }
 /** First guidance: figures as read, no old figure, so no size and no score. */
 export function fromFirst(q: GuReviewItem, now: string): GbRecord | null {
-  if (q.status !== 'first_guidance' || (q.market !== 'IN' && q.market !== 'US') || !q.ticker || !q.figures?.length) return null;
-  const s = q.sources?.[0];
-  return { id: q.id, m: q.market, t: q.ticker.toUpperCase(), n: clean(q.company || q.ticker), d: q.announcement_date.slice(0, 10), k: 'INITIATE', ch: [], also: q.figures.slice(0, 3).map((x) => clean(x.replace(/,?\s*old DATA UNAVAILABLE/i, '').replace(/\bnew\b\s*/i, ''))),
+  if (!validDate(q.announcement_date?.slice(0,10),now) || q.status !== 'first_guidance' || (q.market !== 'IN' && q.market !== 'US') || !q.ticker || !q.figures?.length) return null;
+  const s = q.sources?.find(x=>x.tier==='PRIMARY')??q.sources?.[0];
+  const ch:GbChange[]=[];
+  for(const p of q.firstPoints??[]){
+    const c=toChange({metric:p.metric,before:null,after:p,direction:'UNKNOWN',absoluteChange:null,percentageChange:null,percentagePointChange:null},q.market,q.announcement_date.slice(0,10));
+    if(c&&!ch.some(o=>sameGuide(c,o)&&isRangeEqual(c.a,o.a)))ch.push(c);
+  }
+  return { id: q.id, m: q.market, t: q.ticker.toUpperCase(), n: clean(q.company || q.ticker), d: q.announcement_date.slice(0, 10), k: 'INITIATE', ch, text:ch.map(c=>c.quote||'').filter(Boolean), also: q.figures.slice(0, 6).map((x) => clean(x.replace(/,?\s*old DATA UNAVAILABLE/i, '').replace(/\bnew\b\s*/i, ''))),
     src: { n: s?.name || 'Company document', u: q.primarySourceUrl || s?.url || null, ty: '' }, why: '', fl: [], first: now };
 }
 
 const near = (x: number, y: number) => Math.abs(x - y) <= Math.max(1e-6, Math.abs(y) * 0.0005);
-const same = (x: GbChange, y: GbChange) => x.m === y.m && x.per === y.per && x.u === y.u && x.pct === y.pct && x.name === y.name;
+
 const days = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
-/**
- * One company's statements in date order. (1) The same new figures again within 60 days, or twice on one day = the same news: kept once.
- * (2) The old figure must be the newest one the company gave: when a later statement compares with an older figure, it is corrected.
- */
+function samePair(c:GbChange,o:GbChange) {
+  return sameGuide(c,o)&&isRangeEqual(c.a,o.a)&&(!c.b&&!o.b||!!c.b&&!!o.b&&isRangeEqual(c.b,o.b));
+}
+function conflict(r:GbRecord, message:string):GbRecord {
+  return {...r,k:'UNSURE',review:[...new Set([...(r.review??[]),message])],ch:r.ch.map(c=>asReview(c,message))};
+}
+/** Process each issuer in time order. Matching midpoints alone do not identify
+ * a repeat, and an intervening cut breaks the previous upgrade sequence. */
 export function tidy(list: readonly GbRecord[]): { rows: GbRecord[]; repeats: number; fixed: number } {
-  let repeats = 0, fixed = 0;
-  const by = new Map<string, GbRecord[]>(), rows: GbRecord[] = [];
-  for (const r of list) by.set(`${r.m}:${r.t}`, [...(by.get(`${r.m}:${r.t}`) || []), r]);
-  for (const g of by.values()) {
-    g.sort((a, b) => a.d.localeCompare(b.d) || b.ch.length - a.ch.length || a.id.localeCompare(b.id));
-    const kept: GbRecord[] = [];
-    for (const r0 of g) {
-      const mv = r0.ch.filter(moved);
-      const earlier = kept.filter((k) => k.k !== 'INITIATE' && (r0.k === 'UNSURE' || k.k !== 'UNSURE') && days(k.d, r0.d) <= REPEAT_DAYS);
-      if (mv.length && mv.every((c) => earlier.some((k) => k.ch.some((o) => same(o, c) && near(mid(o.a), mid(c.a)) && isNum(o.d) && Math.sign(o.d) === Math.sign(c.d!))))) { repeats++; continue; }
-      if (!mv.length && kept.some((k) => k.d === r0.d)) { repeats++; continue; }
-      let r = r0;
-      if (mv.length) {
-        let touched = false;
-        const ch = r0.ch.map((c) => {
-          if (!c.b || c.m === 'OTHER') return c;
-          const last = [...kept].reverse().find((k) => k.k !== 'UNSURE' && r0.k !== 'UNSURE' && k.d < r0.d && days(k.d, r0.d) <= 130 && k.ch.some((o) => same(o, c)));
-          const o = last?.ch.find((x) => same(x, c));
-          if (!o || near(mid(o.a), mid(c.b)) || !near(mid(o.b ?? o.a), mid(c.b))) return c;   // only when the stated old figure is the one before
-          touched = true;
-          return { ...c, b: o.a, ...measure(c.m, c.pct, o.a, c.a) };
-        });
-        if (touched) { fixed++; r = { ...r0, ch, k: kindOf(ch, r0.k), fl: [...new Set<GbFlag>([...r0.fl, 'prior-fixed'])] }; }
+  let repeats=0,fixed=0;
+  const by = new Map<string,GbRecord[]>(),rows:GbRecord[]=[];
+  for(const r of list){
+    const key=r.m+':'+r.t.toUpperCase();
+    if(!by.has(key)) by.set(key,[]);
+    by.get(key)!.push(r);
+  }
+  for(const group of by.values()){
+    const kept:GbRecord[]=[];
+    group.sort((a,b)=>a.d.localeCompare(b.d)||b.ch.length-a.ch.length||a.id.localeCompare(b.id));
+    for(const input of group){
+      let r=input;
+      const duplicate=kept.some(k=>k.d===r.d && (r.ch.length
+        ? r.ch.every(c=>k.ch.some(o=>samePair(c,o)))
+        : !k.ch.length && [...k.also].sort().join('|')===[...r.also].sort().join('|')));
+      if(duplicate){repeats++;continue;}
+      // Two documents on one date can contain different measures. Never
+      // choose arbitrarily when *the same* measure has incompatible numbers.
+      for(let i=kept.length-1;i>=0&&kept[i].d===r.d;i--){
+        const other=kept[i];
+        if(!r.ch.some(c=>other.ch.some(o=>sameGuide(c,o)&&(!isRangeEqual(c.a,o.a)||(c.b&&o.b&&!isRangeEqual(c.b,o.b)))))) continue;
+        const message='Conflicting guidance disclosed on '+r.d;
+        kept[i]=conflict(other,message); r=conflict(r,message);
       }
-      kept.push(r);
+      if(r.k==='UNSURE'||r.k==='INITIATE'){kept.push(r);continue;}
+      const prior=(c:GbChange)=>{
+        for(let i=kept.length-1;i>=0;i--){
+          const prev=kept[i]; if(prev.d>=r.d)continue;
+          const guide=prev.ch.find(o=>sameGuide(c,o));
+          if(guide) return prev.k==='UNSURE'||guide.review ? undefined : {guide,prev};
+        }
+        return undefined;
+      };
+      if(r.ch.length && r.ch.every(c=>{
+        const last=prior(c);
+        return last && days(last.prev.d,r.d)<=REPEAT_DAYS && samePair(c,last.guide);
+      })){repeats++;continue;}
+      let touched=false;
+      const ch=r.ch.map(c=>{
+        if(!c.b||c.review||c.m==='OTHER')return c;
+        const last=prior(c),o=last?.guide;
+        let item=c;
+        if(o && last && o.b && moved(c) && days(last.prev.d,r.d)<=130 && !isRangeEqual(o.a,c.b) && isRangeEqual(o.b,c.b)) {
+          touched=true;
+          item={...c,b:o.a,...deltas(c.m,c.pct,o.a,c.a),priorQuote:o.quote};
+          if((o.a[0]-c.a[0])*(o.a[1]-c.a[1])<0) return asReview(item,'Corrected range endpoints moved in opposite directions');
+        }
+        const linked=!!o && isRangeEqual(o.a,item.b!);
+        const up=moved(item) && item.d!>0;
+        return {...item,streak:up?1+(linked?(o?.streak??0):0):0,reversal:up&&linked&&!!o&&moved(o)&&o.d!<0};
+      });
+      if(touched) {
+        fixed++;
+        const issue=ch.find(c=>c.review)?.review;
+        r={...r,k:issue?'UNSURE':kindOf(ch.filter(c=>c.m!=='OTHER'),r.k),fl:[...new Set<GbFlag>([...r.fl,'prior-fixed'])],
+          ...(issue?{review:[issue]}:{}),was:ch[0].priorQuote||''};
+      }
+      kept.push({...r,ch});
     }
     rows.push(...kept);
   }
-  return { rows, repeats, fixed };
+  return {rows,repeats,fixed};
 }
 
 type Shape = Pick<GbChange, 'cur' | 'u' | 'pct'>;
@@ -174,5 +269,5 @@ function shown(v: number, c: Shape): string {
 const tail = (c: Shape) => (c.pct ? '%' : !c.u ? '' : c.u.length > 1 ? ` ${c.u}` : c.u);
 /** '$5.2–5.3B' · '20–25%' · '$2.45' */
 export function showRange(r: readonly [number, number], c: Shape): string {
-  return near(r[0], r[1]) ? shown(r[0], c) + tail(c) : `${shown(r[0], c)}–${r[1] < 0 ? shown(r[1], c) : shown(r[1], { ...c, cur: '' })}${tail(c)}`;
+  return r[0]===r[1] ? shown(r[0], c) + tail(c) : `${shown(r[0], c)}–${r[1] < 0 ? shown(r[1], c) : shown(r[1], { ...c, cur: '' })}${tail(c)}`;
 }

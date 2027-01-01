@@ -11,10 +11,14 @@ const sg = (v: number, u = '%') => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.ab
 export function headIndex(ch: readonly GbChange[], up: boolean): number {
   let best = 0, bv = -1;
   ch.forEach((c, i) => {
-    if (!isNum(c.e) || (up ? c.e <= 0 : c.e >= 0)) return;
+    if (c.review || !isNum(c.e) || (up ? c.e <= 0 : c.e >= 0)) return;
     const v = 1 - Math.exp(-Math.abs(c.e) / SIZE_TAU[familyOf(c.m) ?? 'profit']);
     if (v > bv) { bv = v; best = i; }
   });
+  if (bv<0) {
+    const i=ch.findIndex(c=>!c.review&&c.b&&isNum(c.d)&&(up?c.d>0:c.d<0));
+    if(i>=0)return i;
+  }
   return best;
 }
 /** A raise after a good quarter: is the full-year raise larger than what the quarter already delivered? */
@@ -40,7 +44,7 @@ export function beatCheck(ch: readonly GbChange[], b: GbBeat | null | undefined)
 export function streetGap(ch: readonly GbChange[]): { pct: number; on: string } | null {
   let out: { pct: number; on: string } | null = null;
   for (const c of ch) {
-    if (!isNum(c.est) || c.est === 0 || c.pct) continue;
+    if (c.review || !isNum(c.est) || c.est <= 0 || c.pct) continue;
     const pct = r1((mid(c.a) / c.est - 1) * 100);
     if (Math.abs(pct) > 25) continue;   // another measure or basis, not a surprise
     if (!out || familyOf(c.m) === 'profit') out = { pct, on: `${c.name} ${c.per}` };

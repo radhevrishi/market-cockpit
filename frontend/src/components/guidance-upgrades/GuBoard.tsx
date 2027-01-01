@@ -1,169 +1,379 @@
 'use client';
-// zzz1429 — the Raise board: every guidance raise, cut and repeat of 120 days in one ranked table, each row with its reasons, and below it
-// the test of what happened afterwards. Reads /api/v1/guidance-board (one answer per market, stored by the hourly job).
-import { useKept } from '@/lib/use-kept';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { R, tint, box } from './gu-tokens';
-import { btn, Chip } from './GuBits';
+import { R } from './gu-tokens';
+import { GbFilings } from './GbFilings';
 import { GuBoardDetail } from './GuBoardDetail';
 import { GuBoardStudy } from './GuBoardStudy';
-import { boardCsv, changeText, eurM, eurText, filterRows, GB_DEFAULT, keyOf, KIND_WORD, type GbFilter } from '@/lib/guidance-board/view';
-import { wordOf } from '@/lib/guidance-board/score';
-import { orderByScore, scoreCells, SCORE_CSV, SCORE_SORTS, type ScoreKey, type ScoreMap } from '@/lib/guidance-board/scores';
-import { overallWord } from '@/lib/gu-overall';
+import {
+  boardCsv, boardQuery, boardSummary, COLUMNS, columns, currentRaise, defaults, eurM, eurText,
+  filterRows, GB_DEFAULT, keyOf, KIND_WORD, KINDS, matchesKind, parseBoard, SCREENS, sortBoard,
+  startView, amountRevision, upgradeScore, type BoardView, type Column, type GbFilter, type Screen,
+} from '@/lib/guidance-board/view';
+import { isNum, showRange } from '@/lib/guidance-board/normalise';
+import { scoreCells, SCORE_CSV, type ScoreMap } from '@/lib/guidance-board/scores';
 import { DecisionText, Num, PeerText } from './BoardScores';
 import { useBoard } from './use-board';
 import { GuForensicChip, useGuForensic } from './GuForensic';
-import type { GbKind, GbRow } from '@/lib/guidance-board/types';
+import type { GbKind, GbPayload, GbRow } from '@/lib/guidance-board/types';
 import { saveFile } from '@/components/rotation/bits';
+import { CHART_WATCHLISTS_KEY, itemKey, sanitizeStore } from '@/lib/chart-watchlist';
+import { parseListSymbol } from '@/lib/instrument-id';
+import styles from './GuBoard.module.css';
 
-export const sgn = (v: number | null | undefined, u = '%', dp = 1) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(dp)}${u}`);
-export const tone = (v: number | null | undefined) => (v == null ? R.faint : v > 0 ? R.green : v < 0 ? R.red : R.dim);
-export const day = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-const KIND_TONE: Record<GbKind, string> = { RAISE: R.green, CUT: R.red, MIXED: R.amber, REAFFIRM: R.grey, INITIATE: R.violet, UNSURE: R.amber };
+export const sgn = (v:number|null|undefined,u='%',dp=1) => !isNum(v)?'—':(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(dp)+u;
+export const tone = (v:number|null|undefined) => !isNum(v)?R.faint:v>0?R.green:v<0?R.red:R.dim;
+export const day = (d:string) => new Date(d.slice(0,10)+'T00:00:00Z').toLocaleDateString('en-GB',{ day:'numeric', month:'short', timeZone:'UTC' });
+const KIND_TONE:Record<GbKind,string>={RAISE:R.green,CUT:R.red,MIXED:R.amber,REAFFIRM:R.grey,INITIATE:R.violet,UNSURE:R.amber};
 export const BEAT = { MORE: ['More than the beat', R.green], NO_BEAT: ['Raised without a beat', R.green], SAME: ['Beat passed on', R.dim], LESS: ['Less than the beat', R.amber] } as const;
-const SEEN = 'mc:gu-board-seen:v1', PAGE = 40;
-
-const Pick = ({ on, onClick, children, title }: { on: boolean; onClick: () => void; children: React.ReactNode; title?: string }) => (
-  <button type="button" aria-pressed={on} title={title} onClick={onClick} style={{ ...btn(on ? R.cyan : R.grey, on), fontSize: 12.5, padding: '5px 11px', color: on ? R.cyan : R.text }}>{children}</button>
-);
-export function ScoreCell({ r }: { r: GbRow }) {
-  if (!r.sc) return <span style={{ color: R.faint }}>—</span>;
-  const { now, lo, hi } = r.sc, w = wordOf(now), c = now >= 52 ? R.green : now >= 40 ? R.dim : R.amber;
-  return (
-    <div title={`Score today ${now}. If every unknown part turned out badly or well: ${lo} to ${hi}.`} style={{ minWidth: 92 }}>
-      <div style={{ display: 'flex', gap: 6, alignItems: 'baseline' }}><b style={{ fontSize: 16, color: c }}>{now}</b><span style={{ fontSize: 11.5, color: R.dim }}>{w}</span></div>
-      <div aria-hidden style={{ position: 'relative', height: 4, borderRadius: 2, background: R.border, marginTop: 3 }}>
-        <div style={{ position: 'absolute', left: `${lo}%`, width: `${Math.max(1, hi - lo)}%`, top: 0, bottom: 0, borderRadius: 2, background: tint(R.cyan, 38) }} />
-        <div style={{ position: 'absolute', left: `${now}%`, width: 2, top: -2, bottom: -2, background: c }} />
-      </div>
+const SEEN='mc:gu-board-seen:v1', SAVED='mc:gu-board-screens:v1', COLS='mc:gu-board-columns:v1', PAGE=40;
+const tips:Partial<Record<Column,string>>={
+  company:'Ticker and exchange market. Open a row for supporting disclosures.',
+  required:'Remaining sales growth needed versus the corresponding period last year, at the guidance midpoint.',
+  streak:'Consecutive increases to this same target.',eps:'Most recent reported quarterly EPS growth.',
+  since:'Return from the announcement session close to the latest close.',
+  warnings:'Flags for further research, including gaps in evidence.',
+  before:'Prior target for the same period and measure. Sorted within each measure, currency and unit.',
+  after:'New target. Ranges are preserved. Sorted within each measure, currency and unit.',
+  revision:'Amount midpoint change vs prior guidance, in %. Rates are shown and sorted separately in percentage points.',
+  growth:'Guidance relative to the prior year actual or explicitly guided YoY growth. Separate from the revision.',
+  margin:'Margin change in basis points. One percentage point equals 100 bps.',
+  delivery:'Historical delivery score and number of matched outcomes. Open the company for each promise.',
+  reaction:'Share price return over the two sessions around the announcement.',
+  pe:'Current trailing price / earnings multiple.',
+  score:'Guidance Upgrade Score out of 100. Open the company for the evidence and weighting.',
+  date:'Guidance announcement date.',
+  overall:'Company score from Focus. Independent of the guidance revision.',
+  peer:'Relative valuation vs comparable companies. Sort descending for the biggest discounts.',
+};
+const screenTips:Record<Screen,string>={
+  declined:'Latest close below the pre-announcement close.',
+  overlooked:'Revenue target raised over 10%, latest price up less than 5% or down versus the pre-announcement close.',
+  cashBacked:'Operating cash flow at least equal to net profit in the latest available year.',
+  dual:'Upgrades to both revenue and margin.', streak:'At least two consecutive upgrades.',
+  trusted:'Delivery score of at least 75 with four or more matched outcomes.',
+  limited:'Within ±3% in two sessions and ±5% since the pre-announcement close. Requires current prices.',
+  afterCut:'An upgrade following a previous downgrade.', momentum:'EPS growth is higher than sales growth, and both are positive year over year.',
+  reasonable:'Positive trailing P/E at or below the median of at least five industry or sector peers.',
+};
+type Saved={name:string;query:string};
+function localList():Saved[]{
+  try {
+    const v=JSON.parse(localStorage.getItem(SAVED)||'[]');
+    return Array.isArray(v)?v.filter(x=>typeof x?.name==='string'&&typeof x.query==='string'):[];
+  } catch{return [];}
+}
+function watchKeys(){
+  const watched=new Set<string>();
+  try {
+    const site=JSON.parse(localStorage.getItem('mc_watchlist_tickers')||'[]');
+    if(Array.isArray(site))for(const raw of site){
+      if(typeof raw!=='string') continue;
+      const x=parseListSymbol(raw);
+      watched.add(itemKey({...x,m:x.m??'IN'}));
+    }
+  } catch { /* The chart watchlists are independent. */ }
+  try {
+    const raw=localStorage.getItem(CHART_WATCHLISTS_KEY);
+    if(raw)for(const l of sanitizeStore(JSON.parse(raw)).lists){
+      for(const s of l.sections)if(!s.book)for(const it of s.items)watched.add(itemKey(it));
+    }
+  } catch { /* Browser storage is optional. */ }
+  return watched;
+}
+function initialView(){
+  const p=new URLSearchParams(location.search);
+  if(p.get('gb')==='1')return parseBoard(p);
+  try{
+    const cols=localStorage.getItem(COLS); if(cols)p.set('cols',cols);
+  }catch{ /* URL and defaults remain usable. */ }
+  // Old company deep links start in all guidance. Typing in the board's
+  // search box instead always preserves every active filter.
+  if(p.get('q'))p.set('kind','ALL');
+  return parseBoard(p);
+}
+function ScoreCell({r}:{r:GbRow}){
+  const n=upgradeScore(r),a=r.research;
+  if(!a||!currentRaise(r))return <>—</>;
+  return <div title={a.known+' of 100 points have evidence'}>
+    <b className={styles.score}>{n??'—'}</b>{isNum(n)&&<span className={styles.muted}>/100</span>}
+    <small>{isNum(n)?a.confidence+' confidence':a.known+'% covered'}</small>
+  </div>;
+}
+function valueCell(col:Column,r:GbRow,scores:ScoreMap){
+  const a=r.research,c=r.ch[r.head],b=currentRaise(r)?scores.get(keyOf(r)):null;
+  switch(col){
+    case 'required':return sgn(r.delivery?.hurdles?.[r.id]?.requiredGrowth);
+    case 'streak':return a?.streak||'—';
+    case 'eps':return sgn(a?.eps);
+    case 'since':return sgn(a?.stalePrice?null:r.px?.returnSince);
+    case 'warnings':return <span title={a?.risks?.join(' · ')}>{a?.risks?.length??'—'}</span>;
+    case 'before':return c?.b?showRange(c.b,c):'—';
+    case 'after':return c?<b>{showRange(c.a,c)}</b>:<div className={styles.metric}>{r.also[0]??'—'}</div>;
+    case 'revision':{
+      const n=c?.pct?r.k==='UNSURE'?null:c.d:amountRevision(r);
+      return <><b style={{color:tone(n)}}>{sgn(n,c?.pct?' pp':'%',2)}</b>
+        {(a?.streak??0)>1&&<small>{a?.streak} in a row</small>}</>;
+    }
+    case 'growth':return sgn(a?.growth);
+    case 'margin':return <span style={{color:tone(a?.marginBps)}}>{sgn(a?.marginBps,' bp',0)}</span>;
+    case 'delivery':return r.delivery?.n?<><b>{r.delivery.score??'—'}</b><small>n = {r.delivery.n}</small></>:'—';
+    case 'reaction':return <><span style={{color:tone(a?.reaction)}}>{sgn(a?.reaction)}</span>
+      {a?.limited?<small style={{color:R.cyan}}>Limited</small>:r.px?.sinceA!=null?<small title="Since reaction, adjusted for index">{sgn(r.px.sinceA)} adj.</small>:null}</>;
+    case 'pe':return isNum(a?.pe)?a.pe.toFixed(1)+'×':'—';
+    case 'score':return <ScoreCell r={r}/>;
+    case 'date':return <time dateTime={r.d}>{day(r.d)}<small>{r.d.slice(0,4)}</small></time>;
+    case 'sector':return r.sec??'—';
+    case 'overall':return <Num v={b?.overall?.score}/>;
+    case 'sky':return <Num v={b?.sky.score} title={b?.sky.summary}/>;
+    case 'mb':return <Num v={b?.mb.score} good={60} mid={45}/>;
+    case 'opp':return <Num v={b?.opp.score}/>;
+    case 'peer':return b?<PeerText b={b}/>:'—';
+    case 'decision':return b?<DecisionText b={b}/>:'—';
+    default:return null;
+  }
+}
+function Drawer({r,rows,all,onPick,close,scores,fx}:{r:GbRow;rows:GbRow[];all:GbRow[];onPick:(id:string)=>void;close:()=>void;scores:ScoreMap;fx:GbPayload['fx']}){
+  const modal=useRef<HTMLDialogElement>(null);
+  const i=rows.findIndex(x=>x.id===r.id);
+  useEffect(()=>{
+    const d=modal.current!;
+    const previous=document.body.style.overflow;
+    document.body.style.overflow='hidden';
+    d.showModal();
+    return ()=>{d.close();document.body.style.overflow=previous;};
+  },[]);
+  useEffect(()=>{modal.current?.scrollTo(0,0);},[r.id]);
+  return <dialog ref={modal} className={styles.dialog} aria-label={'Guidance research for '+r.t} onCancel={close}
+    onClick={e=>{if(e.target===e.currentTarget&&e.clientX<e.currentTarget.getBoundingClientRect().left)close();}}>
+    <div className={styles.dialogTitle}>
+      <strong>{r.t} · {r.m} · {KIND_WORD[r.k]} · {r.d}</strong>
+      {i>=0&&<><span className={styles.muted}>{i+1} of {rows.length}</span>
+        <button type="button" disabled={i===0} onClick={()=>onPick(rows[i-1].id)}>Previous</button>
+        <button type="button" disabled={i+1===rows.length} onClick={()=>onPick(rows[i+1].id)}>Next</button></>}
+      <button type="button" onClick={close}>Close ✕</button>
     </div>
-  );
+    <GuBoardDetail key={r.id} b={currentRaise(r)?scores.get(keyOf(r))??null:null} r={r} all={all} fx={fx} onPick={onPick}/>
+  </dialog>;
 }
 
-export function GuBoard({ held, scores, state, onAllSizes }: { held: string[]; /** zzz1430: the company scores, worked out once by the Focus list */ scores: ScoreMap; state: { reading: boolean; failed: boolean }; onAllSizes: (on: boolean) => void }) {
-  const { packs, rows: all, err, busy, read } = useBoard(), [by, setBy] = useKept<ScoreKey>('mc:kept:guidance-upgrades-guboard:by', 'overall'), [min, setMin] = useKept('mc:kept:guidance-upgrades-guboard:min', 0);
-  const [f, setF] = useState<GbFilter>(GB_DEFAULT), [open, setOpen] = useState<string | null>(null), [n, setN] = useState(PAGE), [cur, setCur] = useState(-1), [seenAt, setSeenAt] = useState<string | null>(null);
-  const body = useRef<HTMLTableSectionElement>(null);
-  const set = useCallback((x: Partial<GbFilter>) => { setF((o) => ({ ...o, ...x })); setN(PAGE); setCur(-1); }, []);
-  useEffect(() => { try { const q = new URLSearchParams(window.location.search).get('q'); if (q) set({ q: q.trim() }); } catch { /* no window */ } }, [set]);   // zzz1435 — ?q= from Company Lab
-  useEffect(() => { try { setSeenAt(localStorage.getItem(SEEN)); const t = setTimeout(() => { try { localStorage.setItem(SEEN, new Date().toISOString()); } catch { /* blocked */ } }, 20_000); return () => clearTimeout(t); } catch { return undefined; } }, []);
+export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:ScoreMap;state:{reading:boolean;failed:boolean};onAllSizes:(on:boolean)=>void}){
+  const {packs,rows:all,err,busy,read}=useBoard();
+  const [view,setView]=useState(startView),{f,by,asc,visible}=view;
+  const [cur,setCur]=useState(-1), [page,setPage]=useState(0), [open,setOpen]=useState<string|null>(null);
+  const [seenAt,setSeenAt]=useState<string|null>(null), [watch,setWatch]=useState(new Set<string>());
+  const [saved,setSaved]=useState<Saved[]>([]), [name,setName]=useState(''), [panel,setPanel]=useState<'screens'|'columns'|null>(null);
+  const [expanded,expand]=useState(false);
+  const [notice,setNotice]=useState(''),[fallback,setFallback]=useState('');
+  const scroller=useRef<HTMLDivElement>(null);
+  const fx=packs[0]?.fx??{eurUsd:null,usdInr:null};
+  const heldSet=useMemo(()=>new Set(held),[held]);
+  const now=packs.reduce((d,p)=>p.builtAt>d?p.builtAt:d,'')||new Date(0).toISOString();
+  const forensic=useGuForensic(useMemo(()=>all.map(r=>({market:r.m,ticker:r.t})),[all]));
+  const danger=useCallback((r:GbRow)=>forensic(r.m,r.t)?.band==='DANGER',[forensic]);
+  useEffect(()=>{
+    function refresh(){setWatch(watchKeys());}
+    function storage(e:StorageEvent){if(!e.key||e.key===CHART_WATCHLISTS_KEY||e.key==='mc_watchlist_tickers')refresh();}
+    const init=window.setTimeout(()=>{
+      setView(initialView());setSaved(localList());refresh();
+      try{setSeenAt(localStorage.getItem(SEEN));}catch{ /* Private session. */ }
+    },0);
+    window.addEventListener('storage',storage);
+    window.addEventListener('mc:watchlist:updated',refresh);
+    window.addEventListener('mc:vault:restored',refresh);
+    return ()=>{
+      clearTimeout(init);
+      window.removeEventListener('storage',storage);
+      window.removeEventListener('mc:watchlist:updated',refresh);
+      window.removeEventListener('mc:vault:restored',refresh);
+    };
+  },[]);
+  useEffect(()=>{
+    if(!all.length)return;
+    const t=setTimeout(()=>{if(!document.hidden)try{localStorage.setItem(SEEN,now);}catch{ /* Optional. */ }},20000);
+    return ()=>clearTimeout(t);
+  },[now,all.length]);
+  useEffect(()=>{onAllSizes(f.cap==='ALL');},[f.cap,onAllSizes]);
 
-  const fx = packs[0]?.fx ?? { eurUsd: null, usdInr: null };
-  const heldSet = useMemo(() => new Set(held), [held]), now = packs.reduce((x, p) => (p.builtAt > x ? p.builtAt : x), '') || new Date(0).toISOString();
-  const scored = f.kind === 'RAISE' && !f.q;
-  const forensic = useGuForensic(useMemo(() => all.map((r) => ({ market: r.m, ticker: r.t })), [all])), [safe, setSafe] = useKept('mc:kept:guidance-upgrades-guboard:safe', false);
-  const danger = useCallback((r: GbRow) => forensic(r.m, r.t)?.band === 'DANGER', [forensic]);   // zzz1448 — a company without a score stays
-  const base = useMemo(() => { const x = filterRows(all, f, { now, held: heldSet, seenAt }); return scored ? orderByScore(x, scores, by, min) : x; }, [all, f, now, heldSet, seenAt, scored, scores, by, min]);
-  const nDanger = useMemo(() => base.filter(danger).length, [base, danger]), rows = useMemo(() => (safe ? base.filter((r) => !danger(r)) : base), [base, safe, danger]);
-  useEffect(() => { onAllSizes(f.cap === 'ALL' || !!f.q); }, [f.cap, f.q, onAllSizes]);
-  const sectors = useMemo(() => [...new Set(all.filter((r) => f.market === 'ALL' || r.m === f.market).map((r) => r.sec).filter((s): s is string => !!s))].sort(), [all, f.market]);
-  const fresh = useMemo(() => (seenAt ? all.filter((r) => r.first && r.first > seenAt && r.k !== 'INITIATE').length : 0), [all, seenAt]);
-  const counts = useMemo(() => { const w = filterRows(all, { ...f, kind: 'ALL', q: '' }, { now, held: heldSet, seenAt }); return { RAISE: w.filter((r) => r.k === 'RAISE' && !r.newer).length, CUT: w.filter((r) => r.k === 'CUT' || r.k === 'MIXED').length, REST: w.filter((r) => r.k === 'REAFFIRM' || r.k === 'INITIATE').length, CHECK: w.filter((r) => r.k === 'UNSURE').length, ALL: w.length }; }, [all, f, now, heldSet, seenAt]);
-  const shown = rows.slice(0, n);
-  const key = (e: React.KeyboardEvent) => {
-    if ((e.target as HTMLElement).closest('input,select,textarea,button,a')) return;
-    const d = e.key === 'j' || e.key === 'ArrowDown' ? 1 : e.key === 'k' || e.key === 'ArrowUp' ? -1 : 0;
-    if (d) { e.preventDefault(); const i = Math.max(0, Math.min(shown.length - 1, cur + d)); setCur(i); body.current?.querySelector<HTMLElement>(`[data-i="${i}"]`)?.scrollIntoView({ block: 'nearest' }); }
-    else if (e.key === 'Enter' && shown[cur]) setOpen((o) => (o === shown[cur].id ? null : shown[cur].id));
-    else if (e.key === 'Escape') setOpen(null);
+  const set=(v:BoardView)=>{
+    setView(v);setPage(0);setCur(-1);setNotice('');setFallback('');
+    scroller.current?.scrollTo(0,0);
+    try{
+      const u=new URL(location.href),p=new URLSearchParams(boardQuery(v));
+      if(u.searchParams.get('ws')==='all')p.set('ws','all');
+      u.search=p.toString();
+      window.history.replaceState(window.history.state,'',u.toString());
+    }catch{ /* Interaction remains available without link persistence. */ }
   };
-  const th: React.CSSProperties = { textAlign: 'left', fontSize: 11.5, fontWeight: 700, color: R.dim, padding: '8px 10px', borderBottom: `1px solid ${R.border}`, whiteSpace: 'nowrap', background: R.bg2 };
-  const head = (k: ScoreKey, label: string, title: string) => <th style={th} title={title} aria-sort={scored && by === k ? 'descending' : undefined}>{scored ? <button type="button" onClick={() => { setBy(k); setN(PAGE); setCur(-1); }} style={{ all: 'unset', cursor: 'pointer', color: by === k ? R.cyan : R.dim }}>{label}{by === k ? ' ▼' : ''}</button> : label}</th>;
-  const td: React.CSSProperties = { padding: '9px 10px', borderBottom: `1px solid ${R.border}`, verticalAlign: 'top', fontSize: 13.5 };
-  if (!all.length) return (
-    <div style={box({ padding: 14, fontSize: 13.5 })} role={busy ? 'status' : 'alert'}>
-      {busy ? 'Reading the board…' : <>{err.US || err.IN || 'The board is empty.'} <button type="button" style={btn(R.cyan, true)} onClick={() => void read(true)}>Try again</button></>}
+  const filter=(x:Partial<GbFilter>)=>set({...view,f:{...f,...x}});
+  const sort=(col:Column,reverse=false)=>set({...view,by:col,asc:reverse&&by===col?!asc:col==='company'||col==='sector'||col==='pe'});
+  const toggle=(s:Screen)=>filter({kind:'RAISE',screens:f.screens.includes(s)?f.screens.filter(k=>k!==s):[...f.screens,s]});
+  const updateCols=(next:Column[])=>{
+    set({...view,visible:next});
+    try{localStorage.setItem(COLS,next.join(','));}catch{setNotice('Column choices will last for this visit only.');}
+  };
+  const save=(next:Saved[])=>{
+    try{localStorage.setItem(SAVED,JSON.stringify(next));setSaved(next);setName('');setNotice('Saved on this device.');}
+    catch{setNotice('Storage unavailable. Copy a link to keep this screen.');}
+  };
+  const share=async()=>{
+    const url=location.origin+location.pathname+'?'+boardQuery(view);
+    try{await navigator.clipboard.writeText(url);setNotice('View link copied. Personal filters use the viewer’s lists.');setFallback('');}
+    catch{setFallback(url);setNotice('Copy the link below. Personal filters use the viewer’s lists.');}
+  };
+  const sectors=useMemo(()=>Array.from(new Set(all.filter(r=>f.market==='ALL'||r.m===f.market).map(r=>r.sec).filter((s):s is string=>!!s))).sort(),[all,f.market]);
+  const scope=useMemo(()=>filterRows(all,{...f,kind:'ALL'},{held:heldSet,watch,seenAt,now,danger}),[all,f,heldSet,watch,seenAt,now,danger]);
+  const summary=useMemo(()=>boardSummary(scope,now),[scope,now]);
+  const rows=useMemo(()=>sortBoard(scope.filter(r=>matchesKind(r,f.kind)),by,asc,scores),[scope,f.kind,by,asc,scores]);
+  const pages=Math.max(1,Math.ceil(rows.length/PAGE)),at=Math.min(page,pages-1),offset=at*PAGE;
+  const shown=rows.slice(offset,offset+PAGE),selected=all.find(r=>r.id===open);
+  const go=(next:number)=>{
+    setPage(next);setCur(-1);scroller.current?.scrollTo(0,0);
+    if(scroller.current&&scroller.current.getBoundingClientRect().top<0)scroller.current.scrollIntoView({block:'start'});
+  };
+  const move=(e:React.KeyboardEvent)=>{
+    if((e.target as HTMLElement).closest('button,input,select,a'))return;
+    const step=e.key==='j'||e.key==='ArrowDown'?1:e.key==='k'||e.key==='ArrowUp'?-1:0;
+    if(step&&shown.length){
+      e.preventDefault();
+      const next=Math.max(0,Math.min(shown.length-1,cur+step));setCur(next);
+      scroller.current?.querySelector<HTMLElement>('[data-i="'+next+'"]')?.focus();
+    }else if(e.key==='Enter'&&shown[cur])setOpen(shown[cur].id);
+  };
+  if(!packs.length)return <div role={busy?'status':'alert'} className={styles.empty}>
+    {busy?'Reading guidance and closing prices…':<>{err.IN||err.US||'No guidance available.'} <button type="button" onClick={()=>void read(true)}>Try again</button></>}
+  </div>;
+  const leader=summary.sectors[0];
+  const visibleKeys=columns.filter(k=>visible.includes(k));
+  return <section className={styles.board} aria-label="Guidance discovery">
+    <div className={styles.bar}>
+      <span>Active upgrades · {f.days} days · {f.market==='ALL'?'India + USA':f.market==='IN'?'India':'USA'} · {f.cap==='ALL'?'All sizes':'Small & mid caps'}</span>
+      <div className={styles.actions}>
+        {packs.map(p=><time key={p.market} dateTime={p.sourceAt} title={new Date(p.sourceAt).toLocaleString()}>{p.market} {day(p.sourceAt)}</time>)}
+        <button type="button" disabled={busy} onClick={()=>void read(true)}>{busy?'Refreshing…':'Refresh'}</button>
+      </div>
     </div>
-  );
-  return (
-    <div className="gub" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <style>{CSS}</style>
-      <div style={{ fontSize: 12.5, color: R.dim, display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-        {packs.map((p) => <span key={p.market}><b style={{ color: R.text }}>{p.market === 'US' ? 'USA' : 'India'}</b> {p.all.up} {p.all.up === 1 ? 'raise' : 'raises'}, {p.all.down} {p.all.down === 1 ? 'cut' : 'cuts'} in 60 days · read {new Date(p.sourceAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>)}
-        {(['US', 'IN'] as const).filter((m) => err[m]).map((m) => <span key={m} role="alert" style={{ color: R.amber }}>{m === 'US' ? 'USA' : 'India'}: {err[m]}</span>)}
-        {fresh > 0 && <button type="button" style={btn(R.violet, f.fresh)} onClick={() => set({ fresh: !f.fresh, kind: 'ALL', cap: 'ALL' })}>{fresh} new since your last visit</button>}
+    {(['US','IN'] as const).map(m=>err[m]&&<div role="alert" key={m} style={{color:R.amber}}>{m} · {err[m]} {packs.some(p=>p.market===m)&&'Showing the last successful snapshot.'}</div>)}
+    {packs.filter(p=>f.market==='ALL'||p.market===f.market).map(p=>p.notes?.map(note=><div key={p.market+note} style={{color:R.amber,fontSize:12}}>{p.market} · {note}</div>))}
+    <dl className={styles.stats}>
+      <div><dt>Upgrades</dt><dd>{summary.total}</dd><small>{summary.companies} companies</small></div>
+      <div><dt>Last 7 days</dt><dd>{summary.recent}</dd><small>By announcement</small></div>
+      <div title={tips.revision}><dt>Median revision</dt><dd>{sgn(summary.median,'%',2)}</dd><small>{summary.n} amounts</small></div>
+      <div title={screenTips.trusted}><dt>High credibility</dt><dd>{summary.trusted}</dd><small>75+ · n ≥ 4</small></div>
+      <div title={screenTips.dual}><dt>Sales + margin</dt><dd>{summary.dual}</dd><small>Both raised</small></div>
+      <div title={summary.sectors.slice(0,5).map(([s,n])=>s+' · '+n).join('\n')}><dt>Top sector</dt>
+        <dd className={styles.industry}>{leader?<button type="button" className={styles.link} onClick={()=>filter({sector:leader[0],kind:'RAISE'})}>{leader[0]}</button>:'—'}</dd>
+        <small>{leader?leader[1]+' upgrades':'No sector data'}</small>
       </div>
-      <div className="gu-noprint" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-        {([['RAISE', 'Raises'], ['CUT', 'Cuts and mixed'], ['REST', 'Repeated and first'], ['CHECK', 'To check'], ['ALL', 'All']] as const).map(([k, l]) => <Pick key={k} on={f.kind === k} onClick={() => set({ kind: k })}>{l} ({counts[k]})</Pick>)}
-        <span aria-hidden style={{ width: 8 }} />
-        {([['ALL', 'India + USA'], ['IN', 'India'], ['US', 'USA']] as const).map(([k, l]) => <Pick key={k} on={f.market === k} onClick={() => set({ market: k, sector: '' })}>{l}</Pick>)}
-        <span aria-hidden style={{ width: 8 }} />
-        <Pick on={f.cap === 'SMALL'} title="India up to ₹30,000 Cr, USA up to $10B" onClick={() => set({ cap: f.cap === 'SMALL' ? 'ALL' : 'SMALL' })}>Small and mid only</Pick>
-        <Pick on={f.mine} onClick={() => set({ mine: !f.mine, cap: f.mine ? 'SMALL' : 'ALL' })}>My shares</Pick>
-        <Pick on={safe} title="Leaves out companies with a forensic score of 40 or less. Companies without a score stay." onClick={() => { setSafe(!safe); setN(PAGE); setCur(-1); }}>🛡 Hide danger ({nDanger})</Pick>
-      </div>
-      <div className="gu-noprint" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <input type="search" aria-label="Search company" value={f.q} onChange={(e) => set({ q: e.target.value })} placeholder="Company or ticker" style={{ ...sel, minWidth: 170 }} />
-        <select aria-label="Sector" value={f.sector} onChange={(e) => set({ sector: e.target.value })} style={sel}><option value="">All sectors</option>{sectors.map((s) => <option key={s}>{s}</option>)}</select>
-        <select aria-label="Size of the change" value={f.size} onChange={(e) => set({ size: Number(e.target.value) as GbFilter['size'] })} style={sel}><option value={0}>Any size</option><option value={5}>5% or more</option><option value={10}>10% or more</option></select>
-        <select aria-label="Period" value={f.days} onChange={(e) => set({ days: Number(e.target.value) as GbFilter['days'] })} style={sel}><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={120}>Last 120 days</option></select>
-        {scored && <select aria-label="Order" value={by} onChange={(e) => { setBy(e.target.value as ScoreKey); setN(PAGE); setCur(-1); }} style={sel}>{SCORE_SORTS.map(([k, l]) => <option key={k} value={k}>Order: {l}</option>)}</select>}
-        {scored && by !== 'peer' && by !== 'new' && <select aria-label="Lowest score to show" value={min} onChange={(e) => { setMin(Number(e.target.value)); setN(PAGE); }} style={sel}><option value={0}>Any score</option>{[45, 55, 65, 75].map((v) => <option key={v} value={v}>{v} or more</option>)}</select>}
-        <button type="button" style={btn(R.dim)} onClick={() => saveFile(`guidance-board-${now.slice(0, 10)}.csv`, boardCsv(rows, fx, { head: SCORE_CSV, cells: (r) => scoreCells(r, scores) }))}>Save as CSV</button>
-        <span style={{ fontSize: 12, color: R.dim }}>{rows.length} {rows.length === 1 ? 'row' : 'rows'}.<span className="gub-wide"> Keys: J and K move, Enter opens.</span></span>
-      </div>
-      {(state.reading || state.failed) && <div role="status" style={{ fontSize: 12.5, color: state.failed ? R.amber : R.dim }}>{state.failed ? 'Some company figures could not be read. The page tries again by itself; until then those scores show a dash.' : 'Reading company figures: the scores fill in and the order can still change.'}</div>}
-      {f.kind === 'CHECK' && <div style={{ fontSize: 13, color: R.dim }}>Old and new figures differ here, but the company’s words do not say that this guide moved: they may belong to two different measures. Open a row to read both sentences. These rows have no score and are not in the test below.</div>}
-      <div className="gu-scroll" style={box({ padding: 0 })} tabIndex={0} onKeyDown={key} aria-label="Guidance board">
-        <table className="gub-main" style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr>
-            <th style={th}>Company</th><th style={th}>What changed</th><th style={th} title="Change of the middle of the range">Size</th>
-            <th style={th} title="Two-day move around the announcement · since then, against the index">Share price</th>
-            {head('overall', 'Overall', 'Next Sky Gold 40%, Multibagger 35%, price against comparable companies 25%')}
-            {head('sky', 'Sky Gold', 'Next Sky Gold: 0 to 100, growth, profit, returns, debt and risk checks')}
-            {head('mb', 'Multibagger', 'Room to grow for years: 0 to 100')}
-            {head('opp', 'Opportunity', 'What the guide would mean for profit and price: 0 to 100')}
-            {head('peer', 'Price vs peers', 'Price for each unit of sales, against companies with the same margin, growth and sector')}
-            <th style={th}>Decision</th>
-            {head('raise', 'Raise score', 'Quality of the raise itself: size, beat, analysts, record, age')}
-          </tr></thead>
-          <tbody ref={body}>
-            {shown.map((r, i) => {
-              const c = r.ch[r.head], isOpen = open === r.id, e = eurText(eurM(r, fx)), b = r.k === 'RAISE' && !r.newer ? scores.get(keyOf(r)) ?? null : null;
-              return (
-                <React.Fragment key={r.id}>
-                  <tr data-i={i} tabIndex={0} aria-expanded={isOpen} onClick={(ev) => { if ((ev.target as HTMLElement).closest('a,button')) return; setCur(i); setOpen(isOpen ? null : r.id); }} onKeyDown={(ev) => { if (ev.key === 'Enter' && ev.currentTarget === ev.target) { ev.stopPropagation(); setCur(i); setOpen(isOpen ? null : r.id); } }} style={{ background: cur === i || isOpen ? R.bg2 : undefined }}>
-                    <td style={{ ...td, minWidth: 180, maxWidth: 260 }}>
-                      <div><b>{r.t}</b> <span style={{ color: R.dim, fontSize: 12 }}>{r.m === 'IN' ? 'India' : 'USA'}{e ? ` · ${e}` : ''}</span>{heldSet.has(keyOf(r)) && <> <Chip color={R.cyan}>You own it</Chip></>}</div>
-                      <div style={{ fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.n}</div>
-                      <div style={{ fontSize: 12, color: R.dim }}>{r.sec ?? 'Sector not known'}</div>
-                      <div style={{ marginTop: 3 }}><GuForensicChip f={forensic(r.m, r.t)} /></div>
-                    </td>
-                    <td style={{ ...td, minWidth: 230 }}>
-                      <div><Chip color={KIND_TONE[r.k]}>{KIND_WORD[r.k]}</Chip> <span style={{ fontSize: 12, color: R.dim }}>{day(r.d)}{r.newer ? ` · newer guidance ${day(r.newer)}` : ''}</span></div>
-                      <div style={{ marginTop: 3 }}>{changeText(r)}</div>
-                      {r.ch.length > 1 && <div style={{ fontSize: 12, color: R.dim }}>+{r.ch.length - 1} more {r.ch.length === 2 ? 'measure' : 'measures'}</div>}
-                      {(r.fl.includes('big') || r.fl.includes('one-off') || r.fl.includes('deal') || r.fl.includes('currency')) && <div style={{ fontSize: 12, color: R.amber }}>{r.fl.includes('big') ? 'Unusually large: check it' : r.fl.includes('one-off') ? 'Text names a one-off item' : r.fl.includes('deal') ? 'Text names a deal' : 'Text names currency'}</div>}
-                    </td>
-                    <td style={{ ...td, whiteSpace: 'nowrap' }}><b style={{ color: tone(c?.d) }}>{sgn(c?.d, c?.pct ? ' pts' : '%')}</b>{c?.pct && c.e != null && <div style={{ fontSize: 12, color: R.dim }}>{sgn(c.e)} effect</div>}</td>
-                    <td style={{ ...td, whiteSpace: 'nowrap' }}><div><span style={{ color: R.dim, fontSize: 12 }}>2 days </span><b style={{ color: tone(r.px?.react) }}>{sgn(r.px?.react)}</b></div><div><span style={{ color: R.dim, fontSize: 12 }}>since </span><b style={{ color: tone(r.px?.sinceA) }}>{sgn(r.px?.sinceA)}</b></div></td>
-                    <td className="gub-s" data-l="Overall" style={td}>{b?.overall ? <><Num v={b.overall.score} good={65} mid={52} big /><div style={{ fontSize: 11.5, color: R.dim }}>{overallWord(b.overall.score)}{b.overall.parts.some((x) => x.v == null) ? ' · 2 of 3 parts' : ''}</div></> : <span style={{ color: R.faint }}>—</span>}</td>
-                    <td className="gub-s" data-l="Sky Gold" style={td}><Num v={b?.sky.score} title={b?.sky.summary} /></td>
-                    <td className="gub-s" data-l="Multibagger" style={td}><Num v={b?.mb.score} good={60} mid={45} /></td>
-                    <td className="gub-s" data-l="Opportunity" style={td}><Num v={b?.opp.score} title={b && b.opp.score == null ? 'The guide gives no growth that can be checked against last year' : undefined} /></td>
-                    <td className="gub-s" data-l="Price vs peers" style={td}>{b ? <PeerText b={b} /> : <span style={{ color: R.faint }}>—</span>}</td>
-                    <td className="gub-s" data-l="Decision" style={{ ...td, minWidth: 104 }}>{b ? <DecisionText b={b} /> : <span style={{ color: R.faint }}>—</span>}</td>
-                    <td className="gub-s" data-l="Raise score" style={td}><ScoreCell r={r} /></td>
-                  </tr>
-                  {isOpen && <tr><td colSpan={11} style={{ padding: 0, borderBottom: `1px solid ${R.border}` }}><GuBoardDetail b={b} r={r} all={all} fx={fx} onPick={(id) => { const t = all.find((x) => x.id === id); if (t) { set({ q: t.t, sector: '' }); setOpen(id); } }} /></td></tr>}
-                </React.Fragment>
-              );
-            })}
-            {!shown.length && <tr><td colSpan={11} style={{ ...td, color: R.dim }}>Nothing matches these filters. <button type="button" style={btn(R.cyan)} onClick={() => { setF(GB_DEFAULT); setN(PAGE); }}>Clear filters</button></td></tr>}
-          </tbody>
-        </table>
-      </div>
-      {rows.length > n && <button type="button" className="gu-noprint" style={{ ...btn(R.cyan), alignSelf: 'flex-start', fontSize: 13, padding: '7px 14px' }} onClick={() => setN(n + PAGE)}>Show {Math.min(PAGE, rows.length - n)} more of {rows.length}</button>}
-      <GuBoardStudy packs={f.market === 'ALL' ? packs : packs.filter((p) => p.market === f.market)} onSector={(m, s) => set({ market: m, sector: s, kind: 'ALL', cap: 'ALL', q: '' })} />
+    </dl>
+    <nav className={styles.nav} aria-label="Guidance type">
+      {(Object.keys(KINDS) as GbFilter['kind'][]).map(k=><button type="button" key={k} aria-pressed={f.kind===k} onClick={()=>filter({kind:k})}>{KINDS[k]} <span>{scope.filter(r=>matchesKind(r,k)).length}</span></button>)}
+    </nav>
+    <div className={styles.form+' gu-noprint'}>
+    <div className={styles.query+' gu-noprint'}>
+      <input type="search" aria-label="Search company" maxLength={120} className={styles.control} placeholder="Company or ticker" value={f.q} onChange={e=>filter({q:e.target.value})}/>
+      <button type="button" className={styles.mobile} aria-expanded={expanded} onClick={()=>expand(!expanded)}>{expanded?'Hide filters':'Filters'}{f.screens.length?' · '+f.screens.length:''}</button>
     </div>
-  );
+    <div className={styles.filters+' gu-noprint'} data-open={expanded}>
+    <div className={styles.tools}>
+      <select aria-label="Market" className={styles.control} value={f.market} onChange={e=>filter({market:e.target.value as GbFilter['market'],sector:''})}>
+        <option value="ALL">India + USA</option><option value="IN">India</option><option value="US">USA</option>
+      </select>
+      <select aria-label="Sector" className={styles.control} value={f.sector} onChange={e=>filter({sector:e.target.value})}>
+        <option value="">All sectors</option>{f.sector&&!sectors.includes(f.sector)&&<option>{f.sector}</option>}{sectors.map(s=><option key={s}>{s}</option>)}
+      </select>
+      <select aria-label="Period" className={styles.control} value={f.days} onChange={e=>filter({days:+e.target.value as GbFilter['days']})}>
+        {[7,30,90,120].map(d=><option key={d} value={d}>Last {d} days</option>)}
+      </select>
+      <select aria-label="Size of the change" title="Absolute size of revisions to amounts. Rate changes are excluded." className={styles.control} value={f.size} onChange={e=>filter({size:+e.target.value as GbFilter['size']})}>
+        <option value={0}>Any revision</option><option value={5}>Revision ≥ 5%</option><option value={10}>Revision ≥ 10%</option>
+      </select>
+      <select aria-label="Minimum upgrade score" className={styles.control} value={f.min} onChange={e=>filter({min:+e.target.value,...(+e.target.value?{kind:'RAISE'}:{})})}>
+        <option value={0}>Any score</option>{[45,55,65,75].map(v=><option key={v} value={v}>Score ≥ {v}</option>)}
+      </select>
+    </div>
+    <div className={styles.quick+' gu-noprint'}>
+      <button type="button" className={styles.toggle} aria-pressed={by==='revision'&&!asc} onClick={()=>set({...view,by:'revision',asc:false,f:{...f,kind:'RAISE'}})}>Biggest upgrades ↓</button>
+      {(Object.keys(SCREENS) as Screen[]).map(k=><button type="button" key={k} title={screenTips[k]} className={styles.toggle} aria-pressed={f.screens.includes(k)} onClick={()=>toggle(k)}>{SCREENS[k]}</button>)}
+    </div>
+    <div className={styles.tools+' gu-noprint'}>
+      <label title="India up to ₹30,000 Cr and USA up to $10B"><input type="checkbox" checked={f.cap==='SMALL'} onChange={e=>filter({cap:e.target.checked?'SMALL':'ALL'})}/>Small + mid caps</label>
+      <label title="Site and chart watchlists on this device, excluding auto-synced portfolio sections"><input type="checkbox" checked={f.watch} onChange={e=>filter({watch:e.target.checked})}/>Watchlist</label>
+      <label><input type="checkbox" checked={f.mine} onChange={e=>filter({mine:e.target.checked})}/>My shares</label>
+      <label title="Hide companies in the forensic danger band. Unknown data stays visible."><input type="checkbox" checked={f.safe} onChange={e=>filter({safe:e.target.checked})}/>Hide danger</label>
+      {(seenAt||f.fresh)&&<label><input type="checkbox" checked={f.fresh} onChange={e=>filter({fresh:e.target.checked})}/>New since visit</label>}
+      <button type="button" className={styles.link} onClick={()=>set({...startView,visible})}>Reset filters</button>
+    </div>
+    </div>
+    </div>
+    <div className={styles.title}>
+      <div className={styles.actions}>
+        <strong role="status">{rows.length} {rows.length===1?'result':'results'}</strong>
+        <select className={styles.control} aria-label="Order" value={by} onChange={e=>sort(e.target.value as Column)}>
+          {columns.map(k=><option key={k} value={k}>Sort · {COLUMNS[k]}</option>)}
+        </select>
+        <button type="button" aria-label={asc?'Switch to descending':'Switch to ascending'} onClick={()=>set({...view,asc:!asc})}>{asc?'↑':'↓'}</button>
+      </div>
+      <div className={styles.actions+' gu-noprint'}>
+        <button type="button" aria-pressed={panel==='columns'} onClick={()=>setPanel(panel==='columns'?null:'columns')}>Columns</button>
+        <button type="button" aria-pressed={panel==='screens'} onClick={()=>setPanel(panel==='screens'?null:'screens')}>Saved screens{saved.length?' · '+saved.length:''}</button>
+        <button type="button" onClick={()=>void share()}>Copy link</button>
+        <button type="button" onClick={()=>saveFile('guidance-board-'+now.slice(0,10)+'.csv',boardCsv(rows,fx,{head:SCORE_CSV,cells:r=>scoreCells(r,scores)}))}>Save as CSV</button>
+      </div>
+    </div>
+    {panel==='columns'&&<div className={styles.panel}>
+      <div className={styles.choices}>{columns.slice(1).map(k=><label key={k}><input type="checkbox" checked={visible.includes(k)} onChange={()=>updateCols(visible.includes(k)?visible.filter(x=>x!==k):[...visible,k])}/>{COLUMNS[k]}</label>)}</div>
+      <button type="button" className={styles.link} onClick={()=>updateCols(defaults)}>Restore standard columns</button>
+    </div>}
+    {panel==='screens'&&<div className={styles.panel}>
+      <form className={styles.saved} onSubmit={e=>{e.preventDefault();if(name.trim())save([...saved.filter(x=>x.name!==name.trim()),{name:name.trim(),query:boardQuery(view)}]);}}>
+        <input aria-label="Screen name" placeholder="Screen name" className={styles.control} value={name} onChange={e=>setName(e.target.value)} maxLength={48}/>
+        <button type="submit" disabled={!name.trim()}>{saved.some(x=>x.name===name.trim())?'Update screen':'Save screen'}</button>
+        <span className={styles.muted}>Filters, order and columns on this device</span>
+      </form>
+      {saved.map(x=><div key={x.name} className={styles.title}>
+        <button type="button" className={styles.link} onClick={()=>{set(parseBoard(new URLSearchParams(x.query)));setPanel(null);}}>{x.name}</button>
+        <button type="button" aria-label={'Remove '+x.name} className={styles.link} onClick={()=>save(saved.filter(v=>v.name!==x.name))}>Remove</button>
+      </div>)}
+    </div>}
+    {notice&&<div role="status" className={styles.muted}>{notice}</div>}
+    {fallback&&<input aria-label="View link" value={fallback} onFocus={e=>e.target.select()} readOnly/>}
+    {(state.reading||state.failed)&&visibleKeys.some(k=>['overall','sky','mb','opp','peer','decision'].includes(k))&&<div role="status" className={styles.muted}>{state.failed?'Some optional company scores are unavailable.':'Loading optional company scores…'}</div>}
+    <p className={styles.note}>
+      {f.kind==='CHECK'?'Ambiguous or conflicting comparisons stay unranked. Open each row for evidence.':
+      'Revision compares guidance midpoints. Guided YoY compares the target with last year. Rate changes use pp and margin moves use bps.'}
+      {' '}— means unavailable. <span className={styles.desktop}>J / K to move · Enter for research</span>
+    </p>
+    {!shown.length?<div className={styles.empty}>
+      {busy?'Checking remaining markets…':f.watch&&!watch.size?'No site or chart watchlist found on this device.':!all.length?'No disclosures found in the current snapshot.':'No guidance matches this combination.'}
+      {' '}<button type="button" className={styles.link} onClick={()=>set({...startView,visible})}>Clear filters</button>
+    </div>:<div ref={scroller} className={styles.table} tabIndex={0} onKeyDown={move} aria-label="Guidance board" role="region">
+      <table className="gub-main"><thead><tr>{visibleKeys.map(k=><th key={k} title={tips[k]} aria-sort={by===k?(asc?'ascending':'descending'):undefined}>
+        <button type="button" className={styles.headerButton} onClick={()=>sort(k,true)}>{COLUMNS[k]}{by===k?(asc?' ↑':' ↓'):''}</button>
+      </th>)}</tr></thead>
+      <tbody>{shown.map((r,i)=>{
+        const c=r.ch[r.head],cap=eurText(eurM(r,fx));
+        const metric=c?[c.name,c.per].filter(Boolean).join(' · '):'';
+        return <tr key={r.id} data-i={i} tabIndex={0} data-current={cur===i} aria-haspopup="dialog"
+          onFocus={()=>setCur(i)} onClick={()=>{setCur(i);setOpen(r.id);}} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();setOpen(r.id);}}}>
+          <td title={[r.n,r.sec,cap,r.research?.risks?.[0]].filter(Boolean).join(' · ')}>
+            <span className={styles.ticker}>{r.t}</span><span className={styles.muted}>{r.m}</span>
+            {' '}<span className={styles.marker} style={{color:r.newer||r.research?.expired?R.dim:KIND_TONE[r.k]}}>{r.newer?'Superseded':r.research?.expired?'Expired':KIND_WORD[r.k]}</span>
+            <small className={styles.ellipsis}>{r.n}</small>
+            <small className={styles.metric}>{metric}{r.ch.length>1?' +'+(r.ch.length-1):''}</small>
+            {heldSet.has(keyOf(r))&&<span className={styles.marker}>Held · </span>}
+            <GuForensicChip f={forensic(r.m,r.t)}/>
+          </td>
+          {visibleKeys.slice(1).map(k=><td key={k} data-label={COLUMNS[k]} data-col={k}>{valueCell(k,r,scores)}</td>)}
+        </tr>;
+      })}</tbody></table>
+    </div>}
+    {rows.length>0&&<div className={styles.pager}>
+      <span>{offset+1}–{offset+shown.length} of {rows.length} · Page {at+1} of {pages}</span>
+      <div className={styles.actions}><button type="button" disabled={!at} onClick={()=>go(at-1)}>Previous page</button>
+        <button type="button" disabled={at+1>=pages} onClick={()=>go(at+1)}>Next page</button></div>
+    </div>}
+    {selected&&<Drawer r={selected} all={all} rows={rows} scores={scores} fx={fx} onPick={setOpen} close={()=>setOpen(null)}/>}
+    {f.market!=='US'&&<GbFilings query={f.q}/>}
+    <GuBoardStudy packs={f.market==='ALL'?packs:packs.filter(p=>p.market===f.market)} onSector={(m,s)=>set({...view,f:{...GB_DEFAULT,market:m,sector:s,kind:'ALL'}})}/>
+  </section>;
 }
-const sel: React.CSSProperties = { fontSize: 13, padding: '6px 9px', borderRadius: 6, border: `1px solid ${R.border}`, background: R.bg, color: R.text };
-const CSS = `.gub tr[data-i]{cursor:pointer}.gub tr[data-i]:hover{background:var(--mc-bg-2)}.gub tr[data-i]:focus-visible{outline:2px solid var(--mc-cyan);outline-offset:-2px}
-@media(max-width:760px){.gub .gub-wide,.gub-main>thead{display:none}.gub-main,.gub-main>tbody,.gub-main>tbody>tr{display:block}
-.gub tr[data-i]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--mc-bg-4);padding:6px 0}
-.gub tr[data-i]>td{border-bottom:0!important;min-width:0!important;max-width:none!important;padding:5px 10px!important}
-.gub tr[data-i]>td:nth-child(1),.gub tr[data-i]>td:nth-child(2){grid-column:1/4}.gub tr[data-i]>td:nth-child(4){grid-column:2/4}
-.gub tr[data-i]>td.gub-s::before{content:attr(data-l);display:block;font-size:11px;color:var(--mc-text-3)}
-.gub-main>tbody>tr:not([data-i])>td{display:block}.gub select{flex:1 1 42%;min-width:0}}`;
