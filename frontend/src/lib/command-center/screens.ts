@@ -171,7 +171,9 @@ export const marketOpen = (m: CcMarket, now: Date) => sessionDone(m, now) < 1;
 // ── saved layout (synced across devices) ──
 export const CC_KEY = 'mc:command-center:v1';
 export type CcTf = 'D' | 'W' | '60m' | '15m' | '5m' | 'M';
-export interface CcLayout { v: 3; market: CcMarket; screen: string; smallMid: boolean; liquidOnly: boolean; charts: 1 | 2 | 4; tfs: CcTf[]; leftW: number; rightW: number; showList: boolean; sync: boolean }
+export interface SupportFilters { above200:boolean; bothEMA:boolean; salesOnly:boolean }
+export const DEFAULT_SUPPORT: SupportFilters = {above200:true,bothEMA:true,salesOnly:true};
+export interface CcLayout { support?:SupportFilters; v: 3; market: CcMarket; screen: string; smallMid: boolean; liquidOnly: boolean; charts: 1 | 2 | 4; tfs: CcTf[]; leftW: number; rightW: number; showList: boolean; sync: boolean }
 export const DEFAULT_LAYOUT: CcLayout = { v: 3, market: 'US', screen: 'rs-stage2', smallMid: true, liquidOnly: true, charts: 1, tfs: ['D', 'W', '60m', '15m'], leftW: 640, rightW: 280, showList: false, sync: true };
 const TFS: CcTf[] = ['D', 'W', 'M', '60m', '15m', '5m'];
 const clamp = (v: unknown, lo: number, hi: number, d: number) => (fin(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d);
@@ -185,6 +187,9 @@ export function cleanLayout(x: any): CcLayout {
     v: 3,
     market: x.market === 'IN' || (x.market !== 'US' && isIpoWinner(x.screen)) ? 'IN' : 'US',
     screen: isIpoWinner(x.screen) ? IPO_SCREEN : typeof x.screen === 'string' && x.screen.length < 80 ? x.screen : d.screen,
+    ...(x.support && typeof x.support === 'object' ? {support:{
+      above200:x.support.above200 !== false, bothEMA:x.support.bothEMA !== false, salesOnly:x.support.salesOnly !== false,
+    }} : {}),
     smallMid: x.smallMid !== false,
     liquidOnly: x.liquidOnly !== false,
     charts: x.charts === 1 || x.charts === 4 ? x.charts : x.charts === 2 || old ? 2 : 1,

@@ -18,7 +18,7 @@ export const TOPICS: readonly Topic[] = [
   { id: 'result', label: 'A company you own has reported', note: 'Phone notice with the grade.', def: 'now', can: ALL, phone: true },
   { id: 'due', label: 'A company you own reports by the next session', note: 'Phone notice the day before.', def: 'now', can: ALL, phone: true },
   { id: 'strong', label: 'Strong new results, India and USA', note: 'The same-day e-mail with the best results.', def: 'now', can: ALL },
-  { id: 'support-IN', label: 'India · 50DMA and 200DMA support', note: 'One email after the close if stocks qualify. Both screens use the full market before personal filters.', def: 'now', can: ONOFF },
+  { id: 'support-IN', label: 'India · 50DMA and 200DMA support', note: 'One email after the close if stocks qualify. Both screens use saved Command Center filters.', def: 'now', can: ONOFF },
   { id: 'support-US', label: 'US · 50DMA and 200DMA support', note: 'One email after the close if stocks qualify. Quiet hours and weekends defer delivery to the next permitted morning.', def: 'now', can: ONOFF },
   { id: 'picks', label: 'Best picks of the day', note: 'The e-mail at 14:40.', def: 'now', can: ALL },
   { id: 'day-end', label: 'India results of the whole day', note: 'The list after the last results.', def: 'digest', can: ALL },

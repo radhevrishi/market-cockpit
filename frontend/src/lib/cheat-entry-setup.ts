@@ -35,16 +35,21 @@ export interface CheatSetup {
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /** The setup for one stock, or null when the figures are missing or the chart is broken (> 3% under the 200-day). */
-export function cheatSetup(price: number | null | undefined, sma50: number | null | undefined, sma200: number | null | undefined): CheatSetup | null {
+export function cheatSetup(price: number | null | undefined, sma50: number | null | undefined, sma200: number | null | undefined, target?: '200DMA'): CheatSetup | null {
   if (!fin(price) || price <= 0 || !fin(sma50) || !fin(sma200) || sma50 <= 0 || sma200 <= 0) return null;
-  const d200 = (price - sma200) / sma200 * 100;
+  const raw200 = (price - sma200) / sma200 * 100;
+  // Floating-point division can turn an inclusive boundary into 5.000000000000003.
+  const d200 = target && Math.abs(raw200 - 5) < 1e-10 ? 5
+    : target && Math.abs(raw200 + 3) < 1e-10 ? -3 : raw200;
   const d50 = (price - sma50) / sma50 * 100;
-  if (d200 < -3) return null;
+  // A targeted 200DMA screen must check that line independently. Other
+  // callers keep the original preferred pivot and extension rules.
+  if (d200 < -3 || (target === '200DMA' && d200 > 5)) return null;
 
   type Pivot = { kind: CheatSetupKind; stop: CheatStopMa; d: number; base: number; ma: number; pref: number };
   const pivots: Pivot[] = [];
   if (d200 >= -3 && d200 <= 5) pivots.push({ kind: 'AT_200', stop: '200DMA', d: d200, base: 60, ma: sma200, pref: 1.2 });
-  if (d50 >= -3 && d50 <= 5) pivots.push({ kind: 'AT_50', stop: '50DMA', d: d50, base: 52, ma: sma50, pref: 0.6 });
+  if (!target && d50 >= -3 && d50 <= 5) pivots.push({ kind: 'AT_50', stop: '50DMA', d: d50, base: 52, ma: sma50, pref: 0.6 });
 
   let setup: CheatSetupKind; let setupScore: number;
   let stopMa: CheatStopMa | null = null; let riskPct: number | null = null;
@@ -57,7 +62,7 @@ export function cheatSetup(price: number | null | undefined, sma50: number | nul
     below.sort((a, b) => b.ma - a.ma);
     return below[0];
   };
-  if (d50 > 15) {
+  if (!target && d50 > 15) {
     setup = 'EXTENDED'; setupScore = 3;
     const nb = nearestBelowStop();
     if (nb) { stopMa = nb.stop; riskPct = Math.max(0.3, (price - nb.ma * 0.98) / price * 100); }

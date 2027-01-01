@@ -77,7 +77,7 @@ import {useTableVolume} from '@/lib/command-center/table-volume';
 import {VOLUME_SCORE_VERSION} from '@/lib/command-center/volume-quality';
 import {lastCompletedSession,prevTradingDay,marketDate,addDays} from '@/lib/exchange-calendar';
 import { businessScore } from '@/lib/command-center/business-score';
-import {RS_LENSES,SUPPORT_LENSES,isResearchLens,researchSnapshot,runResearchLens,lensMatches,tickerKey,supportEvidence,rsWhy} from '@/lib/command-center/research-lenses';
+import {currentSupportClose,RS_LENSES,SUPPORT_LENSES,isResearchLens,researchSnapshot,runResearchLens,lensMatches,tickerKey,supportEvidence,rsWhy} from '@/lib/command-center/research-lenses';
 import type {RsScan} from '@/lib/rs-scanner/core';
 import { CONVERGENCE_ID, collectEvidence, rankConvergence } from '@/lib/command-center/convergence';
 import { useSearchParams } from 'next/navigation';
@@ -93,7 +93,7 @@ import { cellText } from '@/lib/screener/column-views';
 import { isIpoWinner } from '@/lib/screener/ipo-winner-route';
 import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fieldOf, filterKeys, fmtValue, fmtMoney, type Screen } from '@/lib/screener/filters';
 import {
-  CC_KEY, CC_SCREENS, SHORT_SCREENS, STRETCH_TEXT, firstPassing, gapTo, has200, trendGate, LIQ_TEXT, liquid, CAP_BAND, cleanLayout, inCapBand, marketOpen, poolForLive, runCc, sessionDone, withLive, rvolBar,
+  CC_KEY, DEFAULT_SUPPORT, CC_SCREENS, SHORT_SCREENS, STRETCH_TEXT, firstPassing, gapTo, has200, trendGate, LIQ_TEXT, liquid, CAP_BAND, cleanLayout, inCapBand, marketOpen, poolForLive, runCc, sessionDone, withLive, rvolBar,
   type CcCtx, type CcLayout, type CcMarket, type CcScreen, type CcTf, type LiveQuote,
 } from '@/lib/command-center/screens';
 
@@ -199,10 +199,21 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const save = useCallback((p: Partial<CcLayout>) => {
     if (p.market || p.screen) setSelection(undefined);
     setL((x) => cleanLayout({ ...x, ...p }));
-  }, []);
+  }, [setL]);
   const m = L.market;
   const ipoScreen = L.screen === IPO_SCREEN;
-  const gate = useTrendGate(m);
+  const sharedGate = useTrendGate(m);
+  const supportLens = SUPPORT_LENSES.some(s=>s.id===L.screen);
+  const support = L.support ?? DEFAULT_SUPPORT;
+  // Only support screens persist these controls for the owner email. A
+  // temporary change on another tab must not change the scheduled brief.
+  const saveSupport = (patch:Partial<typeof support>) => setL(x=>cleanLayout({
+    ...x, support:{...(x.support ?? DEFAULT_SUPPORT),...patch},
+  }));
+  const trendState = sharedGate.state;
+  const supportPass = useCallback((t:string)=>!support.above200 || trendState(t)==='above',[support.above200,trendState]);
+  const gate = supportLens ? {...sharedGate,enabled:support.above200,pass:supportPass,
+    toggle:()=>saveSupport({above200:!support.above200})} : sharedGate;
   const venues=useMemo(()=>chartVenues(selection),[selection]);
   const pickListing=useCallback((ticker:string)=>chartPick(m,ticker,venues),[m,venues]);
   const isBse=useCallback((ticker:string)=>pickListing(ticker).x==='BSE',[pickListing]);
@@ -542,7 +553,10 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
       .sort(([a, x], [b, y]) => y[0].date.localeCompare(x[0].date) || a.localeCompare(b))
       .map(([ticker]) => marketRowsByTicker.get(ticker) ?? { t: ticker, n: infoByTicker.get(ticker) ?? ticker } as ScreenRow);
     if (convergence) return candidates.map(c=>c.row);
-    if (researchLens) return runResearchLens(rows,L.screen,ctx,research);
+    if (researchLens) {
+      const matches = runResearchLens(rows,L.screen,ctx,research);
+      return supportLens && !open ? matches.filter(r=>currentSupportClose(r,volumeCut)) : matches;
+    }
     if (ccScreen) return ccScreen.live && open ? poolForLive(rows, ccScreen, ctx).sort((a, b) => ((b as any).rsR ?? 0) - ((a as any).rsR ?? 0)) : runCc(rows, ccScreen, ctx);
     if (ssScreen) {
       const matches = runScreen(rows, ssScreen.filters, ctx.now);
@@ -554,12 +568,12 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
       return matches.filter((x) => (!L.smallMid || inCapBand(x, m)) && (!L.liquidOnly || liquid(x, m)));
     }
     return [];
-  }, [ipoScreen,ipoScan,rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research,newSetups,recentByTicker,aiSetups,aiByTicker,otherSetups,otherByTicker,reviewUniverse,shortlist,cbList,shortlistHits,marketRowsByTicker,infoByTicker,ibdLeaders,ibdReference,ibdList,commoditiesMode,portfolio,heldList,trendScreen,selection]);
+  }, [supportLens,volumeCut,isBse,ipoScreen,ipoScan,rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research,newSetups,recentByTicker,aiSetups,aiByTicker,otherSetups,otherByTicker,reviewUniverse,shortlist,cbList,shortlistHits,marketRowsByTicker,infoByTicker,ibdLeaders,ibdReference,ibdList,commoditiesMode,portfolio,heldList,trendScreen,selection]);
   const poolKey = useMemo(() => {
     const t = snapResult.filter(r=>!isBse(r.t)).filter(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).slice(0, LIVE_MAX - 1).map((r) => r.t);
     if (sym && sym.m === m && sym.x!=='BSE' && !commoditySpec(sym.t) && !t.includes(sym.t)) t.push(sym.t);
     return t.join(',');
-  }, [snapResult, sym, m, ibdLeaders, ibdReference, marketRowsByTicker]);
+  }, [snapResult, sym, m, ibdLeaders, ibdReference, marketRowsByTicker,isBse]);
   useEffect(() => {
     if (!poolKey) return;
     let stop = false, inFlight=false;
@@ -606,7 +620,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   }, [ipoScreen,rows, ccScreen, open, snapResult, liveNow, ctx, m, ssScreen, convergence, ranked,researchLens,L.screen,research,freshQuotes,newSetups,aiSetups,otherSetups,shortlist,ibdLeaders,portfolio]);
   // Stretch protection remains separate from the optional EMA list filter.
   // Never apply either to the selected chart, or substitute NSE prices for BSE.
-  const lineNeed = useMemo(() => listed.filter(r=>!isBse(r.t)).filter(r => !marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).map(r => r.t), [listed, marketRowsByTicker]);
+  const lineNeed = useMemo(() => listed.filter(r=>!isBse(r.t)).filter(r => !marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).map(r => r.t), [listed, marketRowsByTicker,isBse]);
   const lines = useLines(lineNeed, m);
   const shortScreen = SHORT_SCREENS.has(L.screen);
   const showTrend=!ipoScreen&&!commoditiesMode&&!shortScreen;
@@ -624,17 +638,19 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     }
     return { keep, under, stretched, waiting };
   }, [ipoScreen,listed, lines, marketRowsByTicker, portfolio, shortScreen,gate.enabled]);
-  const [keptEma,setKeptEma]=useKept('mc:cc:both-ema:v1',false);
-  const [keptSales,setKeptSales]=useKept('mc:cc:quarter-sales-20:v1',false);
+  const [localEma,setKeptEma]=useKept('mc:cc:both-ema:v1',false);
+  const [localSales,setKeptSales]=useKept('mc:cc:quarter-sales-20:v1',false);
   const [ipoSales,setIpoSales]=useState(false);
+  const keptEma=supportLens?support.bothEMA:localEma, keptSales=supportLens?support.salesOnly:localSales;
   const emaOnly=!ipoScreen && !portfolio && keptEma, salesOnly=ipoScreen ? ipoSales : !portfolio && keptSales;
-  const setEmaOnly=setKeptEma;
-  const setSalesOnly=ipoScreen ? setIpoSales : setKeptSales;
+  const setEmaOnly=supportLens?(enabled:boolean)=>saveSupport({bothEMA:enabled}):setKeptEma;
+  const setSalesOnly=ipoScreen ? setIpoSales : supportLens?(enabled:boolean)=>saveSupport({salesOnly:enabled}):setKeptSales;
   const salesOf=useCallback((row:ScreenRow)=>marketRowsByTicker.get(normalizeDecisionSymbol(row.t))?.revQYoY ?? row.revQYoY,[marketRowsByTicker]);
   const sales=useMemo(()=>salesOnly?quarterlySales(gated.keep,salesOf):null,[salesOnly,gated.keep,salesOf]);
   const salesRows=sales?.matches??gated.keep;
   const quickRows=useMemo(()=>emaOnly?salesRows.filter(aboveBothEMA):salesRows,[emaOnly,salesRows]);
-  const result=useMemo(()=>showTrend?quickRows.filter(r=>isBse(r.t)||gate.pass(r.t)):quickRows,[showTrend,quickRows,isBse,gate.pass]);
+  const trendPass=gate.pass;
+  const result=useMemo(()=>showTrend?quickRows.filter(r=>isBse(r.t)||trendPass(r.t)):quickRows,[showTrend,quickRows,isBse,trendPass]);
   const leftOut = [gated.under && `${gated.under.toLocaleString()} below the 200-day EMA`, gated.stretched && `${gated.stretched.toLocaleString()} stretched`].filter(Boolean).join(' · ');
 
   // ── active symbol + charts ──
@@ -690,7 +706,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const [noDanger, setNoDanger] = useState(false);   // zzz1419 — leave out companies whose forensic score is in the danger zone
   const businessOf=useMemo(()=>new Map(result.map(r=>[r.t,businessScore(r)])),[result]);
   // zzz1337b — VCP score: from the screener build, else worked out now from the chart for up to 80 rows on screen
-  const vcpNeed = useMemo(() => reviewUniverse ? [] : result.filter(r=>!isBse(r.t)).filter((r) => !fin((r as any).ctrS) || (r as any).ctrV == null).map((r) => r.t), [result, reviewUniverse]);
+  const vcpNeed = useMemo(() => reviewUniverse ? [] : result.filter(r=>!isBse(r.t)).filter((r) => !fin((r as any).ctrS) || (r as any).ctrV == null).map((r) => r.t), [result, reviewUniverse,isBse]);
   const vcpPending=useMemo(()=>new Set(vcpNeed.slice(0,200)),[vcpNeed]);
   const vcpLive = useVcpLive(vcpNeed, m, 200);
   const ctrOf = (r: ScreenRow): { s: number; T: number | null; W: number | null; D1: number | null; DL: number | null; Tp: number | null; Pv: number | null; Vd: number | null; Bo: number | null; live: boolean } | null => {
@@ -737,7 +753,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ipoHits,salesOf,rowQuery, vcpLive, result, sort, ranks, buyOf, minBuy, groups, topGroups, reviewFilter, reviewMap, review.decisions, m, bothStrong, noDanger, businessOf, convergenceOf, convergence, techOnly, techKeys, volumeReports, tableVolume, volumeCut, otherSetups, otherSearch, noMarketFilters, ibdRanks, ibdComparison, ibdReferenceByTicker, stageOf]);
-  const selectable = (row: ScreenRow) => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(row.t));
+  const selectable = useCallback((row: ScreenRow) => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(row.t)),[ibdLeaders,ibdReference,marketRowsByTicker]);
   useEffect(() => {
     const row = sorted.find(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t)));
     if (ipoScreen && sym && !sorted.some(r=>r.t===sym.t)) {
@@ -932,8 +948,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     }
   };
   const selectedConvergence = sym?.m===m ? convergenceOf.get(sym.t) : undefined;
-  const supportLens=researchLens&&!rsLens;
-  const selectedSupport=supportLens&&liveRow&&lensMatches(liveRow,L.screen,ctx)?supportEvidence(liveRow):null;
+  const selectedSupport=supportLens&&liveRow&&lensMatches(liveRow,L.screen,ctx)?supportEvidence(liveRow,L.screen):null;
   const commodityChart = commoditiesMode || !!commoditySpec(sym?.t ?? '');
   const symBuy = liveRow && (!convergence || selectedConvergence) ? (buyOf.get(liveRow.t) || buyScore(liveRow, rsOf(liveRow))) : null;
   const checkpoint = reviewMap[selectedReview]?.check;
@@ -969,7 +984,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const screenName = selection ? selection.label : ipoScreen ? IPO_LABEL : newSetups ? 'New Stocks · 7 days' : ccScreen ? `${ccScreen.num} ${ccScreen.name}` : convergence ? '12 Prime Setups' : aiSetups ? '13 AI Screeners' : otherSetups ? OTHER_SCREENERS_LABEL : portfolio ? (m === 'IN' ? 'My India Portfolio' : 'My US Portfolio')
     : shortlist ? `${shortlist.num} ${shortlist.name}` : trendScreen ? TREND_SCREENS.find((x) => x.id === trendScreen)?.name ?? 'Trend' : ibdLeaders ? IBD_LEADERS_NAME : commoditiesMode ? 'Commodities'
     : [...RS_LENSES, ...SUPPORT_LENSES].find((x) => x.id === L.screen)?.label ?? ssScreen?.name ?? 'Choose a screen';
-  const researchRows=useMemo(()=>sorted.filter(r=>selectable(r)&&!isBse(r.t)),[sorted,isBse,ibdLeaders,ibdReference,marketRowsByTicker]);
+  const researchRows=useMemo(()=>sorted.filter(r=>selectable(r)&&!isBse(r.t)),[sorted,isBse,selectable]);
   const bseCount=sorted.filter(r=>isBse(r.t)).length;
   useAskScope(m, researchRows, sym?.m === m && sym.x!=='BSE' ? sym.t : undefined,
     {label:bseCount?screenName+' · '+bseCount+' BSE listings excluded':screenName,asOf:snap?.m===m?snap.builtAt??undefined:undefined});
@@ -1118,7 +1133,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
                 <option value="">All tracked screens</option>
                 {[...sourceNames].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
               </select></label></div>
-            </> : convergence ? <>All-screen convergence · {evidence?.scanned??0} nonempty screens checked. Liquid, RS ≥70, Buy ≥60, ≥2 distinct positive families, above SMA50 within 3 ATR and max(7%, 2×ADR), capped at 12%. Weekly Stage 2 required except young IPOs with no 200-day history. Snapshot membership; fresh quotes recheck entry risk for up to {LIVE_MAX-1} snapshot candidates.</> : researchLens ? <>{rsLens?RS_LENSES.find(s=>s.id===L.screen)?.hint: <>Support uses simple moving averages. Daily emails include all closing matches before personal filters. <NavLink className="mc-mlink" href="/alerts-center?view=auto">Email settings ↗</NavLink></>}{rsLens?' · '+research.scan.past.note:''}</> : ccScreen ? <>{ccScreen.plain}{ccScreen.id==='ipo-leaders' && <> This screen tracks IPO momentum. <button className="mc-cc-btn" type="button" onClick={()=>pickScreen(IPO_SCREEN)}>View {IPO_LABEL}</button></>}<ScreenProof market={m} id={`cc:${ccScreen.id}`} /></> : ssScreen ? <>{trendScreen === MULTIYEAR_BASE_ID ? <>
+            </> : convergence ? <>All-screen convergence · {evidence?.scanned??0} nonempty screens checked. Liquid, RS ≥70, Buy ≥60, ≥2 distinct positive families, above SMA50 within 3 ATR and max(7%, 2×ADR), capped at 12%. Weekly Stage 2 required except young IPOs with no 200-day history. Snapshot membership; fresh quotes recheck entry risk for up to {LIVE_MAX-1} snapshot candidates.</> : researchLens ? <>{rsLens?RS_LENSES.find(s=>s.id===L.screen)?.hint: <>Support uses simple moving averages (−3% to +5%). The daily email follows your saved size, liquidity, EMA and sales filters for both support screens. Only current closes qualify. Rejected stocks stay hidden. <NavLink className="mc-mlink" href="/alerts-center?view=auto">Email preview ↗</NavLink></>}{rsLens?' · '+research.scan.past.note:''}</> : ccScreen ? <>{ccScreen.plain}{ccScreen.id==='ipo-leaders' && <> This screen tracks IPO momentum. <button className="mc-cc-btn" type="button" onClick={()=>pickScreen(IPO_SCREEN)}>View {IPO_LABEL}</button></>}<ScreenProof market={m} id={`cc:${ccScreen.id}`} /></> : ssScreen ? <>{trendScreen === MULTIYEAR_BASE_ID ? <>
               <div>Under the same ceiling for 3 years or longer, read separately on daily, weekly and monthly charts. Highest score first; all three charts agreeing counts most.</div>
               <div className="mc-mseg" role="group" aria-label="Stage of the base" style={{ margin: '4px 0' }}>
                 {([0, 3, 2, 1] as const).map(s => <button key={s} type="button" aria-pressed={mybStage === s} onClick={() => { setMybStage(s); setSym(null); }}>{s ? MYB_STAGE_TEXT[s] : 'All'} {result.filter(r => !s || r.mybSt === s).length}</button>)}
@@ -1158,7 +1173,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
           {desk!==null && <ReviewDesk initial={desk} market={m} stamp={priceAt} close={()=>setDesk(null)}
             pick={t=>{setDesk(null);setSym(pickListing(t));showChart()}} rows={reviewRows}/>}
           <div className="mc-cc-count">
-            <label className="mc-mchk" style={{cursor:'pointer',fontWeight:650}} title="Latest reported quarter vs the same quarter last year. Exactly 20% and unknown growth are excluded. Applies across stock screens.">
+            <label className="mc-mchk" style={{cursor:'pointer',fontWeight:650}} title="Latest reported quarter vs the same quarter last year. Exactly 20% and unknown growth are excluded. Support screens share this setting with the daily email.">
               <input type="checkbox" disabled={portfolio} checked={salesOnly} onChange={e=>{
                 const enabled=e.target.checked;
                 setSalesOnly(enabled);
@@ -1280,7 +1295,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
                           <div key={h.source} title={h.date + ' · ' + (h.basis === 'evidence' ? 'Dated evidence' : 'First observed')}>{h.date.slice(5)} · {sourceNames.get(h.source) ?? h.source}</div>
                         ))}</td>}
                         {convergence&&<><td className="n" title="45% technical + 25% independent family confirmation + 15% business + 10% entry + 5% industry">{convergenceOf.get(r.t)?.score??'—'}</td><td className="n" title={convergenceOf.get(r.t)?.hits.map(h=>h.name+' ('+(h.family??'context only')+')').join('\n')}>{convergenceOf.get(r.t)?.families.length??0}/{convergenceOf.get(r.t)?.hits.length??0}</td><td className="n" title={convergenceOf.get(r.t)?.quoted?'Fresh quote; snapshot indicators':'Snapshot price; not live-verified'}>{pct(convergenceOf.get(r.t)?.window.pct)}{convergenceOf.get(r.t)?.quoted?' ●':''}</td></>}
-                        {researchLens&&(()=>{const rs=research.byTicker.get(tickerKey(r.t)),s=supportEvidence(r);return rsLens?<><td className="n">{rs?.rs1w??'—'}</td><td className="n" title={rs?rsWhy(rs).join('; '):''}>{rs?.rs4w??'—'}</td><td className="n" title="Median relative strength rank of the industry, from RS Scanner">{rs?.grpRank??'—'}</td></>:<><td className="n">{s?.stopMa??'—'} {pct(s?.pivotD)}</td><td className="n">{s?.riskPct?.toFixed(1)??'—'}</td></>})()}
+                        {researchLens&&(()=>{const rs=research.byTicker.get(tickerKey(r.t)),s=supportEvidence(r,L.screen);return rsLens?<><td className="n">{rs?.rs1w??'—'}</td><td className="n" title={rs?rsWhy(rs).join('; '):''}>{rs?.rs4w??'—'}</td><td className="n" title="Median relative strength rank of the industry, from RS Scanner">{rs?.grpRank??'—'}</td></>:<><td className="n">{s?.stopMa??'—'} {pct(s?.pivotD)}</td><td className="n">{s?.riskPct?.toFixed(1)??'—'}</td></>})()}
                         <td className="n">{(() => { const b = buyOf.get(r.t); return b ? <span className="mc-cc-buy" style={{ background: BUY_COLOR[b.grade] }} title={`${b.verdict}\n${b.pattern ? b.pattern + '\n' : ''}${partsText(b.parts)}${b.cap ? '\n' + b.cap : ''}\n+ ${b.plus.join('; ') || '—'}\n− ${b.minus.join('; ') || '—'}`}>{b.score}</span> : '—'; })()}</td>
                         <td className="n"><b>{tablePrice(r.px,m)}</b>
                           <small className="rt-quote dim">{quoteState(!!a._live,!!freshQuotes[m+':'+r.t],open)}</small>
@@ -1409,7 +1424,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
               {symBuy.minus.length ? <span style={{ color: '#F23645' }}>{'  '}− {symBuy.minus.slice(0, 4).join(' · ')}</span> : null}</span>
           </div>}
           {sym && liveRow && <ForensicPanel f={readForensic(liveRow, sym.m)} style={{ padding: '4px 10px' }} />}
-          {selectedSupport&&liveRow&&<div className="mc-cc-plain"><b>Support research:</b> {selectedSupport.setup} · {pct(selectedSupport.pivotD)} from {selectedSupport.stopMa} · indicative risk {selectedSupport.riskPct?.toFixed(1)??'—'}%. Confirm support before entry; no automatic buy plan.</div>}
+          {selectedSupport&&liveRow&&<div className="mc-cc-plain"><b>Support research:</b> {selectedSupport.stopMa} · {pct(selectedSupport.pivotD)} from the average · indicative risk {selectedSupport.riskPct?.toFixed(1)??'—'}%. Confirm support before entry; no automatic buy plan.</div>}
           {supportLens&&!selectedSupport&&<div className="mc-cc-plain">Selected stock no longer meets this support lens.</div>}
           {!supportLens&&symBuy && <div className="mc-cc-plain" title={symBuy.entryCheck.reason}><b>Entry:</b> {symBuy.entryCheck.reason}{symBuy.entryCheck.distancePct!==null?' · '+pct(symBuy.entryCheck.distancePct)+' vs pivot':''}</div>}
           {!aiSetups&&!reviewUniverse&&!shortlist&&!ibdLeaders&&!supportLens&&selectedRecord?.status!=='REJECTED'&&symBuy?.plan && liveRow && (symBuy.grade==='A'||symBuy.grade==='B') && <TradePlanRow key={[m,liveRow.t,symBuy.plan.entry,symBuy.plan.stop].join(':')} source={priceAt} plan={symBuy.plan} m={m} t={liveRow.t} />}

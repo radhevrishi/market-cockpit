@@ -2,13 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { supportDigest } from '../command-center/support-digest';
 import { researchSnapshot, runResearchLens } from '../command-center/research-lenses';
-import { trendGate } from '../command-center/screens';
+import { cleanLayout, trendGate } from '../command-center/screens';
 import type { ScreenMarket, ScreenRow } from '../screener/types';
 
 const session = '2026-12-03';
 const row = (t: string, patch: Partial<ScreenRow> = {}) => ({
   t, n: t + ' Ltd', px: 101, sma50: 100, sma200: 80, scanAt: session,
-  ...patch,
+  ema50:95, ema200:75, revQYoY:25, mc:1000, 'adv$':20, ...patch,
 } as ScreenRow);
 const snapshot = (rows: ScreenRow[], market: ScreenMarket = 'IN', builtAt = '2026-12-03T22:00:00Z') => ({ market, builtAt, rows });
 
@@ -21,7 +21,7 @@ test('unfiltered support email matches both Command Center lenses at the close f
   for (const market of ['IN', 'US'] as const) {
     const s = snapshot(rows, market);
     const ctx = { market, now: new Date(s.builtAt), sessionDone: 1, smallMid: false, liquidOnly: false };
-    const digest = supportDigest(s, session);
+    const digest = supportDigest(s, session, {smallMid:false, liquidOnly:false, above200:false, bothEMA:false, salesOnly:false});
     const scan = researchSnapshot(rows, market, s.builtAt);
     for (const [lens, list] of [['support:50', digest.fifty], ['support:200', digest.twoHundred]] as const) {
       const expected = runResearchLens(rows, lens, ctx, scan).filter(r => trendGate(r) !== 'stretched');
@@ -31,7 +31,7 @@ test('unfiltered support email matches both Command Center lenses at the close f
   }
 });
 
-test('both lines qualify once, and tests from 3% under through 5% over use the original SMA', () => {
+test('original single-pivot choice stays on 50DMA, and tests from 3% under through 5% over use the original SMA', () => {
   const data = supportDigest(snapshot([
     row('LOW', { px: 97 }), row('HIGH', { px: 105 }), row('BOTH', { sma200: 100 }),
     row('ABOVE', { px: 105.01 }), row('BELOW', { px: 96.99 }),
@@ -84,13 +84,38 @@ test('same-day conflicts are withheld and repeated listings count once regardles
   }
 });
 
-test('optional market filters must be requested explicitly and EMA requires a known exponential average', () => {
+test('support filters follow the saved layout, with strict EMA and sales checks', () => {
   const s = snapshot([
     row('SMALL', { mc: 550, ema200: 98, 'adv$': 5 }),
-    row('LARGE', { mc: 65000, 'adv$': 30 }), row('THIN', { mc: 600, 'adv$': 1, ema200: 110 }),
+    row('LARGE', { mc: 65000 }), row('THIN', { 'adv$': 1 }),
+    row('NOEMA', {ema200:null}), row('BELOW50',{ema50:101}), row('SLOW',{revQYoY:20}),
   ]);
-  assert.equal(supportDigest(s, session).fifty.length, 3);
-  assert.equal(supportDigest(s, session, { smallMid: true }).fifty.length, 2);
-  assert.equal(supportDigest(s, session, { liquidOnly: true }).fifty.length, 2);
-  assert.deepEqual(supportDigest(s, session, { emaOnly: true }).fifty.map(m => m.ticker), ['SMALL']);
+  const names=(options = {})=>supportDigest(s,session,options).fifty.map(x=>x.ticker);
+  assert.deepEqual(names(),['SMALL']);
+  assert.deepEqual(names({smallMid:false}),['SMALL','LARGE']);
+  assert.deepEqual(names({liquidOnly:false}),['SMALL','THIN']);
+  assert.deepEqual(names({salesOnly:false}),['SMALL','SLOW']);
+  assert.deepEqual(names({bothEMA:false}),['SMALL','BELOW50']);
+  const layout=cleanLayout({support:{bothEMA:false,above200:false,salesOnly:true}});
+  assert.deepEqual(names(layout.support),['SMALL','NOEMA','BELOW50']);
+  assert.deepEqual(cleanLayout(JSON.parse(JSON.stringify(layout))).support,layout.support);
+});
+test('rejected names use the right market and journal overrides legacy review status',()=>{
+  const rows=[row('A'),row('B'),row('C')];
+  const options={reviews:{'IN:B':{rejected:true},'IN:C':{rejected:true}},decisions:{
+    A:{market:'IN',symbol:'A',date:session,reason:'private',status:'REJECTED'},
+    B:{market:'IN',symbol:'B',date:session,reason:'private',status:'WATCH'},
+    'US:C':{market:'US',symbol:'C',date:session,reason:'private',status:'REJECTED'},
+  }} as const;
+  const india=supportDigest(snapshot(rows),session,options);
+  assert.deepEqual(india.fifty.map(x=>x.ticker),['B']);
+  assert.doesNotMatch(JSON.stringify(india),/private/);
+  assert.deepEqual(supportDigest(snapshot(rows,'US'),session,options).fifty.map(x=>x.ticker),['A','B']);
+});
+test('200DMA includes qualifying 50DMA names and reports its own gaps',()=>{
+  const d=supportDigest(snapshot([row('ANURAS',{px:1306.20,sma50:1291.18,sma200:1267.25,ema50:1290,ema200:1253.20}),
+    row('PNBHOUSING',{px:1113.70,sma50:1121.94,sma200:1063.74,ema50:1095,ema200:1072.90})]),session);
+  assert.equal(d.unique,2);assert.equal(d.fifty.length,2);assert.equal(d.twoHundred.length,2);
+  assert.deepEqual(d.twoHundred.map(r=>r.average),[1267.25,1063.74]);
+  assert.deepEqual(d.fifty.map(r=>r.average),[1291.18,1121.94]);
 });

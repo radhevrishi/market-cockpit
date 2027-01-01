@@ -6,21 +6,36 @@ import { isRedisAvailable, kvGetStrict, kvSetDurable, kvSetNX } from '../kv';
 import { warmNseHolidays } from '../nse-holidays-server';
 import { ownerMailReady, sendOwnerReport, type MailUsage } from '../owner-notify';
 import { getSnapshot } from '../screener/snapshot-cache';
-import { supportDigest, type SupportDigest } from './support-digest';
+import { CC_KEY, cleanLayout } from './screens';
+import { currentSupportClose } from './research-lenses';
+import { CC_REVIEW_KEY, cleanReviews } from './review';
+import { supportDigest, type SupportDigest, type SupportOptions } from './support-digest';
 import { supportEmail } from './support-email';
 
 const HOUR = 3600000, TTL = 14 * 86400;
-const id = (m:Mk, day:string) => 'support-mail:v1:'+m+':'+day;
+const id = (m:Mk, day:string) => 'support-mail:v2:'+m+':'+day;
+async function savedFilters():Promise<SupportOptions> {
+  const [{getUserState},{vaultValue}] = await Promise.all([import('../user-state-store'), import('../owner-briefs/common')]);
+  const [layout,decisions,reviews] = await Promise.all([getUserState(CC_KEY),getUserState('mc:decisions:v1'),getUserState(CC_REVIEW_KEY)]);
+  const read = (row:typeof layout) => {
+    if (!row) return {};
+    const value = vaultValue(row.value);
+    if (!value || typeof value!=='object' || Array.isArray(value)) throw Error('Could not read Command Center preferences');
+    return value;
+  };
+  const {smallMid,liquidOnly,support} = cleanLayout(read(layout));
+  return {smallMid,liquidOnly,...support,decisions:read(decisions) as SupportOptions['decisions'],reviews:cleanReviews(read(reviews))};
+}
 type State = 'waiting'|'empty'|'queued'|'sending'|'retry'|'limit'|'accepted'|'blocked'|'off';
 interface Receipt {
   session: string; at: string; state: State; attempts: number;
   first?: number; next?: number; status?: number; usage?: MailUsage;
-  fifty: number; twoHundred: number; fresh: number; total: number;
+  unique: number; fifty: number; twoHundred: number; fresh: number; total: number;
 }
 const deps = {
   read: kvGetStrict, write: kvSetDurable, claim: kvSetNX,
   available: isRedisAvailable, ready: ownerMailReady, send: sendOwnerReport,
-  snapshot: getSnapshot, settings: strictAutoSettings, warm: warmNseHolidays,
+  filters:savedFilters, snapshot: getSnapshot, settings: strictAutoSettings, warm: warmNseHolidays,
   // Both production universes exceed 2,000 rows. Don't mail a truncated build.
   minimum: (market:Mk):number => market==='IN'?1500:2500,
 };
@@ -29,7 +44,7 @@ const ok = {ok:true,status:200,error:null};
 const failed = (error:string) => ({ok:false,status:503,error});
 const complete = (r?:Receipt|null) => r && (['accepted','empty','blocked','off'].includes(r.state) || (r.state==='limit' && !r.next));
 function summary(d:SupportDigest) {
-  return {session:d.session, fifty:d.fifty.length, twoHundred:d.twoHundred.length, fresh:d.fresh, total:d.total};
+  return {session:d.session, unique:d.unique, fifty:d.fifty.length, twoHundred:d.twoHundred.length, fresh:d.fresh, total:d.total};
 }
 /** Owner-only status. Never return the destination, provider text or credentials. */
 export async function supportStatus(now = new Date()) {
@@ -47,7 +62,8 @@ export async function supportPreview(market:Mk,now = new Date()) {
   const draft=await deps.read<SupportDigest>(key+':draft');
   if (draft) return {digest:draft,saved:true};
   const snap=await deps.snapshot(market);
-  return {digest:snap && supportDigest(snap,session),saved:false};
+  if (!snap || snap.market!==market || Date.parse(snap.builtAt)>now.getTime()) return {digest:null,saved:false};
+  return {digest:supportDigest(snap,session,await deps.filters()),saved:false};
 }
 
 /** Run only for the latest completed exchange session. US snapshot builds can
@@ -85,14 +101,22 @@ export async function supportJob(ctx:Pick<JobCtx,'log'>,market:Mk,now = new Date
     if (ms-close>16*HOUR) return ok;
     const snap=await io.snapshot(market);
     if (!snap || snap.market!==market || Date.parse(snap.builtAt)>ms) return failed('No current support snapshot');
-    d=supportDigest(snap,session);
+    d=supportDigest(snap,session,await io.filters());
+    // An earlier full-market report cannot stand in for the filtered list.
+    const previous=await io.read<{state:State}>('support-mail:v1:'+market+':'+session);
+    if (previous?.state==='accepted') d.correction=true;
     // Do not commit the first few rows of a still refreshing market.
-    const both=snap.rows.filter(x=>x.scanAt===session && Number(x.sma50)>0 && Number(x.sma200)>0).length;
-    if (d.total<io.minimum(market) || d.fresh/d.total<0.90 || both/d.total<0.65) {
+    const rows=snap.rows.filter(x=>currentSupportClose(x,session));
+    const both=rows.filter(x=>Number(x.sma50)>0 && Number(x.sma200)>0).length;
+    const missing=(d.scope.salesOnly && !rows.some(r=>Number.isFinite(r.revQYoY)))
+      || ((d.scope.above200 || d.scope.bothEMA) && !rows.some(r=>Number(r.ema200)>0))
+      || (d.scope.bothEMA && !rows.some(r=>Number(r.ema50)>0))
+      || (d.scope.smallMid && !rows.some(r=>Number(r.mc)>0));
+    if (missing || d.total<io.minimum(market) || d.fresh/d.total<0.90 || both/d.total<0.65) {
       await record({...summary(d),at,attempts:0,state:'waiting'});
       return failed('Waiting for current support closes');
     }
-    if (!d.fifty.length && !d.twoHundred.length) {
+    if (!d.unique && !d.correction) {
       await record({...summary(d),at,attempts:0,state:'empty'});
       return ok;
     }

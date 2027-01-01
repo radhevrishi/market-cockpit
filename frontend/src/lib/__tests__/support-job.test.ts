@@ -9,12 +9,13 @@ import type {ScreenRow} from '../screener/types';
 function setup(m:Mk='IN',day='2026-12-03'){
  const storage=new Map<string,any>(),locks=new Set<string>(),sent:any[]=[];
  const settings=readSettings(null);
- const rows=[{t:'A',px:101,sma50:100,sma200:80,scanAt:day},{t:'B',px:98,sma50:108,sma200:100,scanAt:day}] as ScreenRow[];
+ const basics={ema50:90,ema200:80,revQYoY:25,'adv$':15,mc:1000,scanAt:day};
+ const rows=[{...basics,t:'A',px:101,sma50:100,sma200:80},{...basics,t:'B',px:98,sma50:108,sma200:100}] as ScreenRow[];
  let reads=0;
  const io:NonNullable<Parameters<typeof supportJob>[3]>={
   read:async k=>storage.get(k)??(locks.has(k)?'held':null), write:async(k,v)=>{storage.set(k,v)},
   claim:async k=>{if(locks.has(k))return false;locks.add(k);return true},
-  minimum:()=>1, available:()=>true, ready:()=>true, settings:async()=>settings,
+  filters:async()=>({}), minimum:()=>1, available:()=>true, ready:()=>true, settings:async()=>settings,
   warm:async()=>({} as any),
   snapshot:async()=>{reads++;return {market:m,builtAt:day+(m==='IN'?'T11:40:00Z':'T23:00:00Z'),rows,meta:{}}},
   send:async msg=>{sent.push(msg);return {state:'sent',usage:{},status:200}},
@@ -28,7 +29,7 @@ test('only one grouped email per session across retries, overlap and restarts',a
  x.unlock();await x.run('2026-12-03T14:18:00Z');
  assert.equal(x.reads(),1);assert.equal(x.sent.length,1);
  assert.match(x.sent[0].subject,/1 at 50DMA · 1 at 200DMA/);
- assert.match(x.sent[0].text,/A +₹101.00 +₹100.00 +\+1.00%/);
+ assert.match(x.sent[0].text,/A +₹101.00 +50DMA ₹100.00 \(\+1.00%\)/);
  assert.match(x.sent[0].html,/support%3A200/);
 });
 test('no prior session on a holiday or before the close, no disabled market, missing storage or recipients',async()=>{
@@ -88,7 +89,7 @@ test('provider adapter sends to one configured owner only, no Telegram or expose
 });
 test('largest support reports keep every symbol and escape HTML',()=>{
  const fifty=Array.from({length:4300},(_,i)=>({ticker:i?'XYZ'+i:'<b>X</b>',name:'A',price:12,average:12,gapPct:0,score:1}));
- const report=supportEmail({market:'US',session:'2026-12-03',total:4300,fresh:4300,fifty,twoHundred:[]});
+ const report=supportEmail({market:'US',session:'2026-12-03',total:4300,fresh:4300,unique:4300,scope:{smallMid:true,liquidOnly:true,salesOnly:true,bothEMA:true,above200:true},fifty,twoHundred:[]});
  assert.ok(Buffer.byteLength(report.html!)<92000);assert.match(report.html!,/XYZ4299/);
  assert.doesNotMatch(report.html!,/<b>X/);assert.match(report.text,/XYZ4299/);
 });
@@ -103,4 +104,36 @@ test('a provider hold beyond the idempotency window cannot turn into an immediat
  const x=setup();
  x.io.send=async msg=>{x.sent.push(msg);return {state:'error',status:429,usage:{retryAfter:86400}}};
  await x.run();x.unlock();await x.run('2026-12-03T15:18:00Z');assert.equal(x.sent.length,1);
+});
+
+test('an accepted legacy full-market report gets one correction, with one line per stock',async()=>{
+ const x=setup();
+ x.storage.set('support-mail:v1:IN:2026-12-03',{state:'accepted'});
+ x.storage.set('support-mail:v1:IN:2026-12-03:draft',{fifty:[{ticker:'STALE'}]});
+ x.rows[0].sma200=98;
+ x.rows[1].revQYoY=19;
+ await x.run();x.unlock();await x.run('2026-12-03T14:18:00Z');
+ assert.equal(x.sent.length,1);
+ const r=x.sent[0];
+ assert.match(r.subject,/Correction .*1 stock .*1 at 50DMA .*1 at 200DMA .*1 at both/);
+ assert.equal(r.text.split('\n').filter((s:string)=>s.startsWith('A   ')).length,1);
+ assert.match(r.text,/50DMA ₹100.00 .*200DMA ₹98.00/);
+ assert.doesNotMatch(r.html,/STALE|symbol=B/);
+ assert.equal(r.idempotencyKey,'support-mail:v2:IN:2026-12-03');
+});
+test('failed preference reads never fall back to a full-market email',async()=>{
+ const x=setup();x.io.filters=async()=>{throw Error('offline')};
+ await assert.rejects(x.run(),/offline/);
+ assert.equal(x.sent.length,0);
+});
+test('missing filter inputs defer the report until the closing snapshot recovers',async()=>{
+ for(const key of ['ema200','ema50','revQYoY','mc'] as const){
+  const x=setup();
+  const valid=x.rows[0][key];assert.ok(valid!=null);
+  x.rows.forEach(r=>r[key]=null);
+  assert.equal((await x.run()).ok,false);
+  assert.equal(x.sent.length,0);
+  x.unlock();x.rows.forEach(r=>r[key]=valid);
+  await x.run('2026-12-03T14:18:00Z');assert.equal(x.sent.length,1);
+ }
 });
