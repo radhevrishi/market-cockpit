@@ -16,7 +16,7 @@
 // This is the foundation of automated discovery — no manual roster updates.
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { kvGet, kvSet } from '@/lib/kv';
+import { kvGet, kvMGet, kvSet } from '@/lib/kv';
 import type { SystemNode } from '@/lib/news/semantic-graph';
 
 const KV_PREFIX = 'beneficiary:node:v1:';
@@ -219,10 +219,10 @@ const ALL_NODES_FOR_CONTAMINATION: SystemNode[] = [
 
 export async function buildContaminationMap(): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
-  await Promise.all(ALL_NODES_FOR_CONTAMINATION.map(async (n) => {
+  const buckets = await kvMGet<NodeBucket>(ALL_NODES_FOR_CONTAMINATION.map(n => bucketKey(n)));
+  for (const bucket of buckets) {
     try {
-      const bucket = await kvGet<NodeBucket>(bucketKey(n));
-      if (!bucket) return;
+      if (!bucket) continue;
       for (const e of bucket.entries) {
         if (!isValidTickerCandidate(e.ticker)) continue;
         // Only count if score is meaningful (>=2 = ~2 specialist mentions)
@@ -232,7 +232,7 @@ export async function buildContaminationMap(): Promise<Record<string, number>> {
         counts[T] = (counts[T] || 0) + 1;
       }
     } catch { /* skip failed nodes */ }
-  }));
+  }
   return counts;
 }
 

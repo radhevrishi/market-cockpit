@@ -16,7 +16,7 @@
 // Bucket value: { score, sample_count, last_seen, top_articles[5] }
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { kvGet, kvSet } from '@/lib/kv';
+import { kvGet, kvMGet, kvSet } from '@/lib/kv';
 import type { SystemNode } from '@/lib/news/semantic-graph';
 import type { SourceTier } from '@/lib/news/source-tiers';
 
@@ -198,9 +198,14 @@ export async function recordEvidence(
 
 export async function readEvidence(node: SystemNode): Promise<NodeEvidence | null> {
   if (node === 'NONE') return null;
+  return currentEvidence(node, await kvGet<NodeEvidence>(bucketKey(node)).catch(() => null));
+}
+
+// Preserve the single-node scoring and per-node decay, but fetch the 33
+// buckets together on dashboard reads instead of one DB round trip per node.
+function currentEvidence(node: SystemNode, e: NodeEvidence | null): NodeEvidence | null {
   try {
-    const e = (await kvGet<NodeEvidence>(bucketKey(node))) || null;
-    if (!e) return null;
+    if (!e || node === 'NONE') return null;
     // Apply on-read decay so confidence reflects current time (per-domain)
     const decayed = decay(e.cumulative_score, e.last_seen, node);
     return {
@@ -213,12 +218,16 @@ export async function readEvidence(node: SystemNode): Promise<NodeEvidence | nul
   }
 }
 
+async function evidenceBatch(nodes: SystemNode[]): Promise<Array<NodeEvidence | null>> {
+  const values = await kvMGet<NodeEvidence>(nodes.map(n => bucketKey(n))).catch(() => []);
+  return nodes.map((node, i) => currentEvidence(node, values[i] ?? null));
+}
+
 // Snapshot of all known node confidences — used for the "themes emerging"
 // dashboard. Returns sorted by confidence desc.
 export async function readAllEvidence(nodes: SystemNode[]): Promise<NodeEvidence[]> {
   const results: NodeEvidence[] = [];
-  for (const n of nodes) {
-    const e = await readEvidence(n);
+  for (const e of await evidenceBatch(nodes)) {
     if (e && e.confidence_pct > 0) results.push(e);
   }
   return results.sort((a, b) => b.confidence_pct - a.confidence_pct);
@@ -299,8 +308,9 @@ export async function readPersistentBottlenecks(args: {
   const { nodes, min_confidence = 25, limit = 10 } = args;
   const out: PersistentBottleneck[] = [];
   const now = Date.now();
-  for (const n of nodes) {
-    const e = await readEvidence(n);
+  const evidence = await evidenceBatch(nodes);
+  for (const [i, n] of nodes.entries()) {
+    const e = evidence[i];
     if (!e || e.confidence_pct < min_confidence) continue;
     const ageDays = e.last_seen
       ? (now - new Date(e.last_seen).getTime()) / 86400000

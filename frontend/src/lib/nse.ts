@@ -55,6 +55,11 @@ function setCache(key: string, data: any) {
 async function refreshCookies(): Promise<string> {
   if (nseCookies && Date.now() < cookieExpiry) return nseCookies;
 
+  // A list of symbols needs one homepage cookie, even on a cold instance.
+  return dedupedCall('nse:homepage-cookie', loadNseCookies);
+}
+
+async function loadNseCookies(): Promise<string> {
   try {
     const res = await fetch(NSE_BASE, {
       headers: {
@@ -560,8 +565,8 @@ export async function fetchCompanyFinancialResults(symbol: string): Promise<any>
 }
 
 // Fetch individual stock detailed quote
-export async function fetchStockQuote(symbol: string) {
-  return nseApiFetch(`/api/quote-equity?symbol=${encodeURIComponent(symbol)}`, 300000);
+export async function fetchStockQuote(symbol: string, ttlMs = 300000) {
+  return nseApiFetch(`/api/quote-equity?symbol=${encodeURIComponent(symbol)}`, ttlMs);
 }
 
 /**

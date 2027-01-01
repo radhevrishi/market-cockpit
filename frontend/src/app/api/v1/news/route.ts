@@ -4,6 +4,8 @@ import { kvGet, kvSet } from '@/lib/kv';
 import { buildAliasIndex, defaultAliasIndex, tagTickers, type AliasIndex, type ExtraAlias } from '@/lib/company-alias';
 import { loadCatalog } from '@/lib/symbolMaster';
 import { parseListOptions, shapeNewsArticles } from '@/lib/lean-view';
+import { singleFlight } from '@/lib/server-memo';
+import { serverTiming, withServerTiming, type ServerTiming } from '@/lib/server-timing';
 import { privateCache } from '@/lib/swr-cache';
 import { refreshNewsLastGood, makeKvNewsIo, NEWS_SHARED_LASTGOOD_KEY } from '@/lib/guidance-upgrades-cache';
 const NEWS_BG_REFRESH = { busy: false };   // zzz869: one background refresh per instance
@@ -2555,45 +2557,24 @@ const NEWS_MEMO_MS = 60_000;
 const NEWS_MEMO: Map<string, { articles: any[]; ts: number }> = (globalThis as any).__MC_NEWS_MEMO__ || new Map();
 (globalThis as any).__MC_NEWS_MEMO__ = NEWS_MEMO;
 
-export async function GET(request: Request) {
-  try {
-    const { searchParams } = new URL(request.url);
-    // PATCH — accept market=india|in|us|usa as an alias for region (external
-    // callers were passing it and being silently ignored).
-    const marketAlias = (searchParams.get('market') || '').toLowerCase();
-    const region = searchParams.get('region') || (marketAlias === 'india' || marketAlias === 'in' ? 'IN' : marketAlias === 'us' || marketAlias === 'usa' ? 'US' : 'ALL');
-    const search = searchParams.get('search') || '';
-    const type = searchParams.get('type') || '';
-    // Phase 2.6: watchlist-weighted ranking. Frontend passes a comma-
-    // separated ticker list; matching articles get +20 importance boost.
-    const watchlist = (searchParams.get('watchlist') || '').toUpperCase().split(',').filter(Boolean);
-    // Phase 1.3: must-read mode. Returns top 5 curated articles.
-    const mustRead = searchParams.get('must_read') === '1';
-    // Phase 2.5: anomaly detector. Returns tickers/themes with unusual
-    // article concentration in the last 24h.
-    const anomalies = searchParams.get('anomalies') === '1';
-    // PATCH 0064: ?strategic=1 — returns just the strategic-visibility-qualifying
-    // articles, sorted by strategicRankScore desc.
-    const strategicFlag = searchParams.get('strategic') === '1';
-    // PATCH 0068: ?transformational=1 — returns the 90-day rolling ledger
-    // of transformational contracts. Independent of the live news window.
-    // Optional: ?window_days=N (default 90), ?theme=X, ?region=IN|US, ?limit=N
-    const transformationalFlag = searchParams.get('transformational') === '1';
+type NewsBase = { articles: any[]; newsServedFrom: string };
+const newsReads = new Map<string, Promise<NewsBase>>();
 
+async function loadNews(): Promise<NewsBase> {
     let articles: any[] | null = null;
     // zzz854: which copy served this answer ('live' | 'lastgood; age=Nm'); sent as the X-News-Served-From header
     let newsServedFrom = 'live';
     // zzz855 — in-process memo of the KV article list (~285 KB JSON; the home page asks ~40×). 60 s, well inside the
     // 5-min live key. Only a LIVE read is memoised; the :lastgood path below is unchanged and never memoised.
-    // A deep copy (structuredClone, ~ms) goes each way because later steps sort the array and decode fields in place.
+    // GET clones the shared articles before decoding and sorting them.
     const memo = NEWS_MEMO.get(CACHE_KEY);
     if (memo && Date.now() - memo.ts < NEWS_MEMO_MS) {
-      articles = structuredClone(memo.articles);
+      articles = memo.articles;
     } else {
       try {
         articles = await kvGet<any[]>(CACHE_KEY);
       } catch {}
-      if (Array.isArray(articles) && articles.length > 0) NEWS_MEMO.set(CACHE_KEY, { articles: structuredClone(articles), ts: Date.now() });
+      if (Array.isArray(articles) && articles.length > 0) NEWS_MEMO.set(CACHE_KEY, { articles, ts: Date.now() });
     }
 
     // zzz869 — the live key is refreshed only hourly. A reader that misses it used to wait for the full live fetch of every feed (20 s+),
@@ -2614,6 +2595,7 @@ export async function GET(request: Request) {
                 if (Array.isArray(fresh) && fresh.length >= 8) {
                   await refreshNewsLastGood(makeKvNewsIo(4_000), fresh);
                   await kvSet(CACHE_KEY, fresh, CACHE_TTL);
+                  NEWS_MEMO.set(CACHE_KEY, { articles: fresh, ts: Date.now() });
                 }
               } catch { /* best effort */ } finally { NEWS_BG_REFRESH.busy = false; }
             })();
@@ -2648,7 +2630,7 @@ export async function GET(request: Request) {
         if (lg.servedFromLastGood && lg.articles) { articles = lg.articles; newsServedFrom = `lastgood; age=${lg.ageMinutes ?? 'unknown'}m`; console.warn('[news]', lg.label); }
       } catch { /* best effort */ }
       // never re-publish a stale copy under the live key (readers would take it for a fresh refresh)
-      if (newsServedFrom === 'live') { try { await kvSet(CACHE_KEY, articles, CACHE_TTL); } catch {} if (articles.length > 0) NEWS_MEMO.set(CACHE_KEY, { articles: structuredClone(articles), ts: Date.now() }); }
+      if (newsServedFrom === 'live') { try { await kvSet(CACHE_KEY, articles, CACHE_TTL); } catch {} if (articles.length > 0) NEWS_MEMO.set(CACHE_KEY, { articles, ts: Date.now() }); }
     }
 
     // PATCH 1069 — Scraper-KV backstop. Server-side RSS fetches from this host
@@ -2692,8 +2674,53 @@ export async function GET(request: Request) {
       }
     } catch (e) { console.warn('[news] scraper-KV backstop failed (non-fatal):', e); }
 
+    return { articles: articles ?? [], newsServedFrom };
+}
+
+export async function GET(request: Request) {
+  const timing = serverTiming();
+  return withServerTiming(await newsResponse(request, timing), timing);
+}
+
+async function newsResponse(request: Request, timing: ServerTiming) {
+  try {
+    const { searchParams } = new URL(request.url);
+    // PATCH — accept market=india|in|us|usa as an alias for region (external
+    // callers were passing it and being silently ignored).
+    const marketAlias = (searchParams.get('market') || '').toLowerCase();
+    const region = searchParams.get('region') || (marketAlias === 'india' || marketAlias === 'in' ? 'IN' : marketAlias === 'us' || marketAlias === 'usa' ? 'US' : 'ALL');
+    const search = searchParams.get('search') || '';
+    const type = searchParams.get('type') || '';
+    // Phase 2.6: watchlist-weighted ranking. Frontend passes a comma-
+    // separated ticker list; matching articles get +20 importance boost.
+    const watchlist = (searchParams.get('watchlist') || '').toUpperCase().split(',').filter(Boolean);
+    // Phase 1.3: must-read mode. Returns top 5 curated articles.
+    const mustRead = searchParams.get('must_read') === '1';
+    // Phase 2.5: anomaly detector. Returns tickers/themes with unusual
+    // article concentration in the last 24h.
+    const anomalies = searchParams.get('anomalies') === '1';
+    // PATCH 0064: ?strategic=1 — returns just the strategic-visibility-qualifying
+    // articles, sorted by strategicRankScore desc.
+    const strategicFlag = searchParams.get('strategic') === '1';
+    // PATCH 0068: ?transformational=1 — returns the 90-day rolling ledger
+    // of transformational contracts. Independent of the live news window.
+    // Optional: ?window_days=N (default 90), ?theme=X, ?region=IN|US, ?limit=N
+    const transformationalFlag = searchParams.get('transformational') === '1';
+
+    // The evidence and persistent views use only the accumulated ledger.
+    // Avoid waiting for RSS, scraping or article scoring on those requests.
+    const ledgerOnly = !mustRead && !strategicFlag && !transformationalFlag &&
+      (searchParams.get('evidence') === '1' || searchParams.get('persistent') === '1');
+    const base = ledgerOnly ? { articles: [], newsServedFrom: 'ledger' } :
+      await timing.time('articles', () => singleFlight(newsReads, CACHE_KEY, loadNews));
+    // These are pre-filter articles only. Never share a watchlist boost,
+    // a sorted list or the results of a user's search across responses.
+    let articles = structuredClone(base.articles);
+    const newsServedFrom = base.newsServedFrom;
+    timing.note('source', newsServedFrom);
+
     // Load persistent bottleneck articles when filtering for BOTTLENECK
-    if (type === 'BOTTLENECK') {
+    if (!ledgerOnly && type === 'BOTTLENECK') {
       try {
         const persistentBottlenecks = await kvGet<any[]>(BOTTLENECK_PERSISTENT_KEY) || [];
         // PATCH 0453 P1-22 — Audit found titleSet was never seeded with the

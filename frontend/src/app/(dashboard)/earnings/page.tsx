@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { applyPrices, earningsPrices } from '@/lib/earnings-prices';
 import { Download, AlertTriangle, Award } from 'lucide-react';
 import { CHAT_ID, BOT_SECRET } from '@/lib/config';
 import { getConvictionTickers } from '@/lib/conviction-beats';
@@ -463,7 +464,12 @@ export default function EarningsPage() {
   const [screenerLoaded, setScreenerLoaded] = useState(false);
   const [screenerSymbolCount, setScreenerSymbolCount] = useState(0);
 
+  const activeScan = useRef<AbortController | null>(null);
   const fetchData = useCallback(async (forceRefresh = false) => {
+    activeScan.current?.abort();
+    const scan = new AbortController();
+    activeScan.current = scan;
+
     // Tab cache check — per-tab (no cross-tab race) + month-keyed invalidation
     const currentMonth = _cacheMonth();
     const _cached = _earningsCache.get();
@@ -486,6 +492,7 @@ export default function EarningsPage() {
     // PATCH 0434 BUG-003 — Hard 45s wall-clock timeout. Previously if the
     // earnings-scan endpoint hung, loading sat forever with no fallback.
     const fetchTimeoutId = setTimeout(() => {
+      if (scan.signal.aborted) return;
       setError('Earnings scan timed out after 45s. Try Refresh, or check System Status for backend health.');
       setLoading(false);
     }, 45000);
@@ -638,6 +645,7 @@ export default function EarningsPage() {
 
       console.log(`[Earnings] Initial scan: ${symbols.length} symbols (portfolio: ${portfolio.length}, watchlist: ${watchlist.length}). Conviction ${convictionSet.size} lazy-loaded on first toggle.`);
 
+      if (scan.signal.aborted) return;
       if (symbols.length === 0) {
         setCards([]);
         setSummary(null);
@@ -666,6 +674,7 @@ export default function EarningsPage() {
 
       // Process in waves of PARALLEL concurrent batches
       for (let w = 0; w < batches.length; w += PARALLEL) {
+        if (scan.signal.aborted) return;
         const wave = batches.slice(w, w + PARALLEL);
         const results = await Promise.allSettled(
           wave.map(async (batch) => {
@@ -714,76 +723,7 @@ export default function EarningsPage() {
         };
       });
 
-      // Enrich cards with live CMP/MCap data from quotes APIs
-      try {
-        const cardSymbols = allCards.map(c => c.symbol);
-        // quoteMap stores: price, mcapCr (market cap in Crores)
-        const quoteMap = new Map<string, { price: number; mcapCr: number | null }>();
-
-        // 1) Try bulk quotes (fast, covers index stocks)
-        //    Bulk API returns marketCap in raw rupees → convert to Cr by dividing by 1,00,00,000
-        try {
-          // PATCH 0467 — bounded bulk quotes fetch
-          const bqCtl = new AbortController();
-          const bqTimer = setTimeout(() => bqCtl.abort(), 12_000);
-          let quotesRes: Response;
-          try {
-            quotesRes = await fetch('/api/market/quotes', { signal: bqCtl.signal });
-          } finally { clearTimeout(bqTimer); }
-          if (quotesRes.ok) {
-            const quotesData = await quotesRes.json();
-            (quotesData.stocks || []).forEach((q: any) => {
-              const mcapRaw = q.marketCap || 0;
-              quoteMap.set(q.ticker, {
-                price: q.price || 0,
-                mcapCr: mcapRaw > 0 ? Math.round(mcapRaw / 10000000) : null,
-              });
-            });
-          }
-        } catch {}
-
-        // 2) Fetch individual quotes for symbols not in bulk (small/micro-cap)
-        //    Individual API returns marketCap already in Cr
-        const missingFromBulk = cardSymbols.filter(s => !quoteMap.has(s));
-        if (missingFromBulk.length > 0) {
-          for (let i = 0; i < missingFromBulk.length; i += 20) {
-            const batch = missingFromBulk.slice(i, i + 20);
-            // PATCH 0716 — added 10s timeout + safe JSON parse + array shape guard.
-            try {
-              const _iqCtl = new AbortController();
-              const _iqTimer = setTimeout(() => _iqCtl.abort(), 10_000);
-              try {
-                const iqRes = await fetch(`/api/market/quote?symbols=${batch.join(',')}`, { signal: _iqCtl.signal });
-                clearTimeout(_iqTimer);
-                if (iqRes.ok) {
-                  let iqData: any = {};
-                  try { iqData = await iqRes.json(); } catch { iqData = {}; }
-                  const quotesArr = Array.isArray(iqData?.quotes) ? iqData.quotes : [];
-                  quotesArr.forEach((q: any) => {
-                    if (q && typeof q.ticker === 'string') {
-                      quoteMap.set(q.ticker, { price: q?.price || 0, mcapCr: q?.marketCap || null });
-                    }
-                  });
-                }
-              } finally { clearTimeout(_iqTimer); }
-            } catch {}
-          }
-        }
-
-        // 3) Merge live data into cards (mcap in Cr, cmp = live price)
-        //    Always prefer live quote price. For mcap: prefer live if available, else keep screener's
-        allCards = allCards.map(c => {
-          const q = quoteMap.get(c.symbol);
-          if (q) {
-            return {
-              ...c,
-              cmp: q.price > 0 ? q.price : c.cmp,
-              mcap: q.mcapCr && q.mcapCr > 0 ? q.mcapCr : c.mcap,
-            };
-          }
-          return c;
-        });
-      } catch (e) { console.error('Quote enrichment failed:', e); }
+      if (scan.signal.aborted) return;
 
       // Recompute summary across all cards
       if (allCards.length > 0) {
@@ -817,18 +757,31 @@ export default function EarningsPage() {
       // this the red banner persists alongside successful cards forever.
       setError('');
 
-      // Cache for tab switching — per-tab + month-keyed
-      _earningsCache.set({
+      // Show reported results before waiting for a single price. Merge
+      // quotes onto current state so a late price cannot undo other updates.
+      const timestamp = Date.now();
+      const save = () => _earningsCache.set({
         data: { cards: allCards, failedSymbols: allFailed, summary: lastSummary, source: lastSource, updatedAt: lastUpdatedAt },
-        timestamp: Date.now(),
+        timestamp,
         month: currentMonth,
       });
+      save();
+      let changed = false;
+      void earningsPrices(allCards.map(c => c.symbol), scan.signal, prices => {
+        changed = true;
+        allCards = applyPrices(allCards, prices);
+        setCards(current => scan.signal.aborted ? current : applyPrices(current, prices));
+      }).then(() => {
+        if (changed && !scan.signal.aborted && _earningsCache.get()?.timestamp === timestamp) save();
+      }).catch(e => console.error('Quote enrichment failed:', e));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load earnings data');
+      if (!scan.signal.aborted) setError(err instanceof Error ? err.message : 'Failed to load earnings data');
     } finally {
       clearTimeout(fetchTimeoutId);
-      setLoading(false);
-      setLastScanAt(Date.now()); // PATCH 0693
+      if (!scan.signal.aborted) {
+        setLoading(false);
+        setLastScanAt(Date.now());
+      }
     }
   }, []);
 
@@ -990,7 +943,7 @@ export default function EarningsPage() {
     }
   }, [screenerLoaded, portfolioSymbols, watchlistSymbols]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { fetchData(); return () => activeScan.current?.abort(); }, [fetchData]);
 
   // PATCH 0948/0955 — AI Forward Guidance fetcher.
   // Builds the qualifying-set from CURRENT filteredCards (post-filter, so

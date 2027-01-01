@@ -11,6 +11,7 @@ import { ensureSchema } from '@/lib/db-migrate';
 import { yahooProfileStats } from '@/lib/us-prices';
 import { FRAME_PLAN, framePeriods, usFigures, latestRevenueQuarter, quarterLabelForEnd, type FrameData, type FrameEntry } from './sec-assemble';
 import { CFO_TTM_TAGS, CAPEX_TTM_TAGS, FCF_TTM_VERSION, cfDue, fcfTtm, parseCompanyConcept, quartersFromFacts, ttmSum, r40TtmDiff, r40TtmDiffNote, trimQuarters, type CfQuarter, type CfStored } from './fcf-ttm';
+import { usOfferingHistory } from './us-ipo-history';
 import { refreshTech, type TechStored } from './tech-fetch';
 import { applyRsLine } from './rs-line';
 import { usSessionOpen } from './tech';
@@ -371,13 +372,15 @@ export async function buildUsSnapshot(now = new Date()): Promise<{ ok: boolean; 
   const ipoYears = new Map(universe.map(r => [r.t, r.ipoYear]));
   const capEligible = new Set(universe.filter(r => (r.mc ?? 0) >= trendCap('US')).map(r => r.t));
   const earnings = (t: string) => results[resultKey(t)];
+  const offerings = await usOfferingHistory(universe, ciks);
   const tech = await refreshTech({
     market: 'US', tickers: universe.map((r) => r.t), symbolOf: ysym, notes, concurrency: 8, ern: t => filedResultsDate(earnings(t)?.d),
-    ipoYear: t => ipoYears.get(t),
+    ipoYear: t => ipoYears.get(t), usAnchor: offerings.anchor, ipoRecovery: offerings.recover,
     athEligible: t => capEligible.has(t),
     jCurveFiling: t => earnings(t)?.j ? earnings(t).d : null,
     due: () => true, budgetMs: Math.max(60_000, Math.min(6.5 * 60_000, deadline - Date.now() - 3 * 60_000)),
   });
+  if (Date.now() < deadline - 120_000) await offerings.refresh().catch(() => notes.push('US IPO calendar update deferred'));
   // a company Yahoo's chart did not answer for and that has no stored figures: SMA 50 / 200 from the lighter price call
   const noTech = universe.filter((r) => !tech.get(r.t)).map((r) => ysym(r.t));
   const closes = new Map<string, number[]>();

@@ -322,6 +322,7 @@ export default function WatchlistsPage() {
         fetchStockQuotes('india'),
         fetchStockQuotes('us'),
       ]);
+      if (request !== quoteRequest.current) return;
       const bulkQuotes = [...india, ...us];
 
       // Step 2: Find tickers NOT in bulk response
@@ -338,6 +339,13 @@ export default function WatchlistsPage() {
         } else if (!bulkTickers.has(`IN:${i.t}`) && (i.m === 'IN' || !bulkTickers.has(`US:${i.t}`))) {
           missingNse.add(i.t);
         }
+      }
+      // Show the first available prices without waiting for the slowest
+      // exchange. On subsequent polls keep the previous supplemental rows
+      // until their replacements arrive.
+      if (bulkQuotes.length && (missingNse.size || qualified.size)) {
+        setQuotes(current => current.length ? current : bulkQuotes);
+        setLoading(false);
       }
       const [nse, other] = await Promise.all([fetchIndividualQuotes([...missingNse]), fetchQualifiedQuotes([...qualified])]);
       if (request !== quoteRequest.current) return;

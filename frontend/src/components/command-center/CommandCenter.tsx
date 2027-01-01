@@ -316,7 +316,11 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const volumeCut=lastCompletedSession(m,new Date());
   // Only compute this screen when open. A session rollover invalidates yesterday's matches.
   const ipoToday = ipoScreen ? marketDate(m,new Date()) : null;
-  const ipoScan = useMemo(() => ipoScreen && rows ? ipoCrossScan(rows,m) : null,[ipoScreen,rows,m,volumeCut,ipoToday]);
+  const ipoScan = useMemo(() => {
+    if (!ipoScreen || !rows) return null;
+    const audit = new Map<string,string>();
+    return {...ipoCrossScan(rows,m,new Date(),audit),audit};
+  },[ipoScreen,rows,m,volumeCut,ipoToday]);
   const ipoHits = useMemo(() => new Map(ipoScan?.matched.map(h => [h.t,h])),[ipoScan]);
   const selectedIpo = ipoScreen && sym?.m === m && sym.x !== 'BSE' ? ipoHits.get(sym.t) : null;
   const volumeDates=new Set([volumeCut]);let volumeDay=volumeCut;for(let i=0;i<3;i++){volumeDay=prevTradingDay(m,volumeDay);volumeDates.add(volumeDay)}
@@ -1021,7 +1025,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
             ]}/>
           {commoditiesMode ? <CommodityList selected={future} onPick={pickFuture} /> : <>
           <div className="mc-cc-plain">
-            {ipoScreen ? ipoScan && <IpoCrossPanel market={m} scan={ipoScan} visible={sorted.length}
+            {ipoScreen ? ipoScan && <IpoCrossPanel audit={ipoScan.audit} market={m} scan={ipoScan} visible={sorted.length}
               refresh={()=>setSnapshotRetry(n=>n+1)} busy={snapshotLoading}
               showAll={resetIpoFilters} /> : ibdLeaders ? <>
               {m === 'US' && <div className="mc-mseg" role="group" aria-label="IBD-style view">

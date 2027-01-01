@@ -1,6 +1,6 @@
 import { jCurvePrices, type JCurvePrices } from './j-curve';
 import { coversListing, earlyEmaFields, latestRecord, recordIsFresh, TREND_SCREENS_VERSION, type RecordHigh } from './fresh-trends';
-import { includeIpoSessions, barsFromDate, buildIpoCross, ipoHistoryDays, listingDate, type IpoCache } from './ipo-cross-build';
+import { recoverIpoCross, includeIpoSessions, barsFromDate, ipoHistoryDays, listingDate, type IpoCache } from './ipo-cross-build';
 import { lastCompletedSession } from '../exchange-calendar';
 import { MYB_RULES, multiyearBase, type MultiyearBase } from './multiyear-base';
 import { maFigures, type MaFigures } from './ma-screen';
@@ -17,7 +17,7 @@ import { pagedStoreRows } from './store-paged';
 import { yieldToServer } from './yield';
 import { dbQuery } from '@/lib/db';
 import { CONTRACTION_VERSION } from '../contraction-score';
-import { barsFromYahoo, overlayNse, adjustIndiaGapsDaily, restoreQuoteBar, type QuoteBar, IN_ADJ_VERSION, TECH_FIGURES_VERSION, type NseDay, type TechFigures } from './tech';
+import { barsFromYahoo, overlayNse, adjustIndiaGapsDaily, restoreQuoteBar, type QuoteBar, IN_ADJ_VERSION, TECH_FIGURES_VERSION, type DailyBars, type NseDay, type TechFigures } from './tech';
 import { techEntry, PATTERN_SCAN_VERSION, isScanned, MONTHLY_HISTORY_REQ, PATTERN_SCAN_DAILY_COMPAT, type ScreenPatternTag, type ScanMeta, type LiveScanMeta } from './pine';
 import type { TvFigures } from './tv-screens';
 import { SETUP_VERSION, setupCoverageNote } from './pine';
@@ -133,6 +133,9 @@ export async function refreshTech(opts: {
   athEligible?: (t: string) => boolean;
   ipoSessions?: readonly {date:string; px:Record<string,NseDay>}[];
   listing?: (t: string) => string | undefined;
+  ipoRecovery?: (t: string, bars: DailyBars, anchor?: string, raw?: unknown) => DailyBars;
+  ipoCheckpoint?: (t: string, bars: DailyBars, anchor?: string) => IpoCache['ipoPrefix'];
+  usAnchor?: (t: string, firstTrade: number | null, bars: DailyBars, prior?: string, raw?: unknown) => {date: string; deal: string} | undefined;
   ipoYear?: (t: string) => number | null | undefined;
 }): Promise<Map<string, TechStored>> {
   const key = `screener-tech:${opts.market}`;
@@ -165,7 +168,7 @@ export async function refreshTech(opts: {
   // earlier today, the finished session still needs one closing read.
   const ipoDue = (t: string, s: TechStored) => {
     const listed = opts.listing?.(t);
-    return !s.ipoCross || (s.d === batchSession && s.ipoCross.session < batchSession) || (!!listed && listed !== s.ipoListed);
+    return !s.ipoCross || (s.ipoCross.state !== 'checked' && !s.ipoCross.reason) || (s.d === batchSession && s.ipoCross.session < batchSession) || (!!listed && listed !== s.ipoListed);
   };
   const firstDueT = (t: string) => { const s = store.get(t); return opts.due(s) || (!!s && s.patV !== PATTERN_SCAN_VERSION) || ernChanged(t, s); };
   const rank = (t: string) => (firstDueT(t) ? 0 : 1);
@@ -236,11 +239,25 @@ export async function refreshTech(opts: {
           const entry = techEntry(bars, got.firstTrade, got.partial, bench,
             { src: nseOf ? 'yahoo+nse-bhav' : 'yahoo', ex: got.exchange, market: opts.market, now: observedAt, ern: opts.ern?.(t) ?? null, histFrom });
           const session = lastCompletedSession(opts.market, observedAt);
-          const anchor = listingDate(opts.market, official, got.firstTrade, opts.ipoYear?.(t));
-          const ipoBars = opts.ipoSessions ? includeIpoSessions(all, t, opts.ipoSessions) : all;
-          const ipo = !ipoBars || (got.partial && all.d[all.d.length - 1] <= session)
-            ? { ipoCross: { session, state: 'incomplete' as const } }
-            : buildIpoCross(ipoBars, opts.market, session, anchor, oldTech, wide);
+          const verified = opts.usAnchor?.(t, got.firstTrade, all, oldTech?.ipoListed, r.j);
+          const anchor = verified?.date ?? listingDate(opts.market, official, got.firstTrade, opts.ipoYear?.(t));
+          const source = opts.ipoRecovery?.(t, all, anchor, r.j) ?? all;
+          const ipoBars = opts.ipoSessions ? includeIpoSessions(source, t, opts.ipoSessions) : source;
+          const checkpoint = ipoBars && opts.ipoCheckpoint?.(t, ipoBars, anchor);
+          const ipo: IpoCache = !ipoBars || (got.partial && all.d[all.d.length - 1] <= session)
+            ? { ipoCross: { session, state: 'incomplete', reason: !ipoBars ? 'basis' : 'latest' } }
+            : recoverIpoCross(ipoBars, opts.market, session, anchor, checkpoint ? { ipoPrefix: checkpoint } : oldTech, wide, r.j);
+          // A warm read inherits the upstream venue only if it actually
+          // continued the verified accumulator for the same listing.
+          if (opts.market === 'US' && anchor && (source !== all ||
+              (ipo.ipoPrefix && oldTech?.ipoNasdaq && oldTech.ipoListed === anchor && !all.d.includes(anchor)))) {
+            ipo.ipoNasdaq = true;
+            if (ipo.ipoCross?.hit) ipo.ipoCross.hit.source = 'Nasdaq daily + Yahoo';
+          }
+          if (verified && ipo.ipoCross?.hit) {
+            ipo.ipoCross.hit.anchorSource = verified.deal.startsWith('cik-') ? 'Stock Analysis IPO date' : 'Nasdaq IPO calendar';
+            ipo.ipoCross.hit.anchorDeal = verified.deal;
+          }
           let ath: RecordHigh | null = null;
           if (opts.athEligible?.(t) && entry.scan?.asOf === session) {
             const recentHigh = latestRecord(bars, session);

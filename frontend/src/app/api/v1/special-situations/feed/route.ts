@@ -10,6 +10,7 @@
 // Output: per-category arrays + last_updated for liveness pill.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { compactSpecialFeed } from '@/lib/special-feed-projection';
 import { evidenceDate, uniqueShortlist } from '@/lib/command-center/research-shortlists';
 import { NextResponse } from 'next/server';
 import { kvGet, kvSet } from '@/lib/kv';
@@ -1152,6 +1153,13 @@ export async function GET(req: Request) {
       build: buildFeed, isUsable: feedUsable, kvTtlS: Math.round(SS_MAX_STALE_MS / 1000) + 86400,
     });
     const gated = await gatedFor(r.value, r.builtAt);
+    // Keep the verification gate on every path. The dashboard and status probe
+    // need only a projection, never the full event graph or verification audit.
+    const compact = compactSpecialFeed(url.searchParams.get('view'), gated);
+    if (compact) return NextResponse.json({
+      ...compact, cache_age_min: Math.round(r.ageMs / 60000), cache_state: r.state,
+      ...(r.rebuildFailed ? { cache_note: 'Refresh failed; showing the last good feed.' } : {}),
+    }, { headers: swrHeaders(r, privateCache(60, 300)) });
     const market = url.searchParams.get('market');
     if (url.searchParams.get('view') === 'command-center' && (market === 'IN' || market === 'US')) {
       const events = (gated.final_events ?? []) as Array<Parameters<typeof homeRowsFromFinal>[0][number] & { excluded_from_equity_radar?: boolean }>;

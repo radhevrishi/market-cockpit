@@ -108,7 +108,11 @@ test('NSE listing day overrides predecessor history and vendor data starts, reje
 test('incomplete coverage cannot create events from missing closes, bad volume or duplicate dates', () => {
   for (const b of [bars(days.slice(0,-1)),bars([days[0],session]),bars([days[0],days[1],days[1],session]),
     {...recross,v:[1,1,0,1]}, {...recross,v:[1,1,1,-1]}, {...recross,h:[100,NaN,90,120]}]) {
-    assert.deepEqual(read(b),{session,state:'incomplete'});
+    const r = read(b);
+    assert.equal(r.session,session);
+    assert.equal(r.state,'incomplete');
+    assert.equal(r.hit,undefined);
+    assert.ok(r.reason);
   }
 });
 

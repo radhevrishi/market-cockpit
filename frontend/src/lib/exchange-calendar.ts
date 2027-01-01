@@ -56,7 +56,7 @@ export function nyseHolidays(y: number): Set<string> {
   const out = new Set<string>();
   const add = (s: string | null) => { if (s) out.add(s); };
   add(observed(y, 0, 1));
-  add(ymd(y, 0, nthWeekday(y, 0, 1, 3)));    // Martin Luther King Jr. Day
+  if (y >= 1998) add(ymd(y, 0, nthWeekday(y, 0, 1, 3)));    // Martin Luther King Jr. Day
   add(ymd(y, 1, nthWeekday(y, 1, 1, 3)));    // Washington's Birthday
   const [em, ed] = easter(y);
   const gf = new Date(Date.UTC(y, em, ed - 2));
@@ -70,8 +70,13 @@ export function nyseHolidays(y: number): Set<string> {
   nyseMemo.set(y, out);
   return out;
 }
-/** One-off full closures the rules cannot know (national days of mourning). */
-export const NYSE_SPECIAL_CLOSURES: ReadonlySet<string> = new Set(['2025-01-09']);
+// Exceptional full closures in the historical daily series (NYSE holiday
+// and closing records). Do not demand a trade during a market closure.
+export const NYSE_SPECIAL_CLOSURES: ReadonlySet<string> = new Set([
+  '1994-04-27', '2004-06-11', '2007-01-02', '2018-12-05', '2025-01-09', // presidential funerals
+  '2001-09-11', '2001-09-12', '2001-09-13', '2001-09-14', // September 11
+  '2012-10-29', '2012-10-30', // Hurricane Sandy
+]);
 /** Published 13:00 ET closes (the rules below produce the same days; the list is kept as a cross-check). */
 export const NYSE_EARLY_CLOSES_LISTED: ReadonlySet<string> = new Set(['2025-07-03', '2025-11-28', '2025-12-24', '2026-11-27', '2026-12-24', '2027-11-26']);
 

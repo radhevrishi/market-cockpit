@@ -1,5 +1,7 @@
 'use client';
+import { toCsv } from '@/lib/csv';
 import type { ScreenRow } from '@/lib/screener/types';
+import { useState, useMemo } from 'react';
 import type { ipoCrossScan } from '@/lib/screener/ipo-cross';
 
 export const IPO_SCREEN = 'ipo-vwap-cross';
@@ -34,7 +36,99 @@ export function ipoCrossRows(rows: readonly ScreenRow[], scan: Scan) {
   return out;
 }
 
+function Coverage({
+  audit,
+  market,
+  scan,
+}: {
+  audit: ReadonlyMap<string, string>;
+  market: Market;
+  scan: Scan;
+}) {
+  const download = () => {
+    const active = new Map(scan.matched.map((h) => [h.t, h]));
+    const cells = Array.from(audit, ([symbol, status]) => {
+      const hit = active.get(symbol);
+      return [
+        market,
+        symbol,
+        scan.from,
+        scan.session,
+        status,
+        hit?.anchor,
+        hit?.previous,
+        hit?.previousClose,
+        hit?.previousVwap,
+        hit?.day,
+        hit?.close,
+        hit?.vwap,
+        hit?.lastClose,
+        hit?.lastVwap,
+        hit?.source,
+        hit?.anchorSource,
+      ];
+    });
+    const csv = toCsv([
+      [
+        'Market',
+        'Symbol',
+        'Window start',
+        'Last session',
+        'Status',
+        'Anchor',
+        'Prior date',
+        'Prior close',
+        'Prior VWAP',
+        'Reclaim date',
+        'Reclaim close',
+        'Reclaim VWAP',
+        'Latest close',
+        'Latest VWAP',
+        'Price source',
+        'Additional IPO source',
+      ],
+      ...cells,
+    ]);
+    const link = document.createElement('a');
+    link.download = 'ipo-coverage-' + market + '-' + scan.session + '.csv';
+    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+  const [query, setQuery] = useState('');
+  const counts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const reason of audit.values()) counts.set(reason, (counts.get(reason) ?? 0) + 1);
+    return counts;
+  }, [audit]);
+  const t = query.trim().toUpperCase();
+  return (
+    <>
+      <label>
+        Check IPO coverage{' '}
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.currentTarget.value)}
+          placeholder="Ticker"
+          style={{ width: 120 }}
+        />
+      </label>
+      <output aria-live="polite">
+        {t && ' ' + t + ' · ' + (audit.get(t) ?? 'Outside this Command Center list')}
+      </output>
+      <p>
+        <button className="mc-cc-btn" type="button" onClick={download}>
+          Download coverage CSV
+        </button>{' '}
+        All {count(audit.size)} stocks · Prices for active reclaims
+      </p>
+      <p>{Array.from(counts, ([reason, n]) => reason + ' ' + count(n)).join(' · ')}</p>
+    </>
+  );
+}
+
 export function IpoCrossPanel({
+  audit,
   market,
   scan,
   visible,
@@ -43,6 +137,7 @@ export function IpoCrossPanel({
   showAll,
 }: {
   market: Market;
+  audit: ReadonlyMap<string, string>;
   scan: Scan;
   visible: number;
   refresh: () => void;
@@ -107,6 +202,7 @@ export function IpoCrossPanel({
       ) : null}
       <details>
         <summary>Method and coverage</summary>
+        <Coverage key={market} audit={audit} market={market} scan={scan} />
         <p>
           Only stocks in the {market === 'IN' ? 'India' : 'US'} Command Center snapshot. A completed daily
           close in the last 30 calendar days must be above its IPO VWAP after a previous close at or below
@@ -123,6 +219,13 @@ export function IpoCrossPanel({
           Outside coverage · {count(scan.pending)} pending · {count(scan.noAnchor)} without a verified listing
           anchor · {count(scan.incomplete)} incomplete history · {count(scan.stale)} stale.
         </p>
+        {market === 'US' && (
+          <p>
+            US anchors use the first trade in the price series unless a separate IPO source is shown. After a
+            merger the series can include a predecessor.
+          </p>
+        )}
+
         <p>
           Source · Command Center daily bars through {scan.session}. This screen ignores EMA filters. Select a
           row to compare both closes.
@@ -194,6 +297,8 @@ export function IpoCrossEvidence({ market, hit: h }: Evidence) {
         </table>
         <p>
           Listing anchor · {h.anchor} · {h.source}
+          {h.anchorSource ? <> · {h.anchorSource}</> : market === 'US' ? ' · Series start' : null}
+          {!!h.idleSessions && <> · {h.idleSessions} zero-volume sessions between trades</>}
         </p>
       </details>
     </section>

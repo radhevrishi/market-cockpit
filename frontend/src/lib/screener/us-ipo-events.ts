@@ -1,0 +1,52 @@
+// Historical exceptions checked 2027-01-01. A ticker alone cannot identify an offering.
+// A final date identifies the earlier indicative quote for a documented zero-only prefix.
+// CIKs from https://www.sec.gov/files/company_tickers.json are rechecked every build.
+export type UsOffering = readonly [ticker: string, date: string, issuer: string, cik: number, deal: string, indication?: string];
+export const US_OFFERINGS: readonly UsOffering[] = [
+  // https://api.nasdaq.com/api/ipo/calendar?date=YYYY-MM, data.priced.rows, dealID
+  ['FCAP', '1999-01-08', 'FIRST CAPITAL INC', 1070296, '4055-4528', '1999-01-04'],
+  ['ACAD', '2004-05-27', 'ACADIA PHARMACEUTICALS INC', 1070494, '81806-38010'],
+  ['GSAT', '2006-11-02', 'Globalstar, Inc.', 1366868, '715019-50760'],
+  ['SMCI', '2007-03-29', 'Super Micro Computer, Inc.', 1375365, '725105-52158'],
+  ['IBKR', '2007-05-04', 'Interactive Brokers Group, Inc.', 1381197, '727399-52457'],
+  ['ELMD', '2010-08-13', 'Electromed, Inc.', 1488917, '827620-64045'],
+  ['TGEN', '2014-05-20', 'TECOGEN INC.', 1537435, '870544-74589'],
+  ['VKTX', '2015-04-29', 'Viking Therapeutics, Inc.', 1607678, '938471-75892', '2015-04-28'],
+  ['ETSY', '2015-04-16', 'ETSY INC', 1370637, '716408-77778'],
+  ['GDDY', '2015-04-01', 'GoDaddy Inc.', 1609711, '936696-75671', '2015-03-31'],
+  ['SHOP', '2015-05-21', 'SHOPIFY INC.', 1594805, '924106-78124', '2015-05-20'],
+  ['CHCT', '2015-05-21', 'Community Healthcare Trust Inc', 1631569, '962023-78035', '2015-05-20'],
+  ['FTAI', '2015-05-15', 'FTAI Aviation Ltd.', 1590364, '923628-74336', '2015-05-14'],
+  ['LOB', '2015-07-23', 'Live Oak Bancshares, Inc.', 1462120, '803316-78750'],
+  ['TDOC', '2015-07-01', 'Teladoc Health, Inc.', 1477449, '816414-78553', '2015-06-30'],
+  ['PMTS', '2015-10-09', 'CPI Card Group Inc.', 1641614, '972592-79140', '2015-10-08'],
+  ['ACRS', '2015-10-07', 'Aclaris Therapeutics, Inc.', 1557746, '889155-79210', '2015-10-06'],
+  ['NVCR', '2015-10-02', 'Novocure Ltd', 1645113, '974162-79294', '2015-10-01'],
+  ['SGRY', '2015-10-01', 'Surgery Partners, Inc.', 1638833, '973332-79211', '2015-09-30'],
+  ['PFGC', '2015-10-01', 'Performance Food Group Co', 1618673, '944139-76424', '2015-09-30'],
+  ['TEAM', '2015-12-10', 'Atlassian Corp', 1650372, '979107-79756', '2015-12-09'],
+  ['SNDX', '2016-03-03', 'Syndax Pharmaceuticals Inc', 1395937, '740721-80110', '2016-03-02'],
+  ['DOCU', '2018-04-27', 'DOCUSIGN, INC.', 1261333, '591934-86425'],
+  ['CANG', '2018-07-26', 'Cango Inc.', 1725123, '1057034-87209'],
+  ['IFS', '2019-07-19', 'Intercorp Financial Services Inc.', 1615903, '946738-90082', '2019-07-01'],
+  ['DFH', '2021-01-21', 'Dream Finders Homes, Inc.', 1825088, '1138943-95224'],
+  ['NMRA', '2023-09-15', 'Neumora Therapeutics, Inc.', 1885522, '1243085-107557', '2023-09-14'],
+  ['GMM', '2023-10-10', 'Global Mofy AI Ltd', 1913749, '1239063-104924', '2023-10-09'],
+  ['NVA', '2024-07-24', 'Nova Minerals Corp', 1852551, '1217732-109780'],
+  ['PFAI', '2025-04-22', 'Pinnacle Food Group Ltd', 2032755, '1326823-113151', '2025-04-21'],
+  ['ANTA', '2025-05-14', 'Antalpha Platform Holding Co', 2044255, '1332647-113666', '2025-05-13'],
+  ['ETOR', '2025-05-14', 'eToro Group Ltd.', 1493318, '830131-113404', '2025-05-13'],
+  ['GLOO', '2025-11-19', 'Gloo Holdings, Inc.', 2069785, '1353212-115715', '2025-11-18'],
+  ['REA', '2026-05-06', 'Rare Earths Americas, Inc.', 2095743, '1381260-117656', '2026-05-05'],
+  // https://stockanalysis.com/stocks/{ticker}/company/ — explicit IPO date and SEC CIK.
+  // Excludes unresolved predecessor, bankruptcy, SPAC and venue changes.
+  ['DIT', '1995-08-04', 'AMCON Distributing Company', 928465, 'cik-928465'],
+  ['HTGC', '2005-06-09', 'Hercules Capital Inc.', 1280784, 'cik-1280784'],
+  ['MLSS', '1995-11-03', 'Milestone Scientific Inc.', 855683, 'cik-855683'],
+  ['NAT', '1997-09-30', 'Nordic American Tankers Limited', 1000177, 'cik-1000177'],
+  ['OESX', '2007-12-19', 'Orion Energy Systems Inc.', 1409375, 'cik-1409375'],
+  ['PNNT', '2007-04-19', 'PennantPark Investment Corporation', 1383414, 'cik-1383414'],
+  ['QGEN', '1996-06-28', 'Qiagen N.V.', 1015820, 'cik-1015820'],
+  ['RBC', '2005-08-10', 'RBC Bearings Incorporated', 1324948, 'cik-1324948'],
+  ['UNFI', '1996-11-01', 'United Natural Foods Inc.', 1020859, 'cik-1020859'],
+];

@@ -198,7 +198,7 @@ export function ConcallStreamsCard({ showIn, mineOf, entryOf, onCross }: { showI
     const get = (u: string) => fetch(u, { signal: AbortSignal.timeout(45_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     Promise.all([
       get('/api/v1/concall-intel/warrant-feed?days=30&threshold=0'),
-      get('/api/v1/concall-intel/live-feed?days=30'),
+      get('/api/v1/concall-intel/live-feed?days=30&bullishOnly=1&fields=symbol,company_name'),
       get('/api/v1/concall-intel/keyword-watch?days=30'),
     ]).then(([w, b, k]) => {
       if (!alive) return;

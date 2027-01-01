@@ -32,7 +32,10 @@ import { applyRsLine } from './rs-line';
 import { strongCloseRowFields } from './strong-close';
 import { rowPatternFields, rowScanFields, resolveInQuote, priceSourceNote, rowTvFields, applyRsRating, applyTraderSetups, ruleOf40 } from './pine';
 import type { DailyBars, NseDay } from './tech';
+import { completeNseFile } from './nse-file';
+export { completeNseFile } from './nse-file';
 import { buildIpoCross } from './ipo-cross-build';
+import { archivedJoins, joinNsePrefix, nseIpoHistory, rollNsePrefixes, type NsePrefix, type NsePrefixes } from './ipo-nse';
 import { NSE_IPO_SPECIAL, previousIpoSession, ipoCoverageNote, type IpoCrossReading } from './ipo-cross';
 import { isFileOf, isNseSession, nseFileDate } from '../nse-day-file';
 import { deliveryFigures } from '../accumulation';
@@ -128,15 +131,6 @@ const ddmmyyyy = (d: Date) => `${String(d.getUTCDate()).padStart(2, '0')}${Strin
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 export type BhavDay = { date: string; px: Record<string, NseDay> };
-// A truncated, alphabetically ordered NSE CSV can still contain well over 500
-// valid quotes. Check its tail and size before trusting a download or a cache hit.
-export function completeNseFile(symbols: readonly string[], typical = 0): boolean {
-  if (symbols.length < Math.max(501, typical * 0.95)) return false;
-  let tail = 0;
-  for (const ticker of symbols) if (ticker.startsWith('Z') && ++tail >= 3) return true;
-  return false;
-}
-
 /** A rejected response falls through to the existing second source. A partial
  * download is never evidence of a closed exchange. */
 export async function fetchNseDay(date: string, typical = 0, read = getText) {
@@ -348,14 +342,16 @@ async function refreshFunds(universe: string[], budgetMs: number, notes: string[
 
 /** Fresh listings sometimes have only a quote on Yahoo. The already-loaded exchange files
  * can independently prove a crossing when every session from listing is accounted for. */
-function nseIpoCross(t: string, bhav: readonly BhavDay[], session: string, listed?: string): IpoCrossReading | undefined {
-  if (!listed || !bhav.length || listed < bhav[bhav.length - 1].date || listed > session || bhav[0].date !== session) return;
+function nseIpoCross(t: string, bhav: readonly BhavDay[], session: string, listed?: string, prefix?: NsePrefix): IpoCrossReading | undefined {
+  if (!listed || !bhav.length || listed > session || bhav[0].date !== session) return;
+  const from = prefix?.anchor === listed ? prefix.through : listed;
+  if (from < bhav[bhav.length - 1].date) return;
   const b: DailyBars = { d: [], o: [], h: [], l: [], c: [], v: [] };
   let prior = '';
   for (let i = bhav.length - 1; i >= 0; i--) {
     const { date, px } = bhav[i];
-    if (date < listed) continue;
-    if ((!prior && date !== listed) || (prior && previousIpoSession('IN', date) !== prior)) return;
+    if (date < from) continue;
+    if ((!prior && date !== from) || (prior && previousIpoSession('IN', date) !== prior)) return;
     const day = px[t];
     if (!day) return;
     const [c, previousClose, v, o, h, l] = day;
@@ -363,16 +359,18 @@ function nseIpoCross(t: string, bhav: readonly BhavDay[], session: string, liste
     // or misinterpret a genuine opening gap as a split on a new listing.
     if (prior && (!(previousClose > 0) || Math.abs(previousClose / b.c[b.c.length - 1] - 1) > 0.02)) return;
     if (!fin(o) || !fin(h) || !fin(l) || !(v > 0) || !(o > 0)) return;
+    // Some historical split days still carry the unadjusted reference price.
+    if (prefix && prior && (previousClose !== b.c[b.c.length - 1] || Math.abs(o / previousClose - 1) >= 0.30)) return;
     b.d.push(date); b.o.push(o); b.h.push(h); b.l.push(l); b.c.push(c); b.v.push(v);
     prior = date;
   }
-  const r = buildIpoCross(b, 'IN', session, listed).ipoCross;
+  const r = buildIpoCross(b, 'IN', session, listed, { ipoPrefix: prefix }).ipoCross;
   if (r?.state === 'checked') return r.hit ? { ...r, hit: { ...r.hit, source: 'NSE daily' } } : r;
   return undefined;
 }
 
 /** Pure: one screener row from the pieces the build read (used by the build and by the cross-check). */
-export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: BhavDay[], store: FundStore | undefined, tf: TechStored | undefined, p: Prof | undefined, result?: LatestResult, observedAt = new Date(), listed?: string, ipoHistory = bhav): ScreenRow {
+export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: BhavDay[], store: FundStore | undefined, tf: TechStored | undefined, p: Prof | undefined, result?: LatestResult, observedAt = new Date(), listed?: string, ipoHistory = bhav, prefix?: NsePrefix): ScreenRow {
   const [fileClose, prev, vol] = latest.px[t];
   // zzz1043 — after the close, before NSE's file for the day is out: the completed Yahoo session close (change from NSE's close)
   const rq = resolveInQuote({ px: fileClose, at: latest.date }, tf);
@@ -384,8 +382,9 @@ export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: Bh
   const sales = f?.salesTTM ?? null;
   const earnIso = f?.earnD ?? store?.qSeen?.at ?? null;
   const currentSession = lastCompletedSession('IN', observedAt);
-  const existing = tf?.ipoCross;
-  const ipoCross = nseIpoCross(t, ipoHistory, currentSession, listed ?? tf?.ipoListed) ?? existing;
+  const cachedAnchor = tf?.ipoCross?.hit?.anchor ?? tf?.ipoListed;
+  const existing = listed && cachedAnchor && listed !== cachedAnchor ? undefined : tf?.ipoCross;
+  const ipoCross = nseIpoCross(t, ipoHistory, currentSession, listed ?? tf?.ipoListed, prefix) ?? existing;
   const quarter = linkIndiaQuarter(f?.trendQuarter, result?.d, result?.periodEnd, marketDate('IN', observedAt));
   return {
     ...trendSnapshotFields(tf, currentSession, 'IN', close),
@@ -450,14 +449,22 @@ export async function buildInSnapshot(opts: { fundBudgetMs?: number } = {}): Pro
   if (!getPool() || !(await ensureSchema())) return { ok: false, rows: 0, notes: ['Postgres is not available'], ms: 0 };
   const eq = await getText('https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv');
   let names = eq.text ? parseEquityList(eq.text) : new Map<string, string>();
-  const listings: Record<string, string> = names.size > 1000 && eq.text ? parseEquityListings(eq.text) : {};
+  let listings: Record<string, string> = names.size > 1000 && eq.text ? parseEquityListings(eq.text) : {};
+  let isins: Record<string, string> = {};
   if (names.size > 1000) {
     await dbQuery(`INSERT INTO sec_frame_cache (key, data) VALUES ('nse-equity-list', $1) ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, fetched_at = now()`, [JSON.stringify(Object.fromEntries(names))]).catch(() => null);
-    const isins = parseEquityIsins(eq.text!);
+    isins = parseEquityIsins(eq.text!);
+    if (Object.keys(listings).length > 1000) await dbQuery(
+      `INSERT INTO sec_frame_cache (key, data) VALUES ('nse-listing-dates', $1) ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, fetched_at = now()`,
+      [JSON.stringify(listings)]).catch(() => null);
     if (Object.keys(isins).length > 1000) await dbQuery(`INSERT INTO sec_frame_cache (key, data) VALUES ('nse-equity-isin', $1) ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, fetched_at = now()`, [JSON.stringify(isins)]).catch(() => null);
   }
   else {
     const hit = await dbQuery<{ data: Record<string, string> }>(`SELECT data FROM sec_frame_cache WHERE key = 'nse-equity-list'`).catch(() => []);
+    const meta = await dbQuery<{key: string; data: Record<string,string>}>(
+      `SELECT key, data FROM sec_frame_cache WHERE key IN ('nse-listing-dates','nse-equity-isin')`).catch(() => []);
+    listings = meta.find(r => r.key === 'nse-listing-dates')?.data ?? {};
+    isins = meta.find(r => r.key === 'nse-equity-isin')?.data ?? {};
     if (hit.length) { names = new Map(Object.entries(hit[0].data)); notes.push('NSE company list not reachable — the last saved copy was used'); }
   }
   if (names.size < 1000) return { ok: false, rows: 0, notes: [...notes, 'NSE company list could not be read'], ms: Date.now() - t0 };
@@ -493,8 +500,25 @@ export async function buildInSnapshot(opts: { fundBudgetMs?: number } = {}): Pro
   const ipoSessions = await loadBhav(NSE_IPO_SPECIAL.length, notes, NSE_IPO_SPECIAL.length, 0, true);
   const ipoHistory = [...bhav, ...ipoSessions.filter(s => s.date >= bhav[bhav.length-1].date && !bhav.some(b => b.date === s.date))]
     .sort((a,b) => b.date.localeCompare(a.date));
+  // Persist only the verified cumulative numerator, volume and one overlapping
+  // daily bar per new listing. No per-stock network call or on-page computation.
+  const [saved] = await dbQuery<{ data: NsePrefixes }>(
+    `SELECT data FROM sec_frame_cache WHERE key = 'nse-ipo-checkpoints-v1'`).catch(() => []);
+  const stored = saved?.data ?? {};
+  const { prefixes, updated, through } = rollNsePrefixes(ipoHistory, listings, isins, stored);
+  if (updated) await dbQuery(
+    `INSERT INTO sec_frame_cache (key, data) VALUES ('nse-ipo-checkpoints-v1', $1)
+      ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, fetched_at = now()`,
+    [JSON.stringify({...stored,...prefixes})]).catch(() => notes.push('NSE IPO checkpoint write unavailable. Retrying on next build.'));
+  let joined = 0;
   const tech = await refreshTech({
     ipoSessions,
+    ipoRecovery: (t,b,listed) => nseIpoHistory(archivedJoins[t], b, listed, isins[t]),
+    ipoCheckpoint: (t,b,listed) => {
+      const prefix = joinNsePrefix(archivedJoins[t], b, listed, isins[t]);
+      if (prefix) joined++;
+      return prefix;
+    },
     market: 'IN', tickers: universe, symbolOf: (t) => `${t}.NS`, notes, concurrency: 8, ern: ernIn,
     listing: t => listings[t],
     athEligible: (t) => (figuresOf(funds.get(t))?.shares ?? 0) * latest.px[t][0] >= trendCap('IN'),
@@ -515,7 +539,7 @@ export async function buildInSnapshot(opts: { fundBudgetMs?: number } = {}): Pro
   // zzz957: the build runs inside the web server — let other requests in between slices, so a build never freezes the site
   const rows: ScreenRow[] = [];
   for (let k = 0; k < universe.length; k += 25) {   // zzz1366 — 25 a slice (was 100: ~130 ms held per slice)
-    for (const t of universe.slice(k, k + 25)) rows.push(assembleInRow(t, names.get(t) || t, latest, bhav, funds.get(t), tech.get(t), profiles.get(t), resultFor(t), observedAt, listings[t], ipoHistory));
+    for (const t of universe.slice(k, k + 25)) rows.push(assembleInRow(t, names.get(t) || t, latest, bhav, funds.get(t), tech.get(t), profiles.get(t), resultFor(t), observedAt, listings[t], ipoHistory, prefixes[t]));
     await yieldToServer();
   }
   applyRsRating(rows, (t) => tech.get(t)?.rsRaw);   // zzz984 — RS Rating ranked over the whole India snapshot
@@ -523,6 +547,7 @@ export async function buildInSnapshot(opts: { fundBudgetMs?: number } = {}): Pro
   applyRsLine(rows as any[], (t) => tech.get(t));   // zzz1310e — RS line vs the index + past RS scores (rs-line.ts)
   { const n = priceSourceNote(rows, 'IN'); if (n) notes.push(n); }   // zzz993 (MC-01)
   notes.push(ipoCoverageNote(rows, 'IN'));
+  if (through) notes.push(`NSE IPO archive through ${through} · ${Object.keys(prefixes).length} rolling checkpoints · ${joined} verified historical joins this run`);
   notes.push(deliveryNote(bhav));   // zzz1046a
   { const n = rows.filter((r) => r.pxAlt != null).length; if (n) notes.push(`${n} companies show the completed ${rows.find((r) => r.pxAlt != null)?.pxAt} close from the daily bars: NSE's price file for that day is not out yet (it usually comes out in the evening); change today is measured from NSE's ${latest.date} close`); }   // zzz1043
   const sources = ['NSE company list', 'NSE daily price files', 'screener.in company pages', 'Yahoo daily prices', 'Yahoo company profile'];
