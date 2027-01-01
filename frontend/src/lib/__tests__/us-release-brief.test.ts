@@ -1,3 +1,4 @@
+import {htmlToText} from '../us-guidance';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {usReleaseBrief,nonResultsRelease,knownReleases} from '../us-release-brief';
@@ -128,6 +129,9 @@ Earnings per share - diluted | $ | 2.2 | $ | 5.5 | $ | 2`;
  assert.match(usReleaseBrief(matrix)!.lead[0],/120.0 million vs \$100.0 million.*20.0%/);
  assert.match(usReleaseBrief(matrix)!.lead[1],/2.20 vs \$2.00/);
  assert.equal(usReleaseBrief(matrix.replace('3Q25','4Q25')),undefined);
+ assert.equal(usReleaseBrief(matrix.replace('2Q26','YTD')),undefined);
+ assert.equal(usReleaseBrief(matrix.replace('50 | $ | 100','— | $ | 100 | 20')),undefined);
+ assert.equal(usReleaseBrief(matrix.replace('50 | $ | 100',' | $ | 100 | 20')),undefined);
 });
 
 test('counterfactual EPS and legal settlements are not growth drivers or forecasts',()=>{
@@ -141,4 +145,9 @@ test('truncated excerpts cannot displace an exact full SEC archive, even with mu
  const source={ticker:'MRDN',...knownReleases('MRDN')[0]};
  const excerpt='Revenue grew to $46 million for the quarter. Net income declined by 90% to $1 million. Gross margin increased 12%.\n[…]\nRevenue guidance is $100 million. Cash balance was $20 million. We expanded installed capacity by 30%.';
  assert.deepEqual(usReleaseBrief(excerpt,source),usReleaseBrief(undefined,source));
+});
+
+test('cold SEC HTML reader and scheduled collector agree on statement rows',()=>{
+ const html='<table>'+table.split('\n').map(line=>'<tr>'+line.split(' | ').map(cell=>'<td> '+cell+' </td>').join('')+'</tr>').join('')+'</table>';
+ assert.deepEqual(usReleaseBrief(htmlToText(html)),usReleaseBrief(table));
 });

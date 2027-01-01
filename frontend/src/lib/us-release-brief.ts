@@ -35,7 +35,7 @@ export function nonResultsRelease(text:string|undefined,url?:string):boolean{
 }
 
 function numericDate(cell:string){
- const m=/^(\d{1,2})\/(\d{1,2})\/(20\d\d)$/.exec(cell);
+ const m=/^(\d{1,2})[ /](\d{1,2})[ /](20\d\d)$/.exec(cell);
  if(!m)return;
  const d=new Date(Date.UTC(+m[3],+m[1]-1,+m[2]));
  if(d.getUTCMonth()===+m[1]-1&&d.getUTCDate()===+m[2])return d;
@@ -46,19 +46,22 @@ const calendar=(d:Date)=>d.toLocaleDateString('en-US',{month:'long',year:'numeri
 // Some banks report three quarterly columns and two movement columns.
 // Match the same quarter by its own label, never by its column offset.
 function quarterlyMatrix(text:string):Point[]{
- const block=text.match(/^\(\$ millions, except per share data\) \| (\dQ\d\d) \| (\dQ\d\d) \| (\dQ\d\d) \|[^\n]*\nNet revenue - reported \|[^\n]+(?:\n[^\n]+){1,9}/im);
- if(!block||block[1][0]!==block[3][0]||Number(block[1].slice(2))-Number(block[3].slice(2))!==1)return [];
- const rows=block[0].split('\n').map(l=>l.split(' | ').filter(s=>s!=='$'&&s!=='%'));
+ const start=text.search(/^\(\$ millions, except per share data\)\s*(?:\||\n)\s*[1-4]Q\d\d\b/im);
+ if(start<0)return [];
+ const cells=text.slice(start,start+1800).split(/Discussion of Results:|\[…\]/i,1)[0].replace(/\|[ \t]*(?=\|)/g,'| — ').split(/[|\n]/).map(s=>s.trim()).filter(s=>s&&s!=='$'&&s!=='%');
+ if(![cells[1],cells[2],cells[3]].every(c=>/^[1-4]Q\d\d$/i.test(c)))return [];
+ const [quarter,prior]=[cells[1],cells[3]];
+ if(!prior||quarter[0]!==prior[0]||Number(quarter.slice(2))-Number(prior.slice(2))!==1)return [];
  function pair(label:string):Pair|undefined{
-  const cells=rows.find(r=>r[0].toLowerCase()===label);
-  if(!cells||!number.test(cells[1])||!number.test(cells[3]))return;
-  return [1,3].map(i=>Number(cells[i].replace(/,/g,'').replace('(','-').replace(')',''))) as Pair;
+  const i=cells.findIndex(v=>v.toLowerCase()===label);
+  if(i<0||!number.test(cells[i+1])||!number.test(cells[i+2])||!number.test(cells[i+3]))return;
+  return [1,3].map(offset=>Number(cells[i+offset].replace(/,/g,'').replace('(','-').replace(')',''))) as Pair;
  }
  const rev=pair('net revenue - reported'),net=pair('net income'),eps=pair('earnings per share - diluted');
  if(!rev||!net||rev.some(x=>x<=0))return [];
  const amount=(p:Pair)=>dollars(p[0]*1e6)+' vs '+dollars(p[1]*1e6);
  const points:Point[]=[
-  {title:'Growth',kind:'Reported',body:block[1]+' · Reported net revenue '+amount(rev)+change(rev)+'.'},
+  {title:'Growth',kind:'Reported',body:quarter+' · Reported net revenue '+amount(rev)+change(rev)+'.'},
   {title:'Profitability',kind:'Reported',body:'Net income '+amount(net)+change(net)+'.'+(eps?' Diluted EPS '+perShare(eps[0])+' vs '+perShare(eps[1])+'.':'')},
  ];
  const credit=pair('provision for credit losses');
@@ -91,7 +94,7 @@ function quarterlyStatement(text:string):Point[]{
  const start=text.search(statement);
  if(start<0)return quarterlyMatrix(text);
  const section=text.slice(start,start+10000).split(/\[…\]|\[\.\.\.\]|\bBALANCE SHEETS?\b|\bSTATEMENTS? OF CASH FLOWS\b/i,1)[0];
- const cells=section.replace(/(\([\d,.]+)\s*\|\s*\)/g,'$1)').split(/[|\n]/)
+ const cells=section.replace(/(\([\d,.]+)\s*[|\n]\s*\)/g,'$1)').split(/[|\n]/)
    .map(s=>s.trim().replace(/^\$\s*/,'').replace(/^(20\d) (\d)$/,'$1$2')).filter(Boolean);
  const isDate=(v:string)=>/^20\d\d$/.test(v)||!!numericDate(v);
  const first=cells.findIndex(isDate);
@@ -208,7 +211,9 @@ function extracts(text:string){
 
 export function usReleaseBrief(text:string|undefined,source?:Source):ReleaseBrief|undefined {
  if(nonResultsRelease(text,source?.url))return;
- const points=extracts((text??'').slice(0,200000).replace(/\r/g,''));
+ // The online SEC reader emits indented rows. The daily collector
+ // produces trimmed cells with pipes. Keep physical line boundaries.
+ const points=extracts((text??'').slice(0,200000).replace(/\r/g,'').replace(/^[ \t]+|[ \t]+$/gm,''));
  const archived=source&&releaseArchive.find(d=>d.ticker===source.ticker&&d.day===source.day&&d.url===source.url);
  if(archived&&(text?.includes("[…]")||points.length<=archived.brief.points.length))return {points:archived.brief.points,lead:archived.brief.points.slice(0,2).map(p=>p.body)};
  if(!points.length)return;
