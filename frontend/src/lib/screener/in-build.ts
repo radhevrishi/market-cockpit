@@ -112,13 +112,13 @@ export function parseBhav(text: string): Record<string, NseDay> {
 // NSE refuses many datacenter addresses (Railway among them), so a failed direct read goes once through the repo's own Cloudflare
 // relay, which serves public nsearchives files without a secret (workers/mc-proxy OPEN_HOSTS).
 const RELAY = 'https://mc-proxy.radhev-232.workers.dev/page?url=';
-async function getText(url: string): Promise<{ status: number; text: string | null }> {
+async function getText(url: string, accept?: (text: string) => boolean): Promise<{ status: number; text: string | null }> {
   let status = 0;
   for (const u of [url, `${RELAY}${encodeURIComponent(url)}`]) {
     try {
       const r = await fetch(u, { headers: { 'User-Agent': UA, Accept: '*/*', Referer: 'https://www.nseindia.com/' }, cache: 'no-store', signal: AbortSignal.timeout(30_000) });
       status = r.status;
-      if (r.ok) { const text = await r.text(); if (text.length > 200 && !/^\s*</.test(text)) return { status, text }; }
+      if (r.ok) { const text = await r.text(); if (text.length > 200 && !/^\s*</.test(text) && (!accept || accept(text))) return { status, text }; }
       if (r.status === 404 && u === url) return { status, text: null };   // the file does not exist (holiday / not yet published)
     } catch { /* next hop */ }
   }
@@ -128,6 +128,36 @@ const ddmmyyyy = (d: Date) => `${String(d.getUTCDate()).padStart(2, '0')}${Strin
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 export type BhavDay = { date: string; px: Record<string, NseDay> };
+// A truncated, alphabetically ordered NSE CSV can still contain well over 500
+// valid quotes. Check its tail and size before trusting a download or a cache hit.
+export function completeNseFile(symbols: readonly string[], typical = 0): boolean {
+  if (symbols.length < Math.max(501, typical * 0.95)) return false;
+  let tail = 0;
+  for (const ticker of symbols) if (ticker.startsWith('Z') && ++tail >= 3) return true;
+  return false;
+}
+
+/** A rejected response falls through to the existing second source. A partial
+ * download is never evidence of a closed exchange. */
+export async function fetchNseDay(date: string, typical = 0, read = getText) {
+  let px: Record<string, NseDay> | undefined;
+  let partial = false;
+  const stamp = ddmmyyyy(new Date(date + 'T00:00:00Z'));
+  const r = await read('https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_' + stamp + '.csv', text => {
+    if (!isFileOf(text, date)) return true;
+    const candidate = parseBhav(text);
+    const last = text.trimEnd().split('\n').at(-1)?.split(',');
+    if (nseFileDate(text) !== date || !last || last.length < 15 || !last[14].trim() ||
+        !completeNseFile(Object.keys(candidate), typical)) {
+      partial = true;
+      return false;
+    }
+    px = candidate;
+    return true;
+  });
+  return { px, missing: !px && !partial && (r.status === 404 || (!!r.text && !isFileOf(r.text, date))) };
+}
+
 /** zzz1046a — does a stored day carry delivery % (index 6)? Looks at up to 40 companies (one may lack it for that day). */
 export function bhavHasDelivery(px: Record<string, unknown> | null | undefined): boolean {
   if (!px) return false;
@@ -158,28 +188,32 @@ export async function loadBhav(n: number, notes: string[], maxNew = 70, dlvRefet
   const have = new Map<string, any>();
   const rows = await dbQuery<{ key: string; data: any }>(`SELECT key, data FROM sec_frame_cache WHERE key = ANY($1)`, [keys.map((d) => `nse-bhav:${d}`)]).catch(() => []);
   for (const r of rows) have.set(r.key.slice(9), r.data);
+  const counts = Array.from(have.values(), v => Object.keys(v || {}).length).filter(n => n > 500).sort((a,b) => a-b);
+  const typical = counts[Math.floor(counts.length / 2)] ?? 0;
   let fetched = 0, dlvLeft = dlvRefetch;
   for (let k = 0; k < keys.length && out.length < n; k++) {
     const date = keys[k];
     const cached = have.get(date);
-    const hit = specialOnly && cached && !Object.keys(cached).length ? null : cached;
+    const symbols = Object.keys(cached || {});
+    const damaged = symbols.length > 0 && !completeNseFile(symbols, typical);
+    // Keep a partial cache entry out of all calculations, including the latest
+    // universe and delivery averages. Repairs share the normal fetch budget.
+    const hit = damaged || (specialOnly && !symbols.length) ? null : cached;
     const old = hit && Object.keys(hit).length && (Object.values(hit)[0] as unknown[]).length < 6;
     const wantDlv = !!hit && !old && dlvLeft > 0 && Object.keys(hit).length > 0 && !bhavHasDelivery(hit);   // zzz1046a
     if (hit && !old && !wantDlv) { if (Object.keys(hit).length) out.push({ date, px: hit }); continue; }
     if (!wantDlv && fetched >= maxNew) { if (hit && Object.keys(hit).length) out.push({ date, px: hit }); continue; }
-    const d = new Date(`${date}T00:00:00Z`);
-    const r = await getText(`https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_${ddmmyyyy(d)}.csv`);
+    const { px, missing } = await fetchNseDay(date, typical);
     if (wantDlv) dlvLeft--; else fetched++;
-    const otherDay = !!r.text && (specialOnly ? nseFileDate(r.text) !== date : !isFileOf(r.text, date));   // zzz1500 — NSE sent the session before: this day has no file (yet)
-    if (r.text && !otherDay) {
-      const px = parseBhav(r.text);
-      if (Object.keys(px).length > 500) {
-        out.push({ date, px });
-        await dbQuery(`INSERT INTO sec_frame_cache (key, data) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, fetched_at = now()`, [`nse-bhav:${date}`, JSON.stringify(px)]).catch(() => null);
-      } else if (hit && Object.keys(hit).length) out.push({ date, px: hit });
-    } else if (hit && Object.keys(hit).length) {
-      out.push({ date, px: hit });   // NSE no longer serves the old file: keep what we have
-    } else if ((r.status === 404 || otherDay) && k >= 2) {
+    if (px) {
+      out.push({ date, px });
+      await dbQuery(`INSERT INTO sec_frame_cache (key, data) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, fetched_at = now()`, [`nse-bhav:${date}`, JSON.stringify(px)]).catch(() => null);
+      if (damaged) notes.push(`Restored NSE ${date} · ${symbols.length} → ${Object.keys(px).length} symbols`);
+    } else if (hit && symbols.length) {
+      out.push({ date, px: hit });
+    } else if (damaged) {
+      notes.push(`Incomplete NSE file for ${date} · excluded until a full copy is available`);
+    } else if (missing && k >= 2 && !specialOnly) {
       // a weekday with no file two or more days later is a market holiday — remember it so it is not asked again
       await dbQuery(`INSERT INTO sec_frame_cache (key, data) VALUES ($1, '{}') ON CONFLICT (key) DO NOTHING`, [`nse-bhav:${date}`]).catch(() => null);
     }
@@ -195,13 +229,12 @@ export async function nseDayRatios(date: string): Promise<Record<string, number>
   if (!isNseSession(date)) return {};   // zzz1500
   const rows = await dbQuery<{ data: Record<string, NseDay> }>(`SELECT data FROM sec_frame_cache WHERE key = $1`, [`nse-bhav:${date}`]).catch(() => null);
   let px: Record<string, NseDay> | null = rows?.[0]?.data ?? null;
-  if (!px) {
-    const r = await getText(`https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_${ddmmyyyy(new Date(`${date}T00:00:00Z`))}.csv`);
-    if (!r.text) return r.status === 404 && Date.now() - Date.parse(date) > 3 * DAY ? {} : null;
-    if (!isFileOf(r.text, date)) return Date.now() - Date.parse(date) > 3 * DAY ? {} : null;   // zzz1500
-    px = parseBhav(r.text);
-    if (Object.keys(px).length <= 500) return null;
-    await dbQuery(`INSERT INTO sec_frame_cache (key, data) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`, [`nse-bhav:${date}`, JSON.stringify(px)]).catch(() => null);
+  if (px && !Object.keys(px).length) return {};
+  if (!px || !completeNseFile(Object.keys(px))) {
+    const day = await fetchNseDay(date);
+    if (!day.px) return day.missing && Date.now() - Date.parse(date) > 3 * DAY ? {} : null;
+    px = day.px;
+    await dbQuery(`INSERT INTO sec_frame_cache (key, data) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, fetched_at = now()`, [`nse-bhav:${date}`, JSON.stringify(px)]).catch(() => null);
   }
   return dayRatiosOf(px);
 }
