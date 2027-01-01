@@ -6,7 +6,7 @@ import { activeHolding, changeLabel, groupFocus, cycleFocus, riskFocus } from '.
 import { screenTI, type AsInput, type AsRow } from '../ai-screeners/core';
 import type { RadarIndustry } from '../inflection/server';
 import type { TgItem } from '../transformational/core';
-import type { Cycle } from '../market-leadership/perf';
+import { filterThemePerformance, themeBoard, type Cycle } from '../market-leadership/perf';
 import type { MarketPayload } from '../market-leadership/server';
 import type { GroupRow } from '../rotation-engine/types';
 import type { Bet } from '../bets';
@@ -153,7 +153,6 @@ test('a missing recovery check is excluded from known checks and no history is n
   assert.match(c[2].numbers, /1 unmeasured/);
   assert.match(c[1].name, /unknown/);
 });
-import { filterThemePerformance, themeBoard } from '../market-leadership/perf';
 test('EMA and held-only checks precede medians and best-five truncation', () => {
   const members = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
   const [theme] = themeBoard(

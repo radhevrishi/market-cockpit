@@ -24,7 +24,7 @@ function extremes(rows: readonly { symbol: string; value: number | null }[]) {
 }
 
 export function TradebookRead({ data, sub }: { data: TradebookAnalytics; sub: string }) {
-  const row = data.byFy[data.byFy.length - 1];
+  const row = [...data.byFy].sort((a, b) => b.to.localeCompare(a.to))[0];
   const annual = row ? annualResult(row, true) : null;
   let label = '',
     detail = '';
@@ -33,20 +33,23 @@ export function TradebookRead({ data, sub }: { data: TradebookAnalytics; sub: st
       if (!annual || !row) return null;
       label =
         annual.label +
+        (annual.partial ? ' · ' + annual.partial + ' through ' + row.to : '') +
         ' · Simple return ' +
         pct(annual.simple) +
         ' · Gain ' +
         inr(row.estimated ? null : row.gain);
       detail =
         annual.difference != null
-          ? 'Same trades in Nifty Smallcap 100 · ' +
+          ? 'Nifty Smallcap 100 with matching cash flows · ' +
             pct(annual.benchmark) +
             ' · Gap ' +
             (annual.difference > 0 ? '+' : '') +
             (100 * annual.difference).toFixed(1) +
             ' pp' +
             (row.bench?.borrowed ? ' · Simulated borrowing required' : '')
-          : 'Same-trade benchmark comparison unavailable';
+          : 'Cash flow comparison unavailable';
+      if (annual.indexReturn != null)
+        detail += ' · Nifty Smallcap 100 price return ' + pct(annual.indexReturn);
       break;
     case 'pnl':
       label = 'Realised · all years before charges and tax';
