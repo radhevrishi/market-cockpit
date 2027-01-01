@@ -171,7 +171,7 @@ test('a trade on the current session does not block the automatically due closin
 
 import { dueEliteFilings } from '../portfolio-grade-read';
 test('Elite queue advances past missing scans, rechecks new reports, respects hidden names', () => {
-  const filings = new Map(Array.from({ length: 20 }, (_, i) => ['T' + i, { date: '2026-11-12' }] as const));
+  const filings = new Map<string, { date: string }>(Array.from({ length: 20 }, (_, i) => ['T' + i, { date: '2026-11-12' }] as const));
   const hidden = new Set(['T1']);
   const now = Date.now();
   const first = dueEliteFilings(filings, hidden, {}, now);
