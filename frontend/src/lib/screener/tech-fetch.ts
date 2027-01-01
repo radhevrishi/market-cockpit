@@ -1,6 +1,6 @@
 import { jCurvePrices, type JCurvePrices } from './j-curve';
 import { coversListing, earlyEmaFields, latestRecord, recordIsFresh, TREND_SCREENS_VERSION, type RecordHigh } from './fresh-trends';
-import { barsFromDate, buildIpoCross, ipoHistoryDays, listingDate, type IpoCache } from './ipo-cross-build';
+import { includeIpoSessions, barsFromDate, buildIpoCross, ipoHistoryDays, listingDate, type IpoCache } from './ipo-cross-build';
 import { lastCompletedSession } from '../exchange-calendar';
 import { MYB_RULES, multiyearBase, type MultiyearBase } from './multiyear-base';
 import { maFigures, type MaFigures } from './ma-screen';
@@ -131,6 +131,7 @@ export async function refreshTech(opts: {
   ern?: (t: string) => ResultsDate | null;
   jCurveFiling?: (t: string) => string | null;
   athEligible?: (t: string) => boolean;
+  ipoSessions?: readonly {date:string; px:Record<string,NseDay>}[];
   listing?: (t: string) => string | undefined;
   ipoYear?: (t: string) => number | null | undefined;
 }): Promise<Map<string, TechStored>> {
@@ -236,9 +237,10 @@ export async function refreshTech(opts: {
             { src: nseOf ? 'yahoo+nse-bhav' : 'yahoo', ex: got.exchange, market: opts.market, now: observedAt, ern: opts.ern?.(t) ?? null, histFrom });
           const session = lastCompletedSession(opts.market, observedAt);
           const anchor = listingDate(opts.market, official, got.firstTrade, opts.ipoYear?.(t));
-          const ipo = got.partial && all.d[all.d.length - 1] <= session
+          const ipoBars = opts.ipoSessions ? includeIpoSessions(all, t, opts.ipoSessions) : all;
+          const ipo = !ipoBars || (got.partial && all.d[all.d.length - 1] <= session)
             ? { ipoCross: { session, state: 'incomplete' as const } }
-            : buildIpoCross(all, opts.market, session, anchor, oldTech, wide);
+            : buildIpoCross(ipoBars, opts.market, session, anchor, oldTech, wide);
           let ath: RecordHigh | null = null;
           if (opts.athEligible?.(t) && entry.scan?.asOf === session) {
             const recentHigh = latestRecord(bars, session);

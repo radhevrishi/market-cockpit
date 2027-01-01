@@ -1,6 +1,6 @@
-import { addDays, prevTradingDay } from '../exchange-calendar';
-import { ipoWindowStart, type IpoCrossEvidence, type IpoCrossReading } from './ipo-cross';
-import type { DailyBars } from './tech';
+import { addDays } from '../exchange-calendar';
+import { previousIpoSession, ipoWindowStart, type IpoCrossEvidence, type IpoCrossReading } from './ipo-cross';
+import type { DailyBars, NseDay } from './tech';
 import type { ScreenMarket } from './types';
 
 const DAY = 86_400_000;
@@ -60,13 +60,31 @@ function calendar(market: ScreenMarket, session: string) {
   const prior = new Map<string, string>();
   let d = session;
   while (d >= from) {
-    const p = prevTradingDay(market, d);
+    const p = previousIpoSession(market, d);
     prior.set(d, p);
     d = p;
   }
   const value = { session, from, prior };
   calendars.set(market, value);
   return value;
+}
+
+// Include missing special sessions in the IPO series only. An existing adjusted
+// bar wins. The exchange previous close must agree with the historical price basis.
+export function includeIpoSessions(b: DailyBars, t: string, extra: readonly {date:string; px:Record<string,NseDay>}[]) {
+  let out = b;
+  for (const {date, px} of extra) {
+    const day = px[t];
+    if (!day || date <= out.d[0] || date >= out.d[out.d.length - 1] || out.d.includes(date)) continue;
+    const i = out.d.findIndex(d => d > date);
+    const [c, prior, v, o, h, l] = day;
+    if (i < 1 || out.d[i-1] !== previousIpoSession('IN', date) || !positive(prior) ||
+        Math.abs(prior / out.c[i-1] - 1) > 0.0005 || !o || !h || !l || !positive(v)) return null;
+    const insert = <T>(a: T[], x: T) => [...a.slice(0,i), x, ...a.slice(i)];
+    out = { d: insert(out.d,date), o: insert(out.o,o), h: insert(out.h,h), l: insert(out.l,l),
+      c: insert(out.c,c), v: insert(out.v,v) };
+  }
+  return out;
 }
 
 /** One pass over completed daily HLC3 × volume. Each close is compared against

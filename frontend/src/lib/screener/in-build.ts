@@ -24,7 +24,7 @@ import { loadProfiles, type Prof } from './us-build';
 import { refreshTech, type TechStored } from './tech-fetch';
 import { vwapRowFields, newestResultsDate, type ResultsDate } from '../anchored-vwap';
 import { filedResultsDate, latestFiledResults } from '../anchored-vwap-server';
-import { lastCompletedSession, marketDate, prevTradingDay } from '../exchange-calendar';
+import { lastCompletedSession, marketDate } from '../exchange-calendar';
 import { resultKey, type LatestResult } from './latest-result';
 import { jCurveSnapshotFields, linkIndiaQuarter } from './j-curve';
 import { trendCap, trendSnapshotFields } from './fresh-trends';
@@ -33,8 +33,8 @@ import { strongCloseRowFields } from './strong-close';
 import { rowPatternFields, rowScanFields, resolveInQuote, priceSourceNote, rowTvFields, applyRsRating, applyTraderSetups, ruleOf40 } from './pine';
 import type { DailyBars, NseDay } from './tech';
 import { buildIpoCross } from './ipo-cross-build';
-import { ipoCoverageNote, type IpoCrossReading } from './ipo-cross';
-import { isFileOf, isNseSession } from '../nse-day-file';
+import { NSE_IPO_SPECIAL, previousIpoSession, ipoCoverageNote, type IpoCrossReading } from './ipo-cross';
+import { isFileOf, isNseSession, nseFileDate } from '../nse-day-file';
 import { deliveryFigures } from '../accumulation';
 import { tvSectorOf } from './tv-sectors';
 import { publishSnapshot } from './snapshot-publish';
@@ -149,18 +149,20 @@ export function deliveryNote(bhav: readonly BhavDay[]): string {
  *  A day saved before zzz948 has no open / high / low; it is read again once (while NSE still serves it).
  *  zzz1046a — `dlvRefetch`: at most this many stored days WITHOUT delivery % (saved before zzz1046a) are read again this run, newest
  *  first, apart from `maxNew` (so the delivery history fills in a few days per run without slowing the build). */
-export async function loadBhav(n: number, notes: string[], maxNew = 70, dlvRefetch = 0): Promise<BhavDay[]> {
+export async function loadBhav(n: number, notes: string[], maxNew = 70, dlvRefetch = 0, specialOnly = false): Promise<BhavDay[]> {
   const out: BhavDay[] = [];
   const today = new Date();
   const keys: string[] = [];
-  for (let k = 0; k < Math.ceil(n * 1.6) + 10; k++) { const d = new Date(today.getTime() - k * DAY); if (isNseSession(iso(d))) keys.push(iso(d)); }   // zzz1500: no holidays
+  if (specialOnly) keys.push(...NSE_IPO_SPECIAL.filter(d => d < iso(today)).reverse());
+  else for (let k = 0; k < Math.ceil(n * 1.6) + 10; k++) { const d = new Date(today.getTime() - k * DAY); if (isNseSession(iso(d))) keys.push(iso(d)); }   // zzz1500: no holidays
   const have = new Map<string, any>();
   const rows = await dbQuery<{ key: string; data: any }>(`SELECT key, data FROM sec_frame_cache WHERE key = ANY($1)`, [keys.map((d) => `nse-bhav:${d}`)]).catch(() => []);
   for (const r of rows) have.set(r.key.slice(9), r.data);
   let fetched = 0, dlvLeft = dlvRefetch;
   for (let k = 0; k < keys.length && out.length < n; k++) {
     const date = keys[k];
-    const hit = have.get(date);
+    const cached = have.get(date);
+    const hit = specialOnly && cached && !Object.keys(cached).length ? null : cached;
     const old = hit && Object.keys(hit).length && (Object.values(hit)[0] as unknown[]).length < 6;
     const wantDlv = !!hit && !old && dlvLeft > 0 && Object.keys(hit).length > 0 && !bhavHasDelivery(hit);   // zzz1046a
     if (hit && !old && !wantDlv) { if (Object.keys(hit).length) out.push({ date, px: hit }); continue; }
@@ -168,7 +170,7 @@ export async function loadBhav(n: number, notes: string[], maxNew = 70, dlvRefet
     const d = new Date(`${date}T00:00:00Z`);
     const r = await getText(`https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_${ddmmyyyy(d)}.csv`);
     if (wantDlv) dlvLeft--; else fetched++;
-    const otherDay = !!r.text && !isFileOf(r.text, date);   // zzz1500 — NSE sent the session before: this day has no file (yet)
+    const otherDay = !!r.text && (specialOnly ? nseFileDate(r.text) !== date : !isFileOf(r.text, date));   // zzz1500 — NSE sent the session before: this day has no file (yet)
     if (r.text && !otherDay) {
       const px = parseBhav(r.text);
       if (Object.keys(px).length > 500) {
@@ -320,7 +322,7 @@ function nseIpoCross(t: string, bhav: readonly BhavDay[], session: string, liste
   for (let i = bhav.length - 1; i >= 0; i--) {
     const { date, px } = bhav[i];
     if (date < listed) continue;
-    if ((!prior && date !== listed) || (prior && prevTradingDay('IN', date) !== prior)) return;
+    if ((!prior && date !== listed) || (prior && previousIpoSession('IN', date) !== prior)) return;
     const day = px[t];
     if (!day) return;
     const [c, previousClose, v, o, h, l] = day;
@@ -337,7 +339,7 @@ function nseIpoCross(t: string, bhav: readonly BhavDay[], session: string, liste
 }
 
 /** Pure: one screener row from the pieces the build read (used by the build and by the cross-check). */
-export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: BhavDay[], store: FundStore | undefined, tf: TechStored | undefined, p: Prof | undefined, result?: LatestResult, observedAt = new Date(), listed?: string): ScreenRow {
+export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: BhavDay[], store: FundStore | undefined, tf: TechStored | undefined, p: Prof | undefined, result?: LatestResult, observedAt = new Date(), listed?: string, ipoHistory = bhav): ScreenRow {
   const [fileClose, prev, vol] = latest.px[t];
   // zzz1043 — after the close, before NSE's file for the day is out: the completed Yahoo session close (change from NSE's close)
   const rq = resolveInQuote({ px: fileClose, at: latest.date }, tf);
@@ -350,8 +352,7 @@ export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: Bh
   const earnIso = f?.earnD ?? store?.qSeen?.at ?? null;
   const currentSession = lastCompletedSession('IN', observedAt);
   const existing = tf?.ipoCross;
-  const ipoCross = existing?.session === currentSession && existing.state === 'checked' ? existing
-    : nseIpoCross(t, bhav, currentSession, listed ?? tf?.ipoListed) ?? existing;
+  const ipoCross = nseIpoCross(t, ipoHistory, currentSession, listed ?? tf?.ipoListed) ?? existing;
   const quarter = linkIndiaQuarter(f?.trendQuarter, result?.d, result?.periodEnd, marketDate('IN', observedAt));
   return {
     ...trendSnapshotFields(tf, currentSession, 'IN', close),
@@ -454,7 +455,13 @@ export async function buildInSnapshot(opts: { fundBudgetMs?: number } = {}): Pro
     ernMemo.set(t, r);
     return r;
   };
+  // The November Muhurat file has actual turnover. Keep it out of the regular
+  // delivery, return and trend windows, but retain its volume in lifetime VWAP.
+  const ipoSessions = await loadBhav(NSE_IPO_SPECIAL.length, notes, NSE_IPO_SPECIAL.length, 0, true);
+  const ipoHistory = [...bhav, ...ipoSessions.filter(s => s.date >= bhav[bhav.length-1].date && !bhav.some(b => b.date === s.date))]
+    .sort((a,b) => b.date.localeCompare(a.date));
   const tech = await refreshTech({
+    ipoSessions,
     market: 'IN', tickers: universe, symbolOf: (t) => `${t}.NS`, notes, concurrency: 8, ern: ernIn,
     listing: t => listings[t],
     athEligible: (t) => (figuresOf(funds.get(t))?.shares ?? 0) * latest.px[t][0] >= trendCap('IN'),
@@ -475,7 +482,7 @@ export async function buildInSnapshot(opts: { fundBudgetMs?: number } = {}): Pro
   // zzz957: the build runs inside the web server — let other requests in between slices, so a build never freezes the site
   const rows: ScreenRow[] = [];
   for (let k = 0; k < universe.length; k += 25) {   // zzz1366 — 25 a slice (was 100: ~130 ms held per slice)
-    for (const t of universe.slice(k, k + 25)) rows.push(assembleInRow(t, names.get(t) || t, latest, bhav, funds.get(t), tech.get(t), profiles.get(t), resultFor(t), observedAt, listings[t]));
+    for (const t of universe.slice(k, k + 25)) rows.push(assembleInRow(t, names.get(t) || t, latest, bhav, funds.get(t), tech.get(t), profiles.get(t), resultFor(t), observedAt, listings[t], ipoHistory));
     await yieldToServer();
   }
   applyRsRating(rows, (t) => tech.get(t)?.rsRaw);   // zzz984 — RS Rating ranked over the whole India snapshot

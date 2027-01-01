@@ -26,13 +26,20 @@ export type IpoCrossHit = IpoCrossEvidence & {
   pct: number;
 };
 
+// Exceptional sessions with dated exchange equity files, outside the regular
+// calendar used by weekly indicators. Do not infer a session from a weekend quote.
+export const NSE_IPO_SPECIAL = ['2026-11-08'] as const;
+export function previousIpoSession(market: ScreenMarket, day: string) {
+  const prior = prevTradingDay(market, day);
+  return market === 'IN' ? NSE_IPO_SPECIAL.reduce<string>((p,d) => d > p && d < day ? d : p, prior) : prior;
+}
 export const ipoWindowStart = (session: string) => addDays(session, -29);
 const positive = (v: number) => Number.isFinite(v) && v > 0;
 const dateOnly = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) && addDays(d, 0) === d;
 
 function validHit(h: IpoCrossEvidence, market: ScreenMarket, from: string, session: string) {
   return dateOnly(h.anchor) && dateOnly(h.day) && h.anchor <= h.previous && h.day >= from && h.day <= session
-    && isTradingDay(market, h.day) && h.previous === prevTradingDay(market, h.day)
+    && (isTradingDay(market, h.day) || (market === 'IN' && NSE_IPO_SPECIAL.some(d => d === h.day))) && h.previous === previousIpoSession(market, h.day)
     && [h.previousClose, h.previousVwap, h.close, h.vwap, h.lastClose, h.lastVwap].every(positive)
     && h.previousClose <= h.previousVwap && h.close > h.vwap
     && (h.day !== session || (h.close === h.lastClose && h.vwap === h.lastVwap))

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { anchoredVwapSeries } from '../anchored-vwap';
 import { addDays, isTradingDay } from '../exchange-calendar';
-import { buildIpoCross, barsFromDate, ipoHistoryDays, listingDate } from '../screener/ipo-cross-build';
+import { includeIpoSessions, buildIpoCross, barsFromDate, ipoHistoryDays, listingDate } from '../screener/ipo-cross-build';
 import { ipoCrossScan } from '../screener/ipo-cross';
 import { assembleInRow, parseEquityListings, type BhavDay } from '../screener/in-build';
 import { assembleUsRows } from '../screener/us-build';
@@ -188,4 +188,22 @@ test('a recent Indian listing is scanned from complete NSE files even with no te
 test('a large hole in an otherwise plausible history is reported as incomplete', () => {
   const d = ['2020-06-01', ...sessions('2026-05-01',session)];
   assert.equal(read(bars(d)).state,'incomplete');
+});
+
+test('dated NSE Muhurat turnover is counted once in IPO VWAP without changing regular indicator bars', () => {
+  const b: DailyBars = {
+    d: ['2026-11-06','2026-11-09'], o:[100,102], h:[100,102], l:[100,102], c:[100,102], v:[10,10],
+  };
+  const sunday: BhavDay = {date:'2026-11-08',px:{NEW:[90,100,20,90,90,90]}};
+  const merged = includeIpoSessions(b,'NEW',[sunday])!;
+  assert.deepEqual(b.d,['2026-11-06','2026-11-09']);
+  assert.deepEqual(merged.d,['2026-11-06','2026-11-08','2026-11-09']);
+  assert.equal(includeIpoSessions(merged,'NEW',[sunday]),merged);
+  assert.equal(buildIpoCross(b,'IN',b.d[1],b.d[0]).ipoCross?.state,'incomplete');
+  const r = buildIpoCross(merged,'IN',b.d[1],b.d[0]).ipoCross;
+  const hit = ipoCrossScan([{t:'NEW',ipoCross:r}],'IN',new Date('2026-11-09T15:00Z')).matched[0];
+  assert.equal(hit.previous,'2026-11-08');
+  assert.equal(hit.vwap,95.5);
+  sunday.px.NEW[1] = 50;
+  assert.equal(includeIpoSessions(b,'NEW',[sunday]),null);
 });
