@@ -79,13 +79,40 @@ function htmlOf(m: NotifyMessage): string {
   return m.html || `<div style="font-family:system-ui,sans-serif;font-size:14px;white-space:pre-wrap">${escapeHtml(m.text)}</div>`;
 }
 
-async function sendEmail(m: NotifyMessage): Promise<[ChannelState, string?]> {
+export interface MailUsage { dailyUsed?: number; monthlyUsed?: number; retryAfter?: number; quota?: 'daily' | 'monthly' }
+function usageOf(r: Response): MailUsage {
+  const num = (key: string) => {
+    const raw = r.headers?.get?.(key);
+    return raw && /^\d+$/.test(raw) ? Number(raw) : undefined;
+  };
+  return { dailyUsed: num('x-resend-daily-quota'), monthlyUsed: num('x-resend-monthly-quota'), retryAfter: num('retry-after') };
+}
+
+/** A scheduled support report goes only to the single configured owner.
+ * Require Resend's idempotent API so interrupted jobs can safely retry. */
+export function ownerMailReady(): boolean {
+  const to = env('NOTIFY_EMAIL_TO') || env('SMTP_TO');
+  return !!env('RESEND_API_KEY') && /^[^,;\s@<>]+@[^,;\s@<>]+$/.test(to);
+}
+export async function sendOwnerReport(m: NotifyMessage & { idempotencyKey: string }) {
+  const usage: MailUsage = {};
+  if (!ownerMailReady()) return { state: 'skipped' as const, usage, status: 0 };
+  const [state, reason] = await sendEmail(m, usage);
+  return { state, usage, status: state === 'sent' ? 200 : Number(reason?.match(/^email HTTP (\d+)/)?.[1] || 0) };
+}
+async function sendEmail(m: NotifyMessage, usage?: MailUsage): Promise<[ChannelState, string?]> {
   const resend = env('RESEND_API_KEY');
   const to = env('NOTIFY_EMAIL_TO') || env('SMTP_TO');
   if (resend && to) {
     try {
       const r = await post('https://api.resend.com/emails', { from: env('NOTIFY_EMAIL_FROM') || 'Market Cockpit <onboarding@resend.dev>', to: to.split(',').map((s) => s.trim()).filter(Boolean), subject: m.subject.slice(0, 180), text: m.text, html: htmlOf(m) }, { Authorization: `Bearer ${resend}`, ...(m.idempotencyKey ? { 'Idempotency-Key': m.idempotencyKey.slice(0, 256) } : {}) });
+      if (usage) Object.assign(usage, usageOf(r));
       if (r.ok) return ['sent'];
+      if (usage && r.status === 429) {
+        const name = await r.clone().json().then(x=>x?.name).catch(()=>null);
+        if (name === 'daily_quota_exceeded') usage.quota = 'daily';
+        if (name === 'monthly_quota_exceeded') usage.quota = 'monthly';
+      }
       const why = await providerReason(r, [resend]);
       return ['error', `email HTTP ${r.status}${why ? ` — ${why}` : ''}`];
     } catch (e: any) { return ['error', `email ${e?.name === 'AbortError' ? 'timeout' : 'failed'}`]; }

@@ -5,7 +5,7 @@
 // The desktop sidebar is hidden on phones; this replaces it there.
 import React, { ReactNode, useEffect, useMemo, useState } from 'react';
 import NavLink from '@/components/NavLink';   // zzz1052 — prefetch on hover / focus / press, not on scroll-into-view
-import { Home, Star, Search, Menu as MenuIcon, Settings, LogOut, Smartphone, Users } from 'lucide-react';
+import { Home, Star, Search, Menu as MenuIcon, Settings, LogOut, Smartphone } from 'lucide-react';
 import { useInstallState } from './pwa-state';
 import s from './pwa.module.css';
 import { navPrefetch } from '@/lib/shell-fetch';
@@ -164,9 +164,6 @@ export default function MobileNav({ benchSummary, groups, favs, pathname, isActi
             ))}
           </div>
           <div className={s.menuFooter}>
-            {pathname === '/settings'
-              ? <a href="/settings#customers" className={s.menuLink}><Users size={18} aria-hidden /> Customers</a>
-              : <NavLink prefetch={false} href="/settings#customers" className={s.menuLink}><Users size={18} aria-hidden /> Customers</NavLink>}
             {!groups.some(group => group.items.some(item => item.href === '/settings')) && (
               <NavLink href="/settings" prefetch={false} className={s.menuLink}><Settings size={18} aria-hidden /> Settings</NavLink>
             )}

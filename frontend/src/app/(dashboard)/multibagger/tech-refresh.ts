@@ -42,12 +42,17 @@ export async function refreshTechRowsIfStale(): Promise<'pulled' | 'fresh' | 'fa
     // Reserve capacity for interactive work. Keep manifest order because
     // mergeServerPull picks the first row for symbols in multiple screens.
     for (let i = 0; i < files.length; i += 2) {
-      const pair = await Promise.all(files.slice(i, i + 2).map(async f => {
+      // A failed request must not release the two-read limit while its
+      // sibling is still downloading and a new refresh can already start.
+      const pair = await Promise.allSettled(files.slice(i, i + 2).map(async f => {
         const response = await backgroundRead(tvFileUrl(f.name));
         if (!response.ok) throw Error('Screener file unavailable');
         return response.text();
       }));
-      for (const csv of pair) await collectTechCsv(csv, { usa, ind });
+      for (const csv of pair) {
+        if (csv.status === 'rejected') return 'failed';
+        await collectTechCsv(csv.value, { usa, ind });
+      }
     }
     // A newer manual pull in this tab or another tab wins. Never replace
     // saved rows with a partial response or mark failed work as complete.
