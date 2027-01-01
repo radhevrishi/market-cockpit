@@ -13,7 +13,7 @@ import {
 import { isNum } from '@/lib/guidance-board/normalise';
 import { scoreCells, SCORE_CSV, type ScoreMap } from '@/lib/guidance-board/scores';
 import { DecisionText, Num, PeerText } from './BoardScores';
-import {usePriceLevels,LevelControl,LevelMatch} from '@/components/PriceLevels';
+import {usePriceLevels,LevelControl,LevelMatch} from '@/components/SnapshotTrendFilter';
 import { useBoard } from './use-board';
 import { GuForensicChip, useGuForensic } from './GuForensic';
 import type { GbKind, GbPayload, GbRow } from '@/lib/guidance-board/types';

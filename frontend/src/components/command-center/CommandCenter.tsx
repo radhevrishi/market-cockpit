@@ -1,6 +1,6 @@
 'use client';
 import { PeerCheck } from '@/components/rotation/PeerCheck';
-import {usePriceLevels,LevelControl,LevelMatch,levelLabel} from '@/components/PriceLevels';
+import {usePriceLevels,LevelControl,LevelMatch,levelLabel} from '@/components/SnapshotTrendFilter';
 import {useTrendGate,TrendControl} from '@/components/conviction/Transformations';
 import { bookDay, nextDay, readHandoff, saveHoldingReview } from '@/lib/holding-review';
 import { chartVenues, chartPick, copyChartTicker, readChartList, type ChartList } from '@/lib/command-center/chart-list';

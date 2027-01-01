@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useMemo,useState} from 'react';
-import {matchLevel,type LevelRow} from '@/lib/screener/trend-levels';
+import {matchLevel,type LevelRow} from '@/lib/screener/match-level';
 
 type Market='IN'|'US';
 type Batch={market:Market;at:string;session:string;levels:LevelRow[]};

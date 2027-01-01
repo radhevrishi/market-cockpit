@@ -13,7 +13,7 @@ const SRC = join(__dirname, '..', '..');
 const read = (p: string) => readFileSync(join(SRC, p), 'utf8');
 const compDir = join(SRC, 'components', 'guidance-upgrades');
 const compFiles = readdirSync(compDir).map((f) => `components/guidance-upgrades/${f}`);
-const uiFiles = [...compFiles, 'app/(dashboard)/guidance-upgrades/page.tsx', 'lib/guidance-upgrades-format.ts', 'lib/guidance-upgrades-book.ts'];
+const uiFiles = [...compFiles, 'components/SnapshotTrendFilter.tsx', 'lib/screener/match-level.ts', 'app/(dashboard)/guidance-upgrades/page.tsx', 'lib/guidance-upgrades-format.ts', 'lib/guidance-upgrades-book.ts'];
 
 const pt = (o: any) => ({ metric: 'REVENUE', period: 'FY27', low: null, high: null, midpoint: null, isGrowthRate: false, ...o });
 const ev = (o: any = {}): any => ({
@@ -29,6 +29,11 @@ describe('structure', () => {
   });
   test('UI never imports price or quote modules', () => {
     for (const f of uiFiles) assert.ok(!/from '[^']*(quote|price|market-data|us-nasdaq)[^']*'/i.test(read(f)), f);
+  });
+  test('optional trend filter only consumes the completed market snapshot', () => {
+    const filter = read('components/SnapshotTrendFilter.tsx');
+    assert.deepEqual([...filter.matchAll(/\bfetch\(([^,]+)/g)].map(m=>m[1]), ["'/api/v1/results-trend?market='+m+'&levels=1'+since"]);
+    assert.doesNotMatch(read('lib/screener/match-level.ts'), /\b(import|fetch|require)\b/);
   });
   test('BUY / SELL appear only as IMMEDIATE BUY; research scores disclose evidence', () => {
     for (const f of uiFiles) {
