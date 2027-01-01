@@ -26,7 +26,7 @@ function read(b: DailyBars, market: ScreenMarket = 'US', at = session) {
 }
 const recross = bars(days, [100, 110, 90, 120]);
 
-test('IPO cross uses both running HLC3 lines and weights, retaining a return below the line', () => {
+test('IPO cross uses both running HLC3 lines and weights, excluding a return below the line from active reclaims', () => {
   const b = bars(days, [99, 101, 101, 90]);
   b.h[0] = 102; // 99 close, 100 HLC3
   b.v[0] = 3;
@@ -38,8 +38,8 @@ test('IPO cross uses both running HLC3 lines and weights, retaining a return bel
   assert.equal(r.hit?.vwap, 100.25);
   assert.equal(r.hit?.lastVwap, series[3]);
   const scan = ipoCrossScan([{t:'AA', ipoCross:r}], 'US', now);
-  assert.equal(scan.matched[0].above, false);
-  assert.equal(scan.matched[0].pct, (90 / series[3]! - 1) * 100);
+  assert.equal(scan.checked, 1);
+  assert.deepEqual(scan.matched, []);
 });
 
 test('each close uses its own line, never the latest line or an intraday touch', () => {
@@ -59,7 +59,7 @@ test('repeated crossings count once per symbol, newest first, with the latest da
   assert.equal(r.hit?.crossings, 2);
   assert.equal(r.hit?.previous, '2026-06-12');
   assert.equal(r.hit?.day, session);
-  const early = read(bars(days,[100,110,110,100]));
+  const early = read(bars(days,[100,110,110,110]));
   const rows = [{t:'OLD',ipoCross:early},{t:'M&M',ipoCross:r},{t:'M&M',ipoCross:r}];
   const scan = ipoCrossScan(Object.freeze(rows),'US',now);
   assert.equal(scan.total,2);
@@ -206,4 +206,64 @@ test('dated NSE Muhurat turnover is counted once in IPO VWAP without changing re
   assert.equal(hit.vwap,95.5);
   sunday.px.NEW[1] = 50;
   assert.equal(includeIpoSessions(b,'NEW',[sunday]),null);
+});
+
+test('active reclaims reject sustained strength from months ago and a return to the line, but allow a fresh recross', () => {
+  for (const m of ['IN','US'] as const) {
+    const d = sessions('2026-01-05',session,m);
+    const c = d.map((_,i) => i ? 110 : 100);
+    const check = () => ipoCrossScan([{t:'HELD',ipoCross:read(bars(d,c),m)}],m,now);
+    assert.deepEqual(check().matched, []);
+    c[c.length-2]=85;
+    const h = check().matched[0];
+    assert.equal(h.day,session);
+    assert.equal(h.ageDays,m === 'IN'?1:0);
+    assert.ok(h.previousClose <= h.previousVwap && h.close > h.vwap && h.lastClose > h.lastVwap);
+    const touch = read(bars(days,[100,120,110,110]),m);
+    assert.ok(touch.hit);
+    assert.deepEqual(ipoCrossScan([{t:'TIE',ipoCross:touch}],m,now).matched,[]);
+  }
+});
+
+test('a session-cached reclaim expires at local midnight before the next close, including weekends', () => {
+  const d = sessions('2026-05-13','2026-06-12');
+  const historic = read(bars(d,d.map((_,i)=>i ? 112 : 100)),'US','2026-06-12');
+  assert.equal(historic.hit?.day,'2026-05-14');
+  const scan = (time:string) => ipoCrossScan([{t:'BOUNDARY',ipoCross:historic}],'US',new Date(time));
+  const friday = scan('2026-06-13T03:59:59Z');
+  assert.equal(friday.matched[0].ageDays,29);
+  assert.equal(friday.from,'2026-05-14');
+  const saturday = scan('2026-06-13T04:00:00Z');
+  assert.equal(saturday.session,friday.session);
+  assert.equal(saturday.checked,1);
+  assert.equal(saturday.from,'2026-05-15');
+  assert.deepEqual(saturday.matched,[]);
+  assert.deepEqual(scan('2026-06-15T16:30Z').matched,[]);
+});
+
+test('active result matches an independent integer comparison over varied listing ages, volumes and price paths', () => {
+  // Compare close × 3 × cumulative volume directly with cumulative (H+L+C) × volume.
+  let seed = 43;
+  const roll = (n: number) => ((seed = (Math.imul(seed,1664525)+1013904223) >>> 0) % n);
+  for (const m of ['IN','US'] as const) {
+    const dates = sessions('2026-01-05',session,m);
+    const first = m==='IN'?'2026-05-18':'2026-05-17';
+    for (let i=0;i<500;i++) {
+      const d = dates.slice(roll(dates.length-1));
+      const b = bars(d,d.map(()=>100+roll(55)));
+      let cum=0, vol=0, priorAbove: boolean|undefined, expected: string|undefined;
+      for(let j=0;j<d.length;j++) {
+        b.h[j]+=roll(7); b.l[j]-=roll(9); b.v[j]=1+roll(100000);
+        vol+=b.v[j];
+        cum+=(b.h[j]+b.l[j]+b.c[j])*b.v[j];
+        const above = 3*b.c[j]*vol > cum;
+        if(!above) expected=undefined;
+        else if(priorAbove===false && d[j]>=first) expected=d[j];
+        priorAbove=above;
+      }
+      const scan = ipoCrossScan([{t:'PATH',ipoCross:read(b,m)}],m,now);
+      assert.equal(scan.checked,1);
+      assert.equal(scan.matched[0]?.day,expected,m+' price path '+i);
+    }
+  }
 });

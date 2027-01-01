@@ -1,4 +1,4 @@
-import { addDays, isTradingDay, lastCompletedSession, prevTradingDay } from '../exchange-calendar';
+import { addDays, isTradingDay, lastCompletedSession, marketDate, prevTradingDay } from '../exchange-calendar';
 import type { ScreenMarket, ScreenRow } from './types';
 
 export type IpoCrossEvidence = {
@@ -22,7 +22,7 @@ export type IpoCrossReading = {
 export type IpoCrossHit = IpoCrossEvidence & {
   t: string;
   session: string;
-  above: boolean;
+  ageDays: number;
   pct: number;
 };
 
@@ -54,7 +54,11 @@ export function ipoCrossScan(
   now = new Date(),
 ) {
   const session = lastCompletedSession(market, now);
-  const from = ipoWindowStart(session);
+  // A holiday or a weekend must not extend an expired signal. A stored daily
+  // scan can still be valid for that session while its latest reclaim ages out.
+  const today = marketDate(market, now);
+  const from = ipoWindowStart(today);
+  const storedFrom = ipoWindowStart(session);
   const matched: IpoCrossHit[] = [];
   let checked = 0, pending = 0, stale = 0, noAnchor = 0, incomplete = 0;
   const seen = new Set<string>();
@@ -65,15 +69,17 @@ export function ipoCrossScan(
     if (r.session !== session) { stale++; continue; }
     if (r.state === 'noAnchor') { noAnchor++; continue; }
     const h = r.hit;
-    if (pxConflict || r.state !== 'checked' || (h && !validHit(h, market, from, session))) { incomplete++; continue; }
+    if (pxConflict || r.state !== 'checked' || (h && !validHit(h, market, storedFrom, session))) { incomplete++; continue; }
     checked++;
-    if (h) matched.push({ ...h, t, session, above: h.lastClose > h.lastVwap, pct: (h.lastClose / h.lastVwap - 1) * 100 });
+    if (!h || h.day < from || h.lastClose <= h.lastVwap) continue;
+    const ageDays = (Date.parse(today) - Date.parse(h.day)) / 86_400_000;
+    matched.push({ ...h, t, session, ageDays, pct: (h.lastClose / h.lastVwap - 1) * 100 });
   }
-  matched.sort((a, b) => b.day.localeCompare(a.day) || Number(b.above) - Number(a.above) || b.pct - a.pct || a.t.localeCompare(b.t));
+  matched.sort((a, b) => b.day.localeCompare(a.day) || b.pct - a.pct || a.t.localeCompare(b.t));
   return { session, from, total: seen.size, checked, pending, stale, noAnchor, incomplete, matched };
 }
 
 export function ipoCoverageNote(rows: readonly ScreenRow[], market: ScreenMarket) {
   const s = ipoCrossScan(rows, market);
-  return `IPO VWAP crosses through ${s.session} · ${s.matched.length} crosses among ${s.checked} of ${s.total} stocks checked · ${s.pending} pending, ${s.noAnchor} without a verified anchor, ${s.incomplete} incomplete, ${s.stale} stale`;
+  return `IPO VWAP reclaims through ${s.session} · ${s.matched.length} active reclaims among ${s.checked} of ${s.total} stocks checked · ${s.pending} pending, ${s.noAnchor} without a verified anchor, ${s.incomplete} incomplete, ${s.stale} stale`;
 }

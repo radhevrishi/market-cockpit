@@ -5,7 +5,9 @@ const { chromium } = require('playwright-core');
 const { build } = require('esbuild');
 
 const session = '2026-06-15';
+// June 16 in India and June 15 in New York. The completed session is June 15 for both.
 const stamp = session + 'T22:00:00Z';
+const from = market => market === 'IN' ? '2026-05-18' : '2026-05-17';
 const screen = 'ipo-vwap-cross';
 
 function fixture(market) {
@@ -17,7 +19,7 @@ function fixture(market) {
   const hit = {
     anchor: '2024-06-03', previous: '2026-06-11', day: '2026-06-12',
     previousClose: 99, previousVwap: 100, close: 109, vwap: 101,
-    lastClose: 96, lastVwap: 100, crossings: 1, source: 'Yahoo daily',
+    lastClose: 102, lastVwap: 100, crossings: 1, source: 'Yahoo daily',
   };
   const entry = (t, record, ema200 = 80) => ({
     t, n: t + ' Instruments', sec: 'Manufacturing', ind: 'Components',
@@ -28,6 +30,9 @@ function fixture(market) {
   const checked = { session, state: 'checked' };
   const rows = [
     entry('ALREADY', checked), // Still above, but did not cross in the window.
+    entry('ALWAYSUP', { ...checked, hit: { ...hit, previousClose: 101 } }),
+    entry('LOST', { ...checked, hit: { ...hit, lastClose: 96 } }),
+    entry('ONLINE', { ...checked, hit: { ...hit, lastClose: 100 } }),
     entry(prior, { ...checked, hit }),
     entry('STALE', { ...checked, session: '2026-06-12', hit }),
     entry('PENDING', undefined),
@@ -35,7 +40,7 @@ function fixture(market) {
     entry('GAP', { session, state: 'incomplete' }),
     entry('EXPIRED', { ...checked, hit: { ...hit, day: '2026-05-15', previous: '2026-05-14' } }),
     entry(noEma, { ...checked, hit: {
-      ...hit, day: '2026-06-11', previous: '2026-06-10', lastClose: 100, lastVwap: 100,
+      ...hit, day: '2026-06-11', previous: '2026-06-10', lastClose: 101, lastVwap: 100,
     } }, null),
     entry(subEma, { ...checked, hit: {
       ...hit, day: '2026-06-10', previous: '2026-06-09', lastClose: 103, lastVwap: 100,
@@ -104,7 +109,7 @@ async function run() {
         // Unrelated services are intentionally offline. No request reaches a real account.
         return json({ok:false, error:'Unavailable in fixture'});
       });
-      const panel = page.getByRole('region',{name:'IPO VWAP crossovers'});
+      const panel = page.getByRole('region',{name:/IPO VWAP (?:reclaims|crossovers)/});
       const list = page.getByRole('listbox',{name:'Screen results'});
       const symbols = list.locator('tr[data-i] .rt-name b').first();
       const names = async expected => {
@@ -123,18 +128,29 @@ async function run() {
         await symbols.waitFor();
         const gate = page.getByRole('checkbox',{name:/Above 200 EMA/i});
         const control = name => panel.getByRole('button',{name});
+        const checkWindow = async currentMarket => {
+          const content = await panel.innerText();
+          assert(content.includes('IPO VWAP reclaims · '+currentMarket),content);
+          assert(content.includes(from(currentMarket)) && content.includes(session),content);
+          assert.match(content,/7 of 13 stocks checked/);
+          assert.match(content,/4 of 4 reclaims shown/);
+          assert.equal(await control(/All crosses|Still above|Back at or below/).count(),0);
+          assert.match(await list.innerText(),/Reclaim date/i);
+          const firstRow = await list.locator('tr[data-i]').first().innerText();
+          assert(firstRow.includes(currentMarket==='IN'?'Yesterday':'Today'),firstRow);
+          assert(firstRow.includes(currentMarket==='IN'?'₹102.00':'$102.00'),firstRow);
+          assert(firstRow.includes('+7.84%'),firstRow);
+          const distance = list.locator('th').filter({hasText:'vs VWAP'});
+          assert(await distance.evaluate(el => el.getBoundingClientRect().right <= el.closest('.mc-cc-list').getBoundingClientRect().right + 1));
+        };
         const noGate = async () => {
           assert.equal(await gate.count(),0);
           assert.equal(await page.getByRole('checkbox',{name:/Above both 50.200 EMA/i}).count(),0);
         };
         await noGate();
-        assert.match(await panel.innerText(),/2026-05-17.*2026-06-15/);
-        assert.match(await panel.innerText(),/5 of 10 stocks checked/);
-        assert.match(await panel.innerText(),/4 of 4 crosses shown/);
-        assert.match(await panel.innerText(),/Still above 2/);
-        assert.equal(await control(/All crosses/).getAttribute('aria-pressed'),'true');
+        await checkWindow(market);
         await names(all);
-        assert.match(await page.locator('.sf-current').innerText(),/IPO VWAP/);
+        assert.match(await page.locator('.sf-current').innerText(),/IPO VWAP reclaims · 30 days/);
         assert.match(await list.innerText(),/110/);
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
         assert.equal(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth+1&&e.getBoundingClientRect().right<=innerWidth+1),true);
@@ -142,45 +158,48 @@ async function run() {
         const evidence = page.getByRole('region',{name:'IPO VWAP evidence'});
         assert.equal(await evidence.isVisible(),true,'Selecting the row reveals proof without extra fetches or opening details');
         await evidence.waitFor();
-        assert.match(await evidence.innerText(),/102/);
-        assert.match(await evidence.innerText(),market==='IN'?/₹/:/\$/);
-        await evidence.getByText('Check both closes').press('Enter');
-        assert.equal(await evidence.locator('tbody tr').count(),2);
-        assert.equal(await evidence.evaluate(e=>e.scrollWidth<=e.clientWidth+1),true);
-        assert.match(await evidence.innerText(),/2024-06-03/);
-        if (process.env.MC_SCREENSHOTS) await evidence.screenshot({path:process.env.MC_SCREENSHOTS+'/proof-'+width+'.png'});
-        await list.press('ArrowDown');
-        await list.locator('tr[aria-selected="true"]').filter({hasText:prior}).waitFor();
-        await evidence.getByText('Check both closes').press('Enter');
-        assert.equal(await evidence.locator('tbody tr').count(),3);
-        assert.match(await evidence.innerText(),/2026-06-11/);
-        assert.match(await evidence.innerText(),/2026-06-12/);
-        assert.match(await evidence.innerText(),/-4.00%/);
+        const { rows } = fixture(market);
+        for (const ticker of all) {
+          if (ticker !== latest) await list.press('ArrowDown');
+          await list.locator('tr[aria-selected="true"]').filter({hasText:ticker}).waitFor();
+          const hit = rows.find(row=>row.t===ticker).ipoCross.hit;
+          assert((await evidence.innerText()).includes(ticker+' · Crossed above IPO VWAP on '+hit.day));
+          assert.match(await evidence.innerText(),market==='IN'?/₹/:/\$/);
+          await evidence.getByText('Check both closes').press('Enter');
+          const proof = await evidence.locator('tbody tr').evaluateAll(rs => rs.map(row => {
+            const [day,close,vwap] = Array.from(row.cells,cell=>cell.innerText);
+            return [day,Number(close.slice(1)),Number(vwap.slice(1))];
+          }));
+          const expected = [[hit.previous,hit.previousClose,hit.previousVwap],[hit.day,hit.close,hit.vwap]];
+          if (hit.day !== session) expected.push([session,hit.lastClose,hit.lastVwap]);
+          assert.deepEqual(proof,expected);
+          assert(proof[0][1] <= proof[0][2],ticker+' had already reclaimed');
+          assert(proof[1][1] > proof[1][2],ticker+' did not reclaim');
+          assert(proof.at(-1)[1] > proof.at(-1)[2],ticker+' lost its reclaim');
+          assert.equal(await evidence.evaluate(e=>e.scrollWidth<=e.clientWidth+1),true);
+          assert.match(await evidence.innerText(),/2024-06-03/);
+          if (ticker===latest && process.env.MC_SCREENSHOTS) await evidence.screenshot({path:process.env.MC_SCREENSHOTS+'/proof-'+width+'.png'});
+        }
         await panel.getByText('Method and coverage',{exact:false}).first().press('Enter');
         const coverage = await panel.locator('details[open]').innerText();
         assert.match(coverage,/1 pending/);
         assert.match(coverage,/1 without a verified listing anchor/);
-        assert.match(coverage,/2 incomplete history/);
+        assert.match(coverage,/3 incomplete history/);
         assert.match(coverage,/1 stale/);
         await panel.locator('details[open] summary').first().press('Enter');
         const sort = list.locator('th').filter({hasText:'vs VWAP'});
         await sort.click();
-        await names([latest,subEma,noEma,prior]);
+        await names([latest,subEma,prior,noEma]);
         await sort.click();
-        await names([prior,noEma,subEma,latest]);
-        await control(/Still above/).click();
-        await names([latest,subEma]);
-        await control(/Back at or below/).click();
-        await names([prior,noEma]);
-        assert.match(await list.innerText(),/On line/);
-        await control(/All crosses/).click();
+        await names([noEma,prior,subEma,latest]);
+        await list.locator('th').filter({hasText:'Reclaim date'}).click();
         await names(all);
         const search = page.getByLabel('Find symbol, company or industry');
         await search.fill(latest);
         await names([latest]);
         await search.fill('OUTSIDE');
         await names([]);
-        await control(/Show all 4 crosses/).click();
+        await control(/Show all 4 reclaims/).click();
         await names(all);
         assert.equal(await search.inputValue(),'');
         await noGate();
@@ -195,20 +214,29 @@ async function run() {
         await finder.waitFor({state:'hidden'});
         await noGate();
         await names(all);
+        // The separate IPO Leaders screen must also navigate to the active-reclaims list.
+        await page.locator('.sf-current').click();
+        await finder.getByRole('searchbox').fill('IPO Leaders');
+        await finder.locator('.sf-item button:first-child').filter({hasText:/IPO Leaders/}).first().press('Enter');
+        await panel.waitFor({state:'hidden'});
+        await page.getByRole('button',{name:'View IPO VWAP reclaims · 30 days'}).click();
+        await names(all);
+        await checkWindow(market);
         const nextMarket = market==='IN'?'US':'IN';
         await page.getByRole('group',{name:'Market',exact:true}).getByRole('button').nth(nextMarket==='US'?0:1).click();
         const next = fixture(nextMarket);
         await list.locator('tr[data-i]').filter({hasText:next.latest}).waitFor();
         await names([next.latest,next.prior,next.noEma,next.subEma]);
         await noGate();
+        await checkWindow(nextMarket);
         assert.equal(requests.filter(path=>path.endsWith('/stock-screener')).length<=3,true);
         // Recomputing cannot retain an old match or conflate no coverage with no crosses.
         if (width === 1366) {
           for (const [state, expected] of [
             ['pending', /Waiting for the daily history scan/],
             ['stale', /No verified listing histories/],
-            ['none', /No upward crosses/],
-            ['mixed', /4 of 4 crosses shown/],
+            ['none', /No active reclaims among the stocks checked/],
+            ['mixed', /4 of 4 reclaims shown/],
           ]) {
             scenario = state;
             await control(/Refresh scan/).click();
@@ -223,7 +251,7 @@ async function run() {
         }
         assert(!requests.some(path=>path.includes('/chart/OUTSIDE')));
         assert.deepEqual(errors,[]);
-        console.log('Passed',market,width,'crossovers, no EMA restriction, state filters, coverage, search, market switch and keyboard');
+        console.log('Passed',market,width,'active reclaims only, local date window, no EMA restriction, coverage, search, market switch and keyboard');
       } catch (e) {
         console.error(errors.slice(0,4), (await page.locator('body').innerText()).slice(0,1400));
         if (process.env.MC_SCREENSHOTS) await page.screenshot({path:process.env.MC_SCREENSHOTS+'/ipo-failed-'+width+'.png'});
