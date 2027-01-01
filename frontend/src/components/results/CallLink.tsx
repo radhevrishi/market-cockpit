@@ -2,7 +2,7 @@
 import {FilingContext} from './CallScoreBasis';
 import {EvidenceFinder,ReadingGuide,EquipmentContext,EquipmentOutlook,isEquipmentReview} from './CallReadingGuide';
 import {DeliveryReview} from './DeliveryReview';
-import {ReaderTop,ReaderSummary,RetainedQuestions,readerStyle,type ReadingPage} from './CommandCallReader';
+import {hasAnswers,ReaderQuestions,ReaderTop,ReaderSummary,RetainedQuestions,readerStyle,type ReadingPage} from './CommandCallReader';
 import {useEffect,useState,useRef} from 'react';
 import {reviewGet} from '@/lib/review-fetch';
 import {CallHighlights,highlight,pageUrl,readingStyle,line,distinctFacts,type Entry} from './CallHighlights';
@@ -156,6 +156,25 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
    (!r||doc.day>=r.fd&&Date.parse(doc.day)-Date.parse(r.fd)<=30*86400000));
  const preferred=currentDocs.find(doc=>!isSecondary(doc.url)&&(doc.notes||hasReview(doc)))??currentDocs.find(doc=>!isSecondary(doc.url))??currentDocs[0];
  const d=docs.find(doc=>doc.url===selected)||preferred||docs.find(doc=>doc.notes&&!doc.periodMismatch&&(!r||doc.day>=r.fd))||docs[0];
+ // Only the active reader requests a missing older transcript. Keep the
+ // summary on screen and ignore late answers after switching disclosures.
+ useEffect(()=>{
+  if(!embedded||!active||!d?.canEnrich||data?.ticker!==ticker||data.market!==market)return;
+  const ctrl=new AbortController();
+  const timer=setTimeout(()=>{
+   void fetch('/api/v1/results-calls',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({market,ticker,day:d.day,url:d.url,enrich:true}),
+    signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(75000)])})
+   .then(res=>res.ok?res.json():null).then(x=>{
+    if(!x?.ok||!x.automated||ctrl.signal.aborted)return;
+    set(prev=>prev===data?{...prev,documents:prev.documents.map(doc=>doc!==d?doc:{
+     ...doc,automated:x.automated,canEnrich:false,
+     ...(x.scan&&doc.excerptOnly?{scan:x.scan,canRead:false,excerptOnly:false}:{})
+    })}:prev);
+   }).catch(()=>{/* Keep existing evidence and the original source link. */});
+  },400);
+  return ()=>{clearTimeout(timer);ctrl.abort()};
+ },[active,embedded,data,d,market,ticker]);
  const entries=(d?.scan.entries??[]).filter(e=>!isCallQuestion(e.text)&&!/(?:inaudible question|question inaudible)/i.test(e.text));
  const risks=entries.filter(e=>e.kind==='Risk'),plans=entries.filter(outlook);
  const figures=entries.filter(e=>e.kind!=='Risk'&&e.kind!=='Outlook'&&!/\b(?:never guided|competitors?|trying to get)\b/i.test(e.text)&&/\d/.test(e.text))
@@ -262,14 +281,12 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
         <li><strong>Capacity</strong> · Management planned a robotic cell for November and a wider rollout from January to April. <a href={presentation+'#page=14'} target="_blank" rel="noopener noreferrer">Deck p. 14</a></li>
        </ul>
        <p className="rd-watch"><b>Watch next</b> · Check cash conversion, signed orders and the export mix. <button type="button" className="rd-action" onClick={()=>openPage('Numbers')}>Compare with the filing ›</button></p>
+       {hasAnswers(d)&&<button type="button" className="rd-action" onClick={()=>openPage('Q&A')}>Read selected Q&A ›</button>}
       </section>:<ReaderSummary source={d} open={openPage}/>}
-      {voices&&!d.notes&&!reviewed&&!selectedFacts.length&&<div className="cr-pair">{[...risks.slice(0,1),...plans.slice(0,1)].map(passage)}</div>}
+      {voices&&!d.notes&&!d.automated?.points.length&&!reviewed&&!selectedFacts.length&&<div className="cr-pair">{[...risks.slice(0,1),...plans.slice(0,1)].map(passage)}</div>}
       {d.excerptOnly&&<p className="rd-muted">Incomplete scan · open Sources to check the original document.</p>}
      </>}
-     {reader&&show('Q&A')&&!!d.notes?.questions?.length&&<section aria-label="Selected Q&A"><h3>Selected Q&A</h3>
-      <p className="rd-muted">Paraphrased from the transcript. Each link opens the relevant page.</p>
-      {d.notes.questions.map(q=><article key={q.question}><b>{q.question}</b><p>{highlight(q.answer)} <a href={pageUrl(d.url,q.page)} target="_blank" rel="noopener noreferrer">p. {q.page} ↗</a></p></article>)}
-     </section>}
+     {reader&&show('Q&A')&&<ReaderQuestions source={d}/>}
      {show("Numbers")&&latest&&r&&!r.salesEvidence&&!r.fin&&r.cash!=null&&r.cash<.8&&<div style={{marginBlock:6}}><b>Check cash conversion</b> · CFO/PAT {r.cash}× is below 0.8×. Check receivables and inventory in the next cash flow statement.</div>}
      {show("Numbers")&&income&&precision&&Math.abs(Number(income[1])-precision.totalIncome.yoy)>.1&&<div role="status"><b>Total income differs</b> · Call {income[1]}% vs filing {precision.totalIncome.yoy}% YoY. The call’s rate matches revenue from operations in the <a href={presentation+'#page=12'} target="_blank" rel="noopener noreferrer">deck p. 12 ↗</a> (₹100.88 Cr vs ₹63.62 Cr). The filing reports total income separately.</div>}
      {d.periodMismatch&&<div role="status" style={{color:'var(--mc-warn)'}}>This document names a different reporting period. Figures are shown separately from the latest result.</div>}
@@ -279,7 +296,7 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
       Check the period and reporting basis in both sources. The reason for the difference is unknown.
      </div>}
      {show("Sources")&&d.canRead&&<div><button className="mc-cc-btn" onClick={()=>read(d)} disabled={busy}>{busy?'Reading original…':'Scan original PDF for all 15 patterns'}</button> {message}</div>}
-     {!entries.length&&!d.notes&&<p>No reliable figures or transformation matches in the available text.</p>}
+     {!entries.length&&!d.notes&&!d.automated?.points.length&&<p>No reliable figures or transformation matches in the available text.</p>}
      {show('Numbers')&&<>
      {market==='IN'&&ticker==='KMEW'&&d.day==='2026-11-16'&&d.url==='https://nsearchives.nseindia.in/corporate/KMEW_16112026182103_Earnings_Call_-_Transcript-s.pdf'&&d.kind==='TRANSCRIPT'&&<div><b>H1 FY27 · six months</b> · ₹186.21 Cr operating revenue and ₹84.27 Cr PAT cover the half year. Keep these separate from the quarterly result.</div>}
      {equipment&&<EquipmentContext source={d}/>}

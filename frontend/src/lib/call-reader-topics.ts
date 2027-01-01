@@ -1,6 +1,6 @@
 import {isCallQuestion,type BriefSource} from './call-brief';
 
-type Row={label:string;title:string;body:string;page?:number;extraPages?:number[];speaker?:string};
+type Row={automatic?:boolean;label:string;title:string;body:string;page?:number;extraPages?:number[];speaker?:string};
 type Entry=BriefSource['scan']['entries'][number];
 const labels=['Growth','Margins','Growth drivers','Order book','Capacity'];
 const exact=(s:string)=>labels.find(label=>label.toLowerCase()===s.trim().toLowerCase());
@@ -52,7 +52,15 @@ export function readerTopics(source:BriefSource):Row[]{
    const label=exact(title)??classify(title)??classify(body)??title;
    rows.push({...point,label});
   }
- }else{
+ }
+ // A reviewed figure or outlook wins over machine-selected passages.
+ // Fill missing topics from the identical transcript, never another quarter.
+ for(const p of source.automated?.points??[]){
+  if(rows.some(r=>r.label===p.title||key(r.body)===key(p.body)))continue;
+  if(source.notes&&!labels.includes(p.title))continue;
+  rows.push({...p,label:p.title,title:p.kind,automatic:true});
+ }
+ if(!source.notes&&!source.automated?.points.length){
   for(const {label,text,kind,speaker} of candidates(source)){
    if(!label||rows.some(row=>row.label===label||row.body===text))continue;
    rows.push({label,title:kind,body:text,speaker});
@@ -78,15 +86,16 @@ export function readerLead(source:BriefSource):string[]{
   for(const line of source.notes.lead??[])sentences(line).forEach(s=>add(s));
   // The display already contains the full reviewed bodies. Prefer the
   // editor's headline from each of two distinct topics for the introduction.
-  const headlines=rows.filter(row=>!exact(row.title)&&row.title.split(/\s+/).length>=3);
+  const headlines=rows.filter(row=>!row.automatic&&!exact(row.title)&&row.title.split(/\s+/).length>=3);
   const seen=new Set<string>();
   for(const row of headlines){
    if(!seen.has(row.label))add(row.title);
    seen.add(row.label);
   }
   for(const row of headlines)add(row.title);
-  for(const row of rows)for(const sentence of sentences(row.body))add(sentence);
+  for(const row of rows)if(!row.automatic)for(const sentence of sentences(row.body))add(sentence);
  }else{
+  for(const line of source.automated?.lead??[])add(line);
   for(const e of candidates(source)){
    if(e.kind==='Reported'&&quantity.test(e.text)&&sentences(e.text).length===1&&(e.label||operating.test(e.text))){
     add(e.text,e.speaker);

@@ -513,7 +513,7 @@ export async function run(d) {
       else { c.intimationsPending++; seen.push({ docId: exId, outcome: 'intimation' }); intimations.push(t); return null; }
     }
     if (isUnreadableText(text)) { c.unreadable++; seen.push({ docId: exId, outcome: 'unreadable' }); return null; }
-    if (!hasGuidanceCue(text)) { c.noCue++; seen.push({ docId: exId, outcome: 'no_cue' }); return null; }
+    if (docKind !== 'TRANSCRIPT' && !hasGuidanceCue(text)) { c.noCue++; seen.push({ docId: exId, outcome: 'no_cue' }); return null; }
     const doc = buildDoc({ filing: f, kind: docKind, text, url: docUrl, exchangeUrl, ticker, collector: COLLECTOR });
     if (exchangeUrl) seen.push({ docId: exId, outcome: 'linked' });
     (ctx.re ? pendingRe : pending).push(doc);
@@ -550,7 +550,7 @@ export async function run(d) {
       if (!r.text) { if (r.outcome === 'too_big' || r.outcome === 'unreadable') seen.push({ docId: id, outcome: r.outcome }); else c.errors++; continue; }
       if (isUnreadableText(r.text)) { c.unreadable++; seen.push({ docId: id, outcome: 'unreadable' }); continue; }
       if (isIntimationText(r.text)) { c.intimations++; seen.push({ docId: id, outcome: 'intimation' }); continue; }
-      if (!hasGuidanceCue(r.text)) { c.noCue++; seen.push({ docId: id, outcome: 'no_cue' }); continue; }
+      if (!call.transcript && !hasGuidanceCue(r.text)) { c.noCue++; seen.push({ docId: id, outcome: 'no_cue' }); continue; }
       const kind = call.transcript ? 'TRANSCRIPT' : 'PRESENTATION';
       const hint = extractPeriodHint(r.text.slice(0, 3000));
       const f = { exchange: 'BSE', bseCode: bseCode ?? null, nseSymbol: ticker, company: page.name || ticker || token, subject: `${kind === 'TRANSCRIPT' ? 'Earnings call transcript' : 'Investor presentation'} (${call.label} call; Screener.in concall list)`, headline: hint ? `${hint} ${kind === 'TRANSCRIPT' ? 'earnings call transcript' : 'investor presentation'} (${call.label})` : '', filedAt: callDateFrom(r.text, call.month), url };
@@ -724,7 +724,7 @@ export async function run(d) {
       const real = await resolveViaScreener(t);
       if (!real) continue;
       const f = { exchange: 'NSE', bseCode: t.bseCode ?? null, nseSymbol: t.ticker ?? null, company: t.company || real.company || t.ticker || 'Unknown', subject: `${real.kind === 'PRESENTATION' ? 'Investor presentation' : 'Earnings call transcript'} (the exchange filing was an intimation)`, headline: '', filedAt: t.filedAt, url: t.url };
-      if (!hasGuidanceCue(real.text)) { c.noCue++; continue; }
+      if (real.kind !== 'TRANSCRIPT' && !hasGuidanceCue(real.text)) { c.noCue++; continue; }
       pending.push(buildDoc({ filing: f, kind: real.kind, text: real.text, url: real.url, exchangeUrl: t.url, ticker: t.ticker ?? null, collector: COLLECTOR }));
       c.intimationsResolved++; c.stored++;
       if (pending.length >= MAX_BATCH_DOCS) await flush(false);

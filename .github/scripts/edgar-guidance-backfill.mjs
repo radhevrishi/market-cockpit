@@ -449,7 +449,7 @@ async function main() {
         if (!r.ok) { if (r.status !== 404) exFail++; continue; }
         const text = htmlToText(r.body);
         if (text.length < 200) { empty++; continue; }
-        if (!hasGuidanceCue(text)) { noCue++; continue; }
+        if (kindOf(f.items, ex) !== 'TRANSCRIPT' && !hasGuidanceCue(text)) { noCue++; continue; }
         docs.push(buildGuidanceDoc({ filing: f, exhibit: ex, text: text.slice(0, textCap), ticker: tickers.get(f.cikNum) || f.tickerHint, now: new Date() }));
       }
     }

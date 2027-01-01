@@ -16,7 +16,13 @@
 import { atrLast } from '../atr';
 import { marketDate, phaseAt, sessionCloseUtc } from '../exchange-calendar';
 
-export interface DailyBars { d: string[]; o: number[]; h: number[]; l: number[]; c: number[]; v: number[] }
+export interface DailyBars {
+  d: string[]; o: number[]; h: number[]; l: number[]; c: number[]; v: number[];
+  /** Dates whose high or low was synthesized or clamped by the chart parser. */
+  missingRanges?: string[];
+  /** A daily bar from quote metadata, with its source timestamp (zero if unavailable). */
+  quoteTime?: { date: string; ms: number };
+}
 
 export interface TechFigures {
   d: string | null;                 // date of the last bar
@@ -82,7 +88,7 @@ export function recentBars(b: DailyBars, days: number): DailyBars {
   const from = t.toISOString().slice(0, 10);
   let i = 0;
   while (i < n && b.d[i] < from) i++;
-  return i === 0 ? b : { d: b.d.slice(i), o: b.o.slice(i), h: b.h.slice(i), l: b.l.slice(i), c: b.c.slice(i), v: b.v.slice(i) };
+  return i === 0 ? b : { ...b, d: b.d.slice(i), o: b.o.slice(i), h: b.h.slice(i), l: b.l.slice(i), c: b.c.slice(i), v: b.v.slice(i) };
 }
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -261,7 +267,7 @@ const GAP_FILL_DAYS = 10;
 export function overlayNse(b: DailyBars, days: ReadonlyArray<{ date: string; day: NseDay | undefined }>): DailyBars {
   const idx = new Map<string, number>();
   b.d.forEach((d, i) => idx.set(d, i));
-  const out: DailyBars = { d: b.d.slice(), o: b.o.slice(), h: b.h.slice(), l: b.l.slice(), c: b.c.slice(), v: b.v.slice() };
+  const out: DailyBars = { ...b, d: b.d.slice(), o: b.o.slice(), h: b.h.slice(), l: b.l.slice(), c: b.c.slice(), v: b.v.slice() };
   const extra: Array<{ d: string; o: number; h: number; l: number; c: number; v: number }> = [];
   const gaps: typeof extra = [];
   const lastD = b.d[b.d.length - 1] || '';
@@ -273,9 +279,18 @@ export function overlayNse(b: DailyBars, days: ReadonlyArray<{ date: string; day
     const i = idx.get(date);
     if (i != null) {
       if (Math.abs(c / out.c[i] - 1) > 0.03) continue;
+      // A replacement range is usable only if the official close lies inside it.
+      // Keep the chart's existing clamping behavior separate from the alert's inputs.
+      if ((ohl && (h < c || l > c)) || (!ohl && (out.h[i] < c || out.l[i] > c))) {
+        out.missingRanges = [...(out.missingRanges ?? []), date];
+      } else if (ohl) {
+        if (out.quoteTime?.date === date) delete out.quoteTime;
+        if (out.missingRanges?.includes(date)) out.missingRanges = out.missingRanges.filter(d => d !== date);
+      }
       if (ohl) { out.o[i] = bar.o; out.h[i] = bar.h; out.l[i] = bar.l; } else { out.h[i] = Math.max(out.h[i], c); out.l[i] = Math.min(out.l[i], c); }
       out.c[i] = bar.c; out.v[i] = bar.v;
     } else if (ohl && date > lastD && (!b.c.length || Math.abs(c / b.c[b.c.length - 1] - 1) < 0.25)) {
+      if (h < c || l > c) out.missingRanges = [...(out.missingRanges ?? []), date];
       extra.push({ d: date, ...bar });   // a day Yahoo has not published yet
     } else if (ohl && date < lastD && Date.parse(lastD) - Date.parse(date) <= GAP_FILL_DAYS * 86_400_000) gaps.push({ d: date, ...bar });
   }
@@ -302,7 +317,8 @@ export function restoreQuoteBar(b: DailyBars, q: QuoteBar | undefined): DailyBar
   const at = b.d.findIndex((d) => d > q[0]), k = at < 0 ? b.d.length : at;
   if (k < 1 || Math.abs(q[4] / b.c[k - 1] - 1) > 0.6 || (k < b.c.length && Math.abs(b.c[k] / q[4] - 1) > 0.6)) return b;
   if (Date.parse(q[0]) - Date.parse(b.d[k - 1]) > 5 * 86_400_000) return b;
-  const out: DailyBars = { d: b.d.slice(), o: b.o.slice(), h: b.h.slice(), l: b.l.slice(), c: b.c.slice(), v: b.v.slice() };
+  const out: DailyBars = { ...b, d: b.d.slice(), o: b.o.slice(), h: b.h.slice(), l: b.l.slice(), c: b.c.slice(), v: b.v.slice() };
+  if (k === b.d.length) out.quoteTime = { date: q[0], ms: 0 };
   (['d', 'o', 'h', 'l', 'c', 'v'] as const).forEach((f, i) => (out[f] as Array<string | number>).splice(k, 0, q[i]));
   return out;
 }
@@ -315,11 +331,14 @@ export function barsFromYahoo(j: any): { bars: DailyBars; firstTrade: number | n
   const q = r.indicators?.quote?.[0] || {};
   const off: number = r.meta?.gmtoffset || 0;
   const bars: DailyBars = { d: [], o: [], h: [], l: [], c: [], v: [] };
+  const missingRanges = new Set<string>();
   for (let i = 0; i < ts.length; i++) {
     const c = q.close?.[i];
     if (!fin(c) || c <= 0) continue;
     const d = new Date((ts[i] + off) * 1000).toISOString().slice(0, 10);
     if (bars.d.length && bars.d[bars.d.length - 1] === d) { bars.d.pop(); bars.o.pop(); bars.h.pop(); bars.l.pop(); bars.c.pop(); bars.v.pop(); }
+    if (!fin(q.high?.[i]) || q.high[i] < c || !fin(q.low?.[i]) || q.low[i] <= 0 || q.low[i] > c) missingRanges.add(d);
+    else missingRanges.delete(d);
     bars.d.push(d);
     bars.o.push(fin(q.open?.[i]) && q.open[i] > 0 ? q.open[i] : c);
     bars.h.push(fin(q.high?.[i]) && q.high[i] > 0 ? Math.max(q.high[i], c) : c);
@@ -345,12 +364,15 @@ export function barsFromYahoo(j: any): { bars: DailyBars; firstTrade: number | n
       const own = i >= 0 && new Date((ts[i] + off) * 1000).toISOString().slice(0, 10) === d && fin(q.open?.[i]) && q.open[i] > 0 ? (q.open[i] as number) : null;
       const o = own ?? bars.c[bars.c.length - 1];
       bars.d.push(d); bars.o.push(o); bars.c.push(c); bars.v.push(m.regularMarketVolume);
+      bars.quoteTime = { date: d, ms: m.regularMarketTime * 1000 };
+      if (m.regularMarketDayHigh < Math.max(c, own ?? c) || m.regularMarketDayLow > Math.min(c, own ?? c)) missingRanges.add(d);
       // an open taken from the previous close is not part of the day's range
       bars.h.push(Math.max(m.regularMarketDayHigh, c, own ?? c)); bars.l.push(Math.min(m.regularMarketDayLow, c, own ?? c));
       const e = bars.d.length - 1;
       quoteBar = [d, bars.o[e], bars.h[e], bars.l[e], c, bars.v[e]];
     }
   }
+  if (missingRanges.size) bars.missingRanges = [...missingRanges];
   const partial = !!reg && fin(reg.start) && fin(reg.end) && nowS >= reg.start && nowS < reg.end
     && bars.d[bars.d.length - 1] === new Date((reg.start + off) * 1000).toISOString().slice(0, 10);
   return { bars, firstTrade: fin(ft) ? ft : null, exchange: typeof r.meta?.fullExchangeName === 'string' ? r.meta.fullExchangeName : null, partial, ...(quoteBar ? { quoteBar } : {}) };
@@ -363,7 +385,7 @@ export function barsFromYahoo(j: any): { bars: DailyBars; firstTrade: number | n
 export const IN_CORP_GAP = 0.30;
 export const IN_ADJ_VERSION = 3;   // zzz1500: 3 = read again without the closed days NSE filled with the day before
 export function adjustIndiaGapsDaily(b: DailyBars): { bars: DailyBars; adjusted: string[] } {
-  const out: DailyBars = { d: b.d.slice(), o: b.o.slice(), h: b.h.slice(), l: b.l.slice(), c: b.c.slice(), v: b.v.slice() };
+  const out: DailyBars = { ...b, d: b.d.slice(), o: b.o.slice(), h: b.h.slice(), l: b.l.slice(), c: b.c.slice(), v: b.v.slice() };
   const adjusted: string[] = [];
   for (let i = out.c.length - 1; i > 0; i--) {
     const prev = out.c[i - 1], open = out.o[i];

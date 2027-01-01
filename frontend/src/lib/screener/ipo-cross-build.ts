@@ -49,7 +49,7 @@ export function barsFromDate(b: DailyBars, from: string): DailyBars {
   if (!b.d.length || b.d[0] >= from) return b;
   const i = b.d.findIndex(d => d >= from);
   const k = i < 0 ? b.d.length : i;
-  return { d: b.d.slice(k), o: b.o.slice(k), h: b.h.slice(k), l: b.l.slice(k), c: b.c.slice(k), v: b.v.slice(k) };
+  return { ...b, d: b.d.slice(k), o: b.o.slice(k), h: b.h.slice(k), l: b.l.slice(k), c: b.c.slice(k), v: b.v.slice(k) };
 }
 
 // The exchange calendar is identical across a market batch. Bound the cache to one window per market.

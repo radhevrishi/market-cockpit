@@ -784,6 +784,9 @@ export const LIGHT_JOBS: readonly LightJob[] = [
       if (r.stored || r.error) console.log('[nse-results-feed]', r.items, 'in the feed', r.stored, 'stored', r.waiting, 'waiting', r.error || '');
       return { ok: !r.error, status: r.error ? 503 : 200, error: r.error };
     } },
+  { name: 'home-ema-reclaims', crons: ['* * * * *'], heartbeatEveryMin: 15,
+    does: 'in-process: scheduled Home EMA reclaims during regular trading, plus completed-bar recovery for older snapshots',
+    run: async () => (await import('./home-ema-reclaims-server')).runReclaims() },
   // price alerts (lib/alerts/engine): every minute Mon–Fri UTC + Saturday 00:00–01:59 UTC (US Friday after-hours); the job
   // returns at once (a clock test, no I/O) when neither NSE nor the US extended session is open.
   { name: 'price-alerts', crons: ['* * * * 1-5', '* 0-1 * * 6'], heartbeatEveryMin: 15,

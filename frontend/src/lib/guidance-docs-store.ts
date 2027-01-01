@@ -1,3 +1,4 @@
+import {generateBrief} from './call-auto-generate';
 import {scanCall} from './call-brief';
 import {readVoice} from './call-evidence';
 // ═══════════════════════════════════════════════════════════════════════════
@@ -265,6 +266,7 @@ export function validateDoc(raw: any, collector: string): { ok: true; doc: Guida
   if (raw.collectedAt != null && !isIsoish(raw.collectedAt)) return { ok: false, reason: 'collectedAt invalid' };
   const text = selectGuidancePassages(raw.text);
   const urlHost = hostOf(raw.url)!;
+  const callScan=raw.kind==='TRANSCRIPT'?scanCall(raw.text):undefined;
   const doc: GuidanceDoc = {
     docId: raw.docId,
     market: raw.market,
@@ -280,7 +282,7 @@ export function validateDoc(raw: any, collector: string): { ok: true; doc: Guida
     periodHint: raw.periodHint ?? null,
     textChars: text.length,
     originalChars: raw.text.length,
-    ...(raw.kind==='TRANSCRIPT'?{callVoice:readVoice(raw.text),callScan:scanCall(raw.text)}:{}),
+    ...(callScan?{callVoice:readVoice(raw.text),callScan,callBrief:generateBrief(raw.text,callScan)}:{}),
     text,
     collectedAt: raw.collectedAt ? new Date(raw.collectedAt).toISOString() : new Date().toISOString(),
     collector: isStr(raw.collector, 60) && raw.collector ? raw.collector : collector,

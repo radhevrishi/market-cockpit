@@ -11,6 +11,7 @@ import { useSince } from './useSince';
 import { currentRegime, REGIME_EVENT } from '@/lib/current-regime';
 import { exitHomeLine } from '@/lib/exit-home';
 import StrongCloses from './StrongCloses';   // zzz1409
+import EmaReclaims from './EmaReclaims';
 import BookRisk, { SinceLast, eur, type EurPos, type HomeRisk } from './BookRisk';   // zzz1407
 import { completeQuotes, eurPositions, norm, prevOf, readIndia, readIndiaCash, readQuotes, readUs, usCashNow, usDroppedNow, type Held, type Px } from './book-read';   // zzz1428
 import HomeTools from './HomeTools';
@@ -658,6 +659,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
           </span>
         </div>
         {gaps.length ? <div role="alert" data-testid="home-gaps" style={{ fontSize: 14, color: 'var(--mc-warn)', border: '1px solid var(--mc-warn)', borderRadius: 10, padding: '6px 10px' }}>⚠ Not everything could be checked: {gaps.map((g) => g.detail).join(' · ')}. <button type="button" onClick={() => setBookRead(n=>n+1)} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>Try again</button></div> : null}
+        <EmaReclaims scope={mk} owned={(m,t)=>heldSet.has(`${m}:${norm(t)}`)}/>
         {show('IN') && <RecentEarnings feed={recent} held={heldSet} watched={ticker => mineOf(ticker) === 'watch'} />}
         <InvestorOverview scope={mk} actions={actionItems} ready={actionsReady}
           incomplete={gaps.length>0||plan.state==='failed'||!!plan.list?.stale||!!plan.list?.failed.length}

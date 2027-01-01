@@ -309,6 +309,11 @@ export async function resultsBookJob(): Promise<{ ok: boolean; status: number; e
   if (process.uptime() < 90) return { ok: true, status: 200, error: 'server just started' };
   const out: PassResult[] = [];
   for (const m of ['IN', 'US'] as const) out.push(await runBookPass(m));
+  // Brief recovery also covers companies outside the graded season.
+  for (const market of ['IN', 'US'] as const) {
+    void import('./call-backfill').then(m=>m.refreshCallBriefs(market,MEM[market].answer))
+      .catch(()=>console.warn('[call-brief] background pass unavailable',market));
+  }
   const ready=MEM.IN.answer;
   if(ready&&out[0].results>0){
     // Independent of the page and its EMA filter. Bound network work separately

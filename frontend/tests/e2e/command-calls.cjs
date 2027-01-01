@@ -6,6 +6,7 @@ const {build}=require('esbuild');
 const ask = require('../../src/lib/india-call-index.json').sources.find(d=>d.ticker==='ASKAUTOLTD'&&d.day==='2026-11-09');
 const review = require('../../src/lib/reviewed-call-notes.json').find(d=>d.pdfSha256===ask.pdfSha256);
 const signals = require('../../src/lib/reviewed-call-signals.json').find(d=>d.pdfSha256===ask.pdfSha256).signals;
+const generated = require('../../src/lib/archived-call-briefs.json');
 const scan = require('../../src/lib/india-call-evidence.json')[ask.pdfSha256].scan;
 async function run(){
  const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
@@ -38,6 +39,10 @@ async function run(){
     if(u.pathname.endsWith('/results-calls')){
      const ticker=u.searchParams.get('ticker');
      calls.push([req.method(),u.searchParams.get('brief'),u.searchParams.get('market'),ticker]);
+     if(ticker==='NEWCO')return route.fulfill({json:{market,ticker,warnings:[],documents:[
+      {day:ask.day,url:'https://example.test/first',kind:'TRANSCRIPT',automated:generated[ask.pdfSha256],scan,excerptOnly:false},
+      {day:'2025-01-20',url:'https://example.test/early',kind:'TRANSCRIPT',scan:{entries:[],lines:0,limited:true},excerptOnly:true}
+     ]}});
      if(ticker==='ASKAUTOLTD')return route.fulfill({json:{
       market:'IN',ticker,warnings:[],
       result:{t:ticker,c:'ASK Automotive Ltd',sec:'Auto Ancillary',q:'Q2 FY27',fd:'2026-11-03'},
@@ -159,6 +164,19 @@ async function run(){
    await tab(askPanel,'Summary').click();
    await summary.waitFor();
    assert.equal(calls.filter(r=>r[3]==='ASKAUTOLTD').length,1,'section changes must not refetch the call');
+   await launch('market='+market+'&ticker=NEWCO');
+   const auto=page.getByRole('region',{name:'NEWCO call and transformations'});
+   const autoSummary=auto.getByRole('region',{name:'Call summary'});
+   await autoSummary.waitFor();
+   assert.deepEqual((await autoSummary.locator('li > strong').allTextContents()).slice(0,5),['Growth','Margins','Growth drivers','Order book','Capacity']);
+   await auto.getByRole('button',{name:'Read selected Q&A ›'}).click();
+   assert.equal(await auto.locator('article').count(),generated[ask.pdfSha256].questions.length);
+   await auto.getByText(/Automatically selected/).waitFor();
+   assert.ok(await auto.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+   await auto.getByLabel('Select disclosure').selectOption('https://example.test/early');
+   assert.equal(await tab(auto,'Q&A').count(),0);
+   assert.equal(await auto.locator('article').count(),0);
+   assert.equal(calls.filter(r=>r[3]==='NEWCO').length,1);
    assert.deepEqual(errors,[]);
    console.log(market,width,'navigation, ungraded call, numbers, 15 patterns, keyboard, issuer switch, missing source and request counts passed');
    await page.close();
