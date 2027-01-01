@@ -84,10 +84,10 @@ function shared(url: string): Promise<Answer> {
       }
       if (ticker && body?.ok && body.bars != null) {
         const query = new URLSearchParams(url.split('?')[1]);
-        const mismatch = body.ticker !== ticker || body.market !== query.get('market') ? 'another symbol or market'
+        const mismatch = body.ticker !== ticker || body.market !== (query.get('market') || 'US').toUpperCase() ? 'another symbol or market'
           : (body.requestedExchange ?? null) !== query.get('exchange') ? 'another exchange'
           : (body.basis ?? 'price') !== (query.get('basis') ?? 'price') ? 'another price basis'
-          : body.interval && body.interval !== query.get('interval') ? 'another interval' : null;
+          : body.interval && body.interval !== (query.get('interval') || '1d') ? 'another interval' : null;
         if (mismatch || !validChartBars(body.bars)) {
           const error = mismatch ? 'Chart data unavailable. The bars were for ' + mismatch + '.' : 'Chart data unavailable. Incomplete or invalid candles.';
           return { ok: false, status: 502, body: { error } };
