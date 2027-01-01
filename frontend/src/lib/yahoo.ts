@@ -289,9 +289,13 @@ export async function fetchYahooSparkBatch(symbolsWithSuffix: string[], preserve
 }
 
 // Fetch quotes with fallback to chart API
-export async function fetchQuotesWithFallback(symbols: string[]): Promise<any[]> {
-  // Try batch v7 first
-  let results = await fetchQuotes(symbols);
+export async function fetchQuotesWithFallback(symbols: string[], chartsOnly?: {
+  pending: (symbol: string) => boolean;
+  publish: (quote: any) => void;
+}): Promise<any[]> {
+  // The individual quote route already tried a Spark batch. Deliver its
+  // remaining charts as they arrive, without awaiting a crumb-gated v7 call.
+  const results = chartsOnly ? [] : await fetchQuotes(symbols);
 
   if (results.length > 0) return results;
 
@@ -305,11 +309,12 @@ export async function fetchQuotesWithFallback(symbols: string[]): Promise<any[]>
   const GAP_MS = 120;
   const out: any[] = [];
   for (let i = 0; i < symbols.length; i += CONC) {
-    const slab = symbols.slice(i, i + CONC);
-    const charts = await Promise.all(slab.map((sym) => fetchChart(sym)));
-    for (const chart of charts) {
-      if (!chart) continue;
-      out.push({
+    const slab = symbols.slice(i, i + CONC).filter(sym => !chartsOnly || chartsOnly.pending(sym));
+    if (!slab.length) continue;
+    const quotes = await Promise.all(slab.map(async sym => {
+      const chart = await fetchChart(sym);
+      if (!chart) return null;
+      const quote = {
         symbol: chart.symbol,
         shortName: chart.shortName,
         regularMarketPrice: chart.regularMarketPrice,
@@ -323,8 +328,11 @@ export async function fetchQuotesWithFallback(symbols: string[]): Promise<any[]>
         regularMarketDayLow: (chart as any).dayLow || 0,
         fiftyTwoWeekHigh: (chart as any).fiftyTwoWeekHigh || 0,
         fiftyTwoWeekLow: (chart as any).fiftyTwoWeekLow || 0,
-      });
-    }
+      };
+      if (chartsOnly && chart.symbol === sym && chartsOnly.pending(sym)) chartsOnly.publish(quote);
+      return quote;
+    }));
+    for (const quote of quotes) if (quote) out.push(quote);
     if (i + CONC < symbols.length) await new Promise((r) => setTimeout(r, GAP_MS));
   }
   return out;

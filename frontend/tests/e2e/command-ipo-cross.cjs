@@ -36,7 +36,7 @@ function fixture(market) {
     entry(prior, { ...checked, hit }),
     entry('STALE', { ...checked, session: '2026-06-12', hit }),
     entry('PENDING', undefined),
-    entry('TRUNCATED', { session, state: 'noAnchor' }),
+    entry('TRUNCATED', { session, state: 'noAnchor', reason:'truncated' }),
     entry('GAP', { session, state: 'incomplete' }),
     entry('EXPIRED', { ...checked, hit: { ...hit, day: '2026-05-15', previous: '2026-05-14' } }),
     entry(noEma, { ...checked, hit: {
@@ -186,6 +186,17 @@ async function run() {
         assert.match(coverage,/1 without a verified listing anchor/);
         assert.match(coverage,/3 incomplete history/);
         assert.match(coverage,/1 stale/);
+        const lookup = panel.getByLabel('Check IPO coverage');
+        await lookup.fill('truncated');
+        assert.match(await panel.locator('output').innerText(),/Missing listing history/);
+        const downloading = page.waitForEvent('download');
+        await panel.getByRole('button',{name:'Download coverage CSV'}).click();
+        const download = await downloading;
+        const csv = require('node:fs').readFileSync(await download.path(),'utf8');
+        assert.equal(csv.trim().split('\n').length,14);
+        assert.ok(csv.includes(market+',TRUNCATED,') && csv.includes('Missing listing history') && csv.includes('Active reclaim'));
+        await lookup.fill('unknown');
+        assert.match(await panel.locator('output').innerText(),/Outside this Command Center list/);
         await panel.locator('details[open] summary').first().press('Enter');
         const sort = list.locator('th').filter({hasText:'vs VWAP'});
         await sort.click();

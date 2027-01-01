@@ -15,6 +15,7 @@ export type IpoCache = {
   ipoCross?: IpoCrossReading;
   ipoPrefix?: Prefix;
   ipoListed?: string;
+  ipoNasdaq?: boolean;
   ipoRetryAfter?: string;
 };
 
@@ -39,7 +40,7 @@ export function ipoHistoryDays(market: ScreenMarket, session: string, normal: nu
   if (day != null && (!Number.isFinite(day) || day <= 0 || day >= start)) return normal;
   if (day == null && (market === 'IN' || old)) return normal;
   if (prefix && prefix.anchor === listing && epoch(prefix.through) >= start) return normal;
-  if (old?.ipoRetryAfter && old.ipoRetryAfter > session && listing === old.ipoListed) return normal;
+  if ((market !== 'IN' || old?.ipoCross?.reason) && old?.ipoRetryAfter && old.ipoRetryAfter > session && listing === old.ipoListed) return normal;
   return Math.max(normal, epoch(session) - (day ?? 0) + 12);
 }
 
@@ -87,13 +88,47 @@ export function includeIpoSessions(b: DailyBars, t: string, extra: readonly {dat
   return out;
 }
 
+/** The shared chart parser normalizes absent volume to zero. Inspect the original
+ * daily candles before treating any zero as proof that no shares changed hands.
+ * A null, a range, an absent timestamp, or an adjusted zero must never bridge a gap. */
+export function verifiedIdleDays(raw: any): ReadonlyMap<string,number> {
+  const r = raw?.chart?.result?.[0], q = r?.indicators?.quote?.[0];
+  const idle = new Map<string,number>();
+  if (r?.meta?.dataGranularity !== '1d' || !Array.isArray(r.timestamp) || !q) return idle;
+  const offset = Number(r.meta.gmtoffset ?? 0);
+  const seen = new Set<number>();
+  for (let i = 0; i < r.timestamp.length; i++) {
+    const time = r.timestamp[i] + offset;
+    if (!Number.isFinite(time) || Math.abs(time) >= 1e10) continue;
+    const day = Math.floor(time / 86400);
+    if (seen.has(day)) { idle.delete(iso(day)); continue; }
+    seen.add(day);
+    const c = q.close?.[i];
+    if (q.volume?.[i] !== 0 || !positive(c) || c !== q.high?.[i] || c !== q.low?.[i] || c !== q.open?.[i]) continue;
+    idle.set(iso(day), c);
+  }
+  return idle;
+}
+
+// Keep the normal path cheap. Only the small set missing turnover or calendar
+// continuity needs a pass over original candles to verify zero-volume periods.
+export function recoverIpoCross(b: DailyBars, market: ScreenMarket, session: string, anchor: string | undefined,
+  old: IpoCache | undefined, fullRead: boolean, raw: unknown): IpoCache {
+  const ordinary = buildIpoCross(b, market, session, anchor, old, fullRead);
+  const reason = ordinary.ipoCross?.reason;
+  if (market !== 'US' || (reason !== 'volume' && reason !== 'gap') || !b.v.includes(0)) return ordinary;
+  const idle = verifiedIdleDays(raw);
+  return idle.size ? buildIpoCross(b, market, session, anchor, old, fullRead, idle) : ordinary;
+}
+
 /** One pass over completed daily HLC3 × volume. Each close is compared against
  * that day's own running line, including its own volume. No live price is read. */
 export function buildIpoCross(b: DailyBars, market: ScreenMarket, session: string, anchor: string | undefined,
-  old?: IpoCache, fullRead = false): IpoCache {
-  const out: IpoCache = { ipoCross: { session, state: 'noAnchor' } };
+  old?: IpoCache, fullRead = false, idle?: ReadonlyMap<string,number>): IpoCache {
+  const out: IpoCache = { ipoCross: { session, state: 'noAnchor', reason: 'listing' } };
   if (!anchor || !/^\d{4}-\d{2}-\d{2}$/.test(anchor) || !positive(epoch(anchor)) || iso(epoch(anchor)) !== anchor || anchor > session) return out;
   out.ipoListed = anchor;
+  out.ipoCross = { session, state: 'noAnchor', reason: 'truncated' };
   let i = b.d.indexOf(anchor), pv = 0, volume = 0;
   if (i < 0) {
     const p = old?.ipoPrefix;
@@ -104,30 +139,52 @@ export function buildIpoCross(b: DailyBars, market: ScreenMarket, session: strin
       return out;
     }
     const j = b.d.indexOf(p.through);
-    out.ipoCross = { session, state: 'incomplete' };
+    out.ipoCross = { session, state: 'incomplete', reason: 'basis' };
     if (j < 0 || b.c[j] !== p.c || b.h[j] !== p.h || b.l[j] !== p.l || b.v[j] !== p.v) return out;
     pv = p.pv;
     volume = p.volume;
     i = j + 1;
     out.ipoPrefix = p;
   }
-  out.ipoCross = { session, state: 'incomplete' };
+  out.ipoCross = { session, state: 'incomplete', reason: 'bar' };
+  const failed = (reason: IpoCrossReading['reason']) => {
+    out.ipoCross = { session, state: 'incomplete', reason };
+    return out;
+  };
   const { from, prior } = calendar(market, session);
   const saveThrough = addDays(session, -8 * 365);
-  let previous = out.ipoPrefix?.through ?? '', previousClose = 0, previousVwap = 0, crossings = 0;
+  let previous = out.ipoPrefix?.through ?? '', previousClose = out.ipoPrefix?.c ?? 0, previousVwap = volume ? pv / volume : 0, crossings = 0;
+  let observed = previous, noTrades = 0, firstIndication = 0;
   let hit: IpoCrossEvidence | undefined;
   for (; i < b.d.length && b.d[i] <= session; i++) {
     const d = b.d[i], h = b.h[i], l = b.l[i], c = b.c[i], v = b.v[i];
-    if (d <= previous || !Number.isFinite(v) || v < 0) return out;
-    // A long missing stretch can conceal a material part of the listing volume.
-    if (previous && d.slice(0, 7) !== previous.slice(0, 7) && epoch(d) - epoch(previous) > 31) return out;
+    if (d <= observed || !Number.isFinite(v) || v < 0) return out;
+    if (observed && d.slice(0, 7) !== observed.slice(0, 7) && epoch(d) - epoch(observed) > 31) return failed('gap');
     if (v === 0) {
-      // A zero-turnover placeholder contributes nothing and cannot establish a cross.
-      if (d === anchor || d === session) return out;
+      if (d === session) return failed('latest');
+      // Keep genuine zero-turnover rows in the calendar only. An indicative
+      // listing price cannot count as a prior trade or start a reclaim.
+      // Keep short pre-window pauses on the ordinary path. Only bridge
+      // long gaps if the entire run has original, uninterrupted proof.
+      if (idle && previous && !noTrades && d < from) {
+        let next = i + 1;
+        while (next < b.d.length && b.v[next] === 0 && b.d[next] < from && next-i < 32) next++;
+        if (next < b.d.length && b.d[next] < from && b.v[next] > 0 && epoch(b.d[next])-epoch(previous) <= 31) continue;
+      }
+      if (market === 'US' && idle?.get(d) === c && positive(c) && h === c && l === c && b.o[i] === c &&
+          (!observed || previousIpoSession(market, d) === observed) &&
+          (previous ? previousClose === c : !firstIndication || firstIndication === c)) {
+        if (!previous) firstIndication = c;
+        observed = d;
+        noTrades++;
+        continue;
+      }
+      if (idle || !previous || noTrades || d >= from) return failed('volume');
       continue;
     }
     if (!positive(c) || !positive(l) || !positive(h) || l > c || h < c) return out;
-    if (d >= from && d !== anchor && (!previous || prior.get(d) !== previous)) return out;
+    if (d !== anchor && (d >= from || noTrades) && (!observed ||
+        (prior.get(d) ?? previousIpoSession(market, d)) !== observed)) return failed('gap');
     pv += (h + l + c) / 3 * v;
     volume += v;
     if (!positive(pv) || !positive(volume)) return out;
@@ -138,14 +195,17 @@ export function buildIpoCross(b: DailyBars, market: ScreenMarket, session: strin
     const mean = pv / volume;
     const vwap = Math.abs(mean - c) <= 1e-12 * c ? c : mean;
     if (d >= from && previous && previousClose <= previousVwap && c > vwap) {
-      hit = { anchor, previous, previousClose, previousVwap, day: d, close: c, vwap, lastClose: c, lastVwap: vwap,
+      if (noTrades > 31) return failed('gap');
+      hit = { anchor, previous, ...(noTrades ? { idleSessions: noTrades } : {}), previousClose, previousVwap, day: d, close: c, vwap, lastClose: c, lastVwap: vwap,
         crossings: ++crossings, source: market === 'IN' ? 'Yahoo daily + NSE' : 'Yahoo daily' };
     }
+    observed = d;
+    noTrades = 0;
     previous = d;
     previousClose = c;
     previousVwap = vwap;
   }
-  if (previous !== session || anchor === session) return out;
+  if (previous !== session || anchor === session) return failed('latest');
   out.ipoCross = { session, state: 'checked', ...(hit ? { hit: { ...hit, lastClose: previousClose, lastVwap: previousVwap } } : {}) };
   return out;
 }

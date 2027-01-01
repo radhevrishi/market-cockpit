@@ -23,10 +23,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { kvGet, kvSet, kvMGet, isRedisAvailable } from '@/lib/kv';
 import { parseListOptions, shapeLiveFeedPayload } from '@/lib/lean-view';
+import { singleFlight, MemoLru } from '@/lib/server-memo';
+import { serverTiming, withServerTiming, type ServerTiming } from '@/lib/server-timing';
 import { privateCache } from '@/lib/swr-cache';
 import { fetchNSEAnnouncements, fetchBSEAnnouncements, type FilingRecord } from '@/lib/nse-bse-feed';
 import { scoreBullish, type BullishScore, type ConcallFilingType } from '@/lib/concall-bullish';
-import { loadConcallWindow, classifyConcallFiling, dedupeConcallFilingsAsync, displaySubject, buildFeedStatus, countConcallsAsync, yieldEvery, LAST_OK_KEY, type WindowStore, type FeedStatus } from '@/lib/concall-feed';
+import { istDateIso, subWindowsFor, loadConcallWindow, classifyConcallFiling, dedupeConcallFilingsAsync, displaySubject, buildFeedStatus, countConcallsAsync, yieldEvery, LAST_OK_KEY, type WindowStore, type FeedStatus } from '@/lib/concall-feed';
 // PATCH 0934 — Haiku import REMOVED from Signals pipeline per user
 // directive. Wrapper stays available at @/lib/anthropic-classifier for the
 // /api/v1/haiku/health diagnostic endpoint and any FUTURE non-Signals use.
@@ -136,7 +138,8 @@ export const maxDuration = 30;  // PATCH 0818 — tighter cap to bound CPU per c
 
 export async function GET(req: NextRequest) {
   try {
-    return await handleLiveFeed(req);
+    const timing = serverTiming();
+    return withServerTiming(await handleLiveFeed(req, timing), timing);
   } catch (err) {
     // PATCH 0416 — Never return HTTP 500. Any unexpected error becomes
     // a 200 with an `error` field. UI shows graceful degradation.
@@ -157,15 +160,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-async function handleLiveFeed(req: NextRequest) {
-  // PATCH 0414 — Hard time-budget guard. Vercel maxDuration=60s. We
-  // track elapsed from request start and stop accepting new PDF
-  // extractions once we cross 45s. This is the 504-prevention safety net.
-  const REQUEST_START = Date.now();
-  const TIME_BUDGET_MS = 45_000;   // hard ceiling — return what we have past this
-  const timeElapsed = () => Date.now() - REQUEST_START;
-  const timeRemaining = () => Math.max(0, TIME_BUDGET_MS - timeElapsed());
-
+async function handleLiveFeed(req: NextRequest, timing: ServerTiming) {
   // PATCH 0393 — max lookback bumped 30 → 60 days per user request
   // PATCH 0405 — bumped 60 → 90 days so Top-10 surfaces a wider universe
   // PATCH 0407 — bumped 90 → 180 days so user can validate historical
@@ -190,21 +185,40 @@ async function handleLiveFeed(req: NextRequest) {
   // zzz855 — opt-in lean shapes (?view=lean|summary, ?fields=, ?limit=); default response unchanged.
   const listOpts = parseListOptions(req.nextUrl.searchParams);
   const out = (p: FeedPayload) => shapeLiveFeedPayload(applyFilters(p, { exchangeFilter, bullishOnly }), listOpts);
+  // The unfiltered document is identical across exchanges, field sets and
+  // views. Share the work, never the projected response or user filters.
+  const rebuild = () => singleFlight(builds, cacheKey + (force ? ':force' : ''), () => buildFeed(days, force, cacheKey));
+  const respond = (payload: FeedPayload, state: 'hit' | 'miss' | 'stale') => {
+    const age = Date.now() - Date.parse(payload.generated_at);
+    timing.note('feed', state);
+    const stale = state === 'stale';
+    const body = out(payload);
+    return NextResponse.json(stale ? { ...body, cacheStatus: 'STALE_REFRESHING' } : body, { headers: {
+      'Cache-Control': stale || !payload.filings.length || payload.fetch_status?.state === 'FAILED'
+        ? 'no-store' : privateCache(60, 300),
+      'x-mc-cache': state,
+      'x-mc-cache-age': Number.isFinite(age) ? String(Math.max(0, Math.round(age / 1000))) : 'unknown',
+    } });
+  };
   if (!force) {
-    // zzz855 — in-process memo of the parsed KV payload (2.5 MB+ JSON; the home page asks for it 3× per load).
-    // 60 s, always ≤ the KV entry's own age window; same validity rule as the KV read below.
     const m = FEED_MEMO.get(cacheKey);
-    if (m && Date.now() - m.ts < FEED_MEMO_MS) {
-      return NextResponse.json(out(m.payload), { headers: { 'Cache-Control': privateCache(60, 300), 'x-mc-cache': 'hit', 'x-mc-cache-age': String(Math.round((Date.now() - m.ts) / 1000)) } });
+    if (m && Date.now() - m.ts < FEED_MEMO_MS) return respond(m.payload, 'hit');
+    if (isRedisAvailable()) {
+      const cached = await timing.time('read', () => singleFlight(reads, cacheKey, () => kvGet<FeedPayload>(cacheKey)));
+      if (cached && Array.isArray(cached.filings) && cached.filings.length > 0 && cached.fetch_status && cached.fetch_status.state !== 'FAILED') {
+        feedMemoPut(cacheKey, cached);
+        return respond(cached, 'hit');
+      }
     }
-  }
-  if (!force && isRedisAvailable()) {
-    const cached = await kvGet<FeedPayload>(cacheKey);
-    // zzz810 — an empty or failed cached payload is not a store to serve:
-    // fall through and backfill the window from the exchanges.
-    if (cached && Array.isArray(cached.filings) && cached.filings.length > 0 && cached.fetch_status && cached.fetch_status.state !== 'FAILED') {
-      feedMemoPut(cacheKey, cached);
-      return NextResponse.json(out(cached), { headers: { 'Cache-Control': privateCache(60, 300), 'x-mc-cache': 'hit' } });  // PATCH 0818 / zzz855 private
+    // A previous complete result can bridge one delayed refresh for this
+    // exact lookback only. Never extend the KV lifetime for other readers.
+    if (!cacheOnly && m?.payload.fetch_status?.state === 'OK' && m.payload.filings.length) {
+      const age = Date.now() - Date.parse(m.payload.generated_at);
+      const ttl = (days <= 2 ? CACHE_TTL_SHORT : CACHE_TTL_LONG) * 1000;
+      if (age >= 0 && age < ttl + 15 * 60_000 && istDateIso(new Date(m.payload.generated_at)) === istDateIso(new Date())) {
+        void rebuild().catch(() => {});
+        return respond(m.payload, 'stale');
+      }
     }
   }
   // PATCH 0704 — cacheOnly path: no cache → return empty immediately so
@@ -215,26 +229,22 @@ async function handleLiveFeed(req: NextRequest) {
   // scraper is empty" forever even though mc-scraper has 20 fresh filings.
   if (cacheOnly) {
     try {
-      const fromDateCO = new Date();
-      fromDateCO.setDate(fromDateCO.getDate() - days);
-      const fromIsoCO = fromDateCO.toISOString().slice(0, 10);
-      const toIsoCO = new Date().toISOString().slice(0, 10);
-      const cfResult = await fetchNSEAnnouncements({
-        signal: AbortSignal.timeout(3000),
-        fromIso: fromIsoCO,
-        toIso: toIsoCO,
-      });
-      const cfFilings = cfResult?.filings || [];
-      if (cfFilings.length > 0) {
+      const [{ fromIso: fromIsoCO, toIso: toIsoCO }] = subWindowsFor(days, new Date(), days);
+      const key = fromIsoCO + ':' + toIsoCO;
+      // The diagnostic callers should not wait for a stalled exchange.
+      // Let that fetch complete once for the next poll. Keep these raw
+      // filings separate from the scored feed and never cache failures.
+      const raw = await timing.time('diagnostic', () => diagnostic(key, fromIsoCO, toIsoCO));
+      if (raw?.rows.length) {
         // Return raw filings — caller routes only need .filings.length for
         // the "is upstream empty?" diagnostic. Skips heavy scoring on
         // cacheOnly path; cache the result so Signals reuses it.
         const payload: any = {
-          generated_at: new Date().toISOString(),
-          count_total: cfFilings.length,
-          count_relevant: cfFilings.length,
+          generated_at: raw.at,
+          count_total: raw.count,
+          count_relevant: raw.count,
           count_high_bullish: 0,
-          filings: cfFilings.slice(0, 200).map((f: FilingRecord) => ({
+          filings: raw.rows.map((f: FilingRecord) => ({
             symbol: f.symbol,
             company: f.company_name,
             exchange: f.exchange,
@@ -246,10 +256,10 @@ async function handleLiveFeed(req: NextRequest) {
             sectorOverlay: null,
           })),
           theme_clusters: [],
-          sources: { nse: 'NSE_OK', bse: 'BSE_EMPTY' },
+          sources: { nse: raw.source, bse: 'BSE_EMPTY' },
           cacheStatus: 'CF_WORKER_DIRECT',
         };
-        return NextResponse.json(payload, { headers: { 'Cache-Control': privateCache(30, 120) } });
+        return NextResponse.json(out(payload), { headers: { 'Cache-Control': privateCache(30, 120) } });
       }
     } catch { /* fall through to empty payload */ }
     return NextResponse.json({
@@ -263,6 +273,53 @@ async function handleLiveFeed(req: NextRequest) {
       cacheStatus: 'CACHE_WARMING',
     }, { headers: { 'Cache-Control': 'no-store' } });  // PATCH 0818 / zzz855: never cache an empty/error answer
   }
+
+  return respond(await timing.time('build', rebuild), 'miss');
+}
+
+const builds = new Map<string, Promise<FeedPayload>>();
+const reads = new Map<string, Promise<FeedPayload | null>>();
+type RawFeed = { rows: FilingRecord[]; at: string; count: number; source: string };
+const rawReads = new Map<string, Promise<RawFeed>>();
+const rawMemo = new MemoLru<RawFeed>({ maxEntries: 8 });
+const pdfReads = new Map<string, ReturnType<typeof extractFirstPdf>>();
+
+// NSE sometimes ignores from_date and to_date and returns only its
+// latest announcements. Exclude out-of-window rows before PDF work, even
+// when the underlying exchange response was cached for a wider query.
+function inWindow(f: FilingRecord, from: string, to: string) {
+  const ms = Date.parse(f.filing_datetime);
+  if (!Number.isFinite(ms)) return false;
+  const day = istDateIso(new Date(ms));
+  return day >= from && day <= to;
+}
+
+async function diagnostic(key: string, fromIso: string, toIso: string): Promise<RawFeed | null> {
+  const prior = rawMemo.get(key);
+  if (prior && Date.now() - prior.at < 30_000) return prior.value;
+  const pending = singleFlight(rawReads, key, async () => {
+    const result = await fetchNSEAnnouncements({ signal: AbortSignal.timeout(3000), fromIso, toIso });
+    const rows = (result?.filings || []).filter(f => inWindow(f, fromIso, toIso));
+    const raw = { rows: rows.slice(0, 200), count: rows.length, at: new Date().toISOString(), source: result.source };
+    if (rows.length && result.source === 'NSE_OK') rawMemo.set(key, raw);
+    return raw;
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([pending, new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), 450);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
+async function buildFeed(days: number, force: boolean, cacheKey: string): Promise<FeedPayload> {
+  // PATCH 0414 — Hard time-budget guard. Vercel maxDuration=60s. We
+  // track elapsed from request start and stop accepting new PDF
+  // extractions once we cross 45s. This is the 504-prevention safety net.
+  const REQUEST_START = Date.now();
+  const TIME_BUDGET_MS = 45_000;   // hard ceiling — return what we have past this
+  const timeElapsed = () => Date.now() - REQUEST_START;
+  const timeRemaining = () => Math.max(0, TIME_BUDGET_MS - timeElapsed());
 
   // zzz810 — window loading moved to lib/concall-feed.loadConcallWindow:
   // sub-windows are dated on the IST calendar, a stored sub-window is reused
@@ -302,7 +359,7 @@ async function handleLiveFeed(req: NextRequest) {
   console.log(`[live-feed] window ${win.from_iso}→${win.to_iso}: ${win.windows_from_store}/${win.windows_total} sub-windows from store, ${win.windows_backfilled} fetched · NSE ${win.nse} · BSE ${win.bse} · ${win.filings.length} announcements`);
 
   const merged = new Map<string, FilingRecord>();
-  for (const f of win.filings) merged.set(f.content_hash, f);
+  for (const f of win.filings) if (inWindow(f, win.from_iso, win.to_iso)) merged.set(f.content_hash, f);
   const nseResult = { filings: [] as FilingRecord[], source: (win.nse === 'OK' ? 'NSE_OK' : win.nse === 'EMPTY' ? 'NSE_EMPTY' : 'NSE_BLOCKED') as FeedPayload['sources']['nse'] };
   const bseResult = { filings: [] as FilingRecord[], source: (win.bse === 'OK' ? 'BSE_OK' : win.bse === 'EMPTY' ? 'BSE_EMPTY' : 'BSE_BLOCKED') as FeedPayload['sources']['bse'] };
 
@@ -454,7 +511,10 @@ async function handleLiveFeed(req: NextRequest) {
   if (extractable.length > 0) {
     const results = await Promise.allSettled(
       extractable.map(async (c) => {
-        const ext = await extractFirstPdf(c.filing.attachment_urls);
+        // Overlapping windows often contain the same transcripts. Reuse
+        // only identical ordered attachment lists and never memoize errors.
+        const urls = c.filing.attachment_urls;
+        const ext = await singleFlight(pdfReads, JSON.stringify(urls), () => extractFirstPdf(urls));
         return { hash: c.filing.content_hash, ext };
       }),
     );
@@ -708,7 +768,7 @@ async function handleLiveFeed(req: NextRequest) {
   }
 
   if (fetch_status.state !== 'FAILED' && fetch_status.state !== 'PARTIAL' && payload.filings.length > 0) feedMemoPut(cacheKey, payload);
-  return NextResponse.json(out(payload), { headers: { 'Cache-Control': privateCache(60, 300), 'x-mc-cache': 'miss' } });  // PATCH 0818 / zzz855 private
+  return payload;
 }
 
 // zzz855 — per-instance memo of the full (unfiltered) payload per window.

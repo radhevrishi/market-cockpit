@@ -38,7 +38,7 @@ const probesNow = (): Probe[] => [
   { name: 'Fundamentals',          url: '/api/market/fundamentals?tickers=RELIANCE',   category: 'movers',   expectedField: 'fundamentals' },
   { name: 'News feed',             url: '/api/v1/news?limit=10',                       category: 'news' },
   { name: 'Signals (intelligence)', url: '/api/market/intelligence?days=30',           category: 'signals',  expectedField: 'signals' },
-  { name: 'Special Situations',    url: '/api/v1/special-situations/feed',             category: 'special',  expectedField: 'events' },
+  { name: 'Special Situations',    url: '/api/v1/special-situations/feed?view=counts',             category: 'special',  expectedField: 'events' },
   { name: 'Concall live-feed',     url: '/api/v1/concall-intel/live-feed?days=7&cacheOnly=1', category: 'signals', expectedField: 'filings' },
   { name: 'Market Breadth',        url: '/api/v1/breadth',                             category: 'breadth',  expectedField: 'pillars' },
 ];
@@ -55,7 +55,9 @@ async function probe(p: Probe, origin: string): Promise<any> {
     let recordCount = 0;
     if (p.expectedField && data) {
       const v = data[p.expectedField];
-      if (Array.isArray(v)) recordCount = v.length;
+      if (p.category === 'special' && Number.isSafeInteger(data.event_count) && data.event_count >= 0)
+        recordCount = data.event_count;
+      else if (Array.isArray(v)) recordCount = v.length;
       else if (typeof v === 'object' && v) recordCount = Object.keys(v).length;
       // by_tier special case
       if (p.expectedField === 'by_tier') {

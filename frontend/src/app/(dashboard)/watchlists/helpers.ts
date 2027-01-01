@@ -120,8 +120,11 @@ export const fetchIndividualQuotes = async (symbols: string[]): Promise<StockQuo
         // zzz1000 (CW-01) — unknown stays null; this endpoint is the NSE single-quote fallback
         ...quoteNumbers(stock),
         market: 'IN' as const,
+        quoteTime: typeof stock.quoteTime === 'string' ? stock.quoteTime : null,
+        priceSource: typeof stock.priceSource === 'string' ? stock.priceSource : null,
+        staleEOD: stock.staleEOD === true,
         // PATCH 0445 — optional columns
-        volume: stock.volume ?? null,
+        volume: stock.volume ?? stock.totalTradedVolume ?? null,
         marketCap: stock.marketCap ?? stock.mcap ?? null,
         previousClose: stock.previousClose ?? null,
         week52High: stock.week52High ?? stock.fiftyTwoWeekHigh ?? null,

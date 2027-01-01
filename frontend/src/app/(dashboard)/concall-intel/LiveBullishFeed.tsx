@@ -20,6 +20,8 @@ export function LiveBullishFeed() {
   // seeing only ~7 filings in the default view when 1500+ exist in the 30d window.
   const [days, setDays] = useState(30);
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
+  const [refreshingSnapshot, setRefreshingSnapshot] = useState(false);
+  const active = useRef<AbortController | null>(null);
   // PATCH 0391 — tier filter chips. Default to ALL TIERS for full-universe view.
   // PATCH 0397 — Added DATA_PENDING to default set.
   // PATCH 0410 — DATA_PENDING removed from defaults.
@@ -41,12 +43,15 @@ export function LiveBullishFeed() {
   };
 
   const fetchFeed = async (force = false) => {
+    // Don't start an automatic retry over a manual refresh.
+    if (active.current) return;
     setLoading(true);
     setError(null);
     // PATCH 0435 BUG-011 — Hard 50s timeout. Vercel route is 60s; 50s gives
     // us a chance to display "timed out" instead of letting the browser
     // hang on the network call indefinitely.
     const controller = new AbortController();
+    active.current = controller;
     const timeoutId = setTimeout(() => controller.abort(), 50000);
     try {
       const params = new URLSearchParams({
@@ -54,18 +59,29 @@ export function LiveBullishFeed() {
         ...(force ? { force: '1' } : {}),
       });
       const res = await fetch(`/api/v1/concall-intel/live-feed?${params}`, { cache: 'no-store', signal: controller.signal });
+      if (active.current !== controller) return;
       if (!res.ok) {
         setError(`HTTP ${res.status}`);
         return;
       }
       const j = await res.json();
+      if (active.current !== controller) return;
+      if (j?.error || !Array.isArray(j?.filings)) {
+        setError(j?.error || 'Feed temporarily unavailable');
+        return;
+      }
       setData(j);
-      setLastRefresh(new Date());
+      const asOf = Date.parse(j.generated_at);
+      setLastRefresh(Number.isFinite(asOf) ? new Date(asOf) : null);
+      setRefreshingSnapshot(j.cacheStatus === 'STALE_REFRESHING');
     } catch (e: any) {
-      setError(e?.name === 'AbortError' ? 'Timed out after 50s — try Refresh' : (e?.message || 'fetch failed'));
+      if (active.current === controller) setError(e?.name === 'AbortError' ? 'Timed out after 50s — try Refresh' : (e?.message || 'fetch failed'));
     } finally {
       clearTimeout(timeoutId);
-      setLoading(false);
+      if (active.current === controller) {
+        active.current = null;
+        setLoading(false);
+      }
     }
   };
 
@@ -74,22 +90,33 @@ export function LiveBullishFeed() {
   const retryCount = useRef(0);
   useEffect(() => {
     const st = data?.fetch_status?.state;
-    if (st !== 'FAILED' && st !== 'PARTIAL') { retryCount.current = 0; return; }
+    if (!refreshingSnapshot && st !== 'FAILED' && st !== 'PARTIAL') { retryCount.current = 0; return; }
     if (retryCount.current >= 5) return;
-    const t = setTimeout(() => { retryCount.current++; fetchFeed(true); }, 90_000);
+    const t = setTimeout(() => {
+      if (document.visibilityState !== 'visible') return;
+      retryCount.current++;
+      fetchFeed(!refreshingSnapshot);
+    }, refreshingSnapshot ? 30_000 : 90_000);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data]);
+  }, [data, refreshingSnapshot]);
 
   // Initial fetch + auto-poll every 5 min
   useEffect(() => {
+    setData(null);
+    setRefreshingSnapshot(false);
+    setLastRefresh(null);
     fetchFeed();
     // AUDIT_100 #7 — skip poll when tab is hidden
     const t = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       fetchFeed();
     }, 5 * 60 * 1000);
-    return () => clearInterval(t);
+    return () => {
+      clearInterval(t);
+      active.current?.abort();
+      active.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [days]);
 
@@ -142,8 +169,9 @@ export function LiveBullishFeed() {
                 {' '}<strong style={{ color: 'var(--mc-text-3)' }}>{tierCounts.NEUTRAL || 0} ⚪</strong> ·
                 {' '}<strong style={{ color: 'var(--mc-bearish)' }}>{tierCounts.BEARISH || 0} 🔴</strong> ·
                 {' '}<strong style={{ color: 'var(--mc-info)' }}>{tierCounts.DATA_PENDING || 0} 🟦</strong>
-                {' '}· sources: NSE <strong style={{ color: data.sources.nse === 'NSE_OK' ? 'var(--mc-bullish)' : 'var(--mc-bearish)' }}>{({NSE_OK:'OK', BSE_EMPTY:'no filings'} as Record<string,string>)[data.sources.nse] || data.sources.nse}</strong> · BSE <strong style={{ color: data.sources.bse === 'BSE_OK' ? 'var(--mc-bullish)' : 'var(--mc-text-3)' }}>{({NSE_OK:'OK', BSE_EMPTY:'no filings'} as Record<string,string>)[data.sources.bse] || data.sources.bse}</strong>
-                {lastRefresh && <> · refreshed {lastRefresh.toLocaleTimeString()}</>}
+                {' '}· sources: NSE <strong style={{ color: data.sources.nse === 'NSE_OK' ? 'var(--mc-bullish)' : 'var(--mc-bearish)' }}>{({NSE_OK:'OK', BSE_OK:'OK', NSE_EMPTY:'no filings', BSE_EMPTY:'no filings'} as Record<string,string>)[data.sources.nse] || data.sources.nse}</strong> · BSE <strong style={{ color: data.sources.bse === 'BSE_OK' ? 'var(--mc-bullish)' : 'var(--mc-text-3)' }}>{({NSE_OK:'OK', BSE_OK:'OK', NSE_EMPTY:'no filings', BSE_EMPTY:'no filings'} as Record<string,string>)[data.sources.bse] || data.sources.bse}</strong>
+                {lastRefresh && <> · as of {lastRefresh.toLocaleString()}</>}
+                {refreshingSnapshot && <> · Showing the last complete feed while new filings load</>}
               </>
             ) : loading ? 'Loading…' : '—'}
           </div>

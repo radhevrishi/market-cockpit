@@ -960,7 +960,7 @@ function LegacyHome() {
 
             const [feedRes, ssRes, ...gradedResults] = await Promise.all([
               safeDiag<any>(`/api/v1/concall-intel/live-feed?days=14&bullishOnly=false&cacheOnly=1&fields=${HOME_FILING_FIELDS}`, 5_000, TTL_NEWS),
-              safeDiag<any>('/api/v1/special-situations/feed', 12_000, TTL_FEED),  // PATCH 0823 — was /api/v1/special-situations (404)
+              safeDiag<any>('/api/v1/special-situations/feed?view=home', 12_000, TTL_FEED),  // PATCH 0823 — was /api/v1/special-situations (404)
               // zzz855 — same URLs as the Earnings-Today block below → shared, not re-sent.
               ...recentDates.map((d) => safeDiag<any>(`/api/v1/earnings/graded?date=${d}`, 12_000, TTL_FEED)),
             ]);
@@ -1015,8 +1015,11 @@ function LegacyHome() {
             // identity, market and FILED / REPORTED label as the full Special Situations page. Held-back, contradicted, expired
             // and merged copies never reach home; tickers are only those confirmed in a security list (no 'PTI' / 'CNBC' / 'SPV').
             const ssFinal: any[] = Array.isArray(ssData.final_events) ? ssData.final_events : [];
-            const ssForHome = homeRowsFromFinal(ssFinal, 12);
-            for (const r of homeRowsFromFinal(ssFinal, 500)) {
+            // Accept the older full payload during a rolling release.
+            const homeEvents: ReturnType<typeof homeRowsFromFinal> = Array.isArray(ssData.home_rows)
+              ? ssData.home_rows : homeRowsFromFinal(ssFinal, 500);
+            const ssForHome = homeEvents.slice(0, 12);
+            for (const r of homeEvents) {
               if (!r.ticker || specialByTicker[r.ticker]) continue;
               specialByTicker[r.ticker] = { ticker: r.ticker, market: r.market, event_type: r.event_type, announced_at: r.announced_at, headline: r.headline, source_url: r.source_url };
             }
@@ -1167,7 +1170,7 @@ function LegacyHome() {
             // (the server has already cached its build by then) and fires at
             // most once per 10 min instead of on every refresh tick.
             if (!feedData?.filings?.length) {
-              warmUrl('/api/v1/concall-intel/live-feed?days=14&bullishOnly=false');
+              warmUrl('/api/v1/concall-intel/live-feed?days=14&bullishOnly=false&view=summary');
             }
 
             // 6. Run attribution engine — PATCH 0746 uses fireAttribution which
