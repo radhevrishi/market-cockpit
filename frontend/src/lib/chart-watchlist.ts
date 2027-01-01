@@ -9,13 +9,13 @@ export const FLAGS = ['red', 'blue', 'green', 'orange', 'purple'] as const;
 export type Flag = (typeof FLAGS)[number];
 export const FLAG_COLORS: Record<Flag, string> = { red: '#E53935', blue: '#1E66F5', green: '#2E7D32', orange: '#F57C00', purple: '#8E24AA' };
 
-export interface WlItem { m: Market; t: string; flag?: Flag; x?: string }   // x = exchange as TradingView writes it (for export)
+export interface WlItem { m: Market; t: string; flag?: Flag; note?: string; x?: string }   // x = exchange as TradingView writes it (for export)
 /** zzz1042 — `book`: this section is kept in sync with My Book (India 'IN' / USA 'US'), see lib/watchlist-book-sync.ts */
 export type BookMarket = 'IN' | 'US';
 export interface WlSection { id: string; name: string; collapsed: boolean; items: WlItem[]; book?: BookMarket }
 /** zzz1099 (retest R7) — `seed`: an EMPTY list made automatically on a first visit (not by the owner). A merge with the saved
  *  lists drops it instead of letting it become the open list. Cleared as soon as the list has an item. */
-export interface WlList { id: string; name: string; sections: WlSection[]; seed?: true }
+export interface WlList { id: string; name: string; sections: WlSection[]; sort?: SortState; seed?: true }
 /** `bookAuto`: the books whose section link was already set once (so the first-run link never comes back after an unlink) */
 export interface WlStore { lists: WlList[]; activeId: string; bookAuto?: BookMarket[] }
 
@@ -74,6 +74,10 @@ export function sanitizeStore(raw: unknown): WlStore {
         seenItem.add(k); count++;
         const out: WlItem = { m: it.m, t };
         if (isFlag(it.flag)) out.flag = it.flag;
+        if (typeof it.note === 'string') {
+          const note = it.note.replace(/[\u0000-\u0009\u000b-\u001f]/g, ' ').trim().slice(0, 500);
+          if (note) out.note = note;
+        }
         if (typeof it.x === 'string' && /^[A-Z]{2,10}$/.test(it.x)) out.x = it.x;
         items.push(out);
       }
@@ -84,7 +88,9 @@ export function sanitizeStore(raw: unknown): WlStore {
     }
     if (!sections.length) sections.push({ id: newId('s'), name: '', collapsed: false, items: [] });
     const isSeed = l.seed === true && sections.every((x) => !x.items.length);
-    lists.push({ id, name: cleanName(l.name, 'Watchlist'), sections, ...(isSeed ? { seed: true as const } : {}) });
+    const sort = l.sort;
+    const validSort = ['symbol', 'last', 'chg'].includes(sort?.key) && ['asc', 'desc'].includes(sort?.dir);
+    lists.push({ id, name: cleanName(l.name, 'Watchlist'), sections, ...(validSort ? { sort: { key: sort.key, dir: sort.dir } } : {}), ...(isSeed ? { seed: true as const } : {}) });
   }
   if (!lists.length) lists.push(emptyList('My Watchlist', true));
   const activeId = lists.some((l) => l.id === r.activeId) ? String(r.activeId) : lists[0].id;
@@ -152,6 +158,8 @@ export function patchItem(l: WlList, key: string, patch: Partial<WlItem>): WlLis
     if (itemKey(it) !== key) return it;
     const n: WlItem = { ...it, ...patch };
     if (!n.flag) delete n.flag;
+    if (!n.note?.trim()) delete n.note;
+    else n.note = n.note.trim().slice(0, 500);
     return n;
   }) })) };
 }
@@ -278,6 +286,24 @@ export function sortItems(items: WlItem[], sort: SortState, quotes: Record<strin
     return c !== 0 ? c * sign : a.i - b.i;
   }).map((x) => x.it);
 }
+/** Render the visible slice plus focus / selection anchors. Spacers retain the original
+ *  scroll positions. Keep the section index for drag and drop, even after a gap. */
+export function watchlistWindow(items: readonly WlItem[], first: number, last: number, anchors: ReadonlySet<string>) {
+  const cells: Array<{ gap: number; index: number } | { item: WlItem; index: number }> = [];
+  let hidden = 0;
+  const flush = (index: number) => {
+    if (hidden) cells.push({ gap: hidden, index: index - hidden });
+    hidden = 0;
+  };
+  items.forEach((item, index) => {
+    if ((index < first || index >= last) && !anchors.has(itemKey(item))) { hidden++; return; }
+    flush(index);
+    cells.push({ item, index });
+  });
+  flush(items.length);
+  return cells;
+}
+
 export interface ViewRow { sectionId: string; item: WlItem }
 export interface WatchlistView { query?: string; market?: Market | 'ALL' }
 /** Rows in the order they are on screen: per section, sorted, collapsed sections skipped, optional flag filter. */
@@ -288,7 +314,7 @@ export function viewRows(l: WlList, sort: SortState, quotes: Record<string, Quot
   return l.sections.map((s) => {
     const items = s.items.filter((it) => (!flagFilter || it.flag === flagFilter)
       && (!view.market || view.market === 'ALL' || it.m === view.market)
-      && (!query || `${it.t} ${it.x || ''} ${quotes[itemKey(it)]?.name || ''}`.toLocaleLowerCase().includes(query)));
+      && (!query || `${it.t} ${it.x || ''} ${it.note || ''} ${quotes[itemKey(it)]?.name || ''}`.toLocaleLowerCase().includes(query)));
     // Search includes collapsed sections, without changing their stored state.
     return { section: s, rows: s.collapsed && !query ? [] : sortItems(items, sort, quotes), matches: items.length };
   });

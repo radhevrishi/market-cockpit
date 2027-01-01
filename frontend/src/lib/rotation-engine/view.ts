@@ -17,7 +17,7 @@ export function filterStocks(a: readonly StockRow[], f: LeaderFilter, m: Mkt): S
     && (!f.stage2 || x.st === 2)
     && (!f.minScore || (x.s ?? -1) >= f.minScore)
     && (!f.hideFlags || !x.fl.length)
-    && (!q || x.t.toUpperCase().includes(q) || x.n.toUpperCase().includes(q) || (x.ind || '').toUpperCase().includes(q)));
+    && (!q || x.t.toUpperCase().includes(q) || x.n.toUpperCase().includes(q) || (x.ind || '').toUpperCase().includes(q) || (x.sec || '').toUpperCase().includes(q)));
 }
 /** What the value of a column is; RS change over a month is worked out here. */
 export const sortValue = (x: StockRow, k: SortKey): number | string | null => (k === 'rs4' ? (x.rs != null && x.rs4 != null ? x.rs - x.rs4 : null) : x[k]);
@@ -31,17 +31,22 @@ export function sortStocks(a: readonly StockRow[], k: SortKey, dir: 1 | -1): Sto
   });
 }
 
-export type GroupSort = 'rank' | 'x1' | 'x3' | 'st2' | 'a50' | 'vol' | 'dlv' | 'lead' | 'n' | 'name' | 'ew';
+export const WINDOWS = { x1: '1M', x3: '3M', x6: '6M', x12: '12M' } as const;
+export type MomentumWindow = keyof typeof WINDOWS;
+export type GroupSort = 'rank' | MomentumWindow | 'st2' | 'a50' | 'vol' | 'dlv' | 'lead' | 'n' | 'name' | 'ew';
 const QUAD_RANK: Record<Quad, number> = { Leading: 0, Improving: 1, Weakening: 2, Lagging: 3 };
 /** Equal-weighted minus cap-weighted month: above zero = the smaller members lead, below = a few large ones carry the group. */
 export const spread1m = (g: GroupRow): number | null => (g.e1 != null && g.c1 != null ? Math.round((g.e1 - g.c1) * 10) / 10 : null);
 export function sortGroups(a: readonly GroupRow[], k: GroupSort, dir: 1 | -1): GroupRow[] {
-  const v = (g: GroupRow): number | null => (k === 'ew' ? spread1m(g) : k === 'rank' || k === 'name' ? null : g[k]);
+  const v = (g: GroupRow): number | null => (k === 'ew' ? spread1m(g) : k === 'rank' || k === 'name' ? null : g[k] ?? null);
   return [...a].sort((x, y) => {
     if (k === 'name') return x.name.localeCompare(y.name) * dir;
     if (k === 'rank') {
       const p = quadShown(x), q = quadShown(y);
-      return ((p ? QUAD_RANK[p] : 9) - (q ? QUAD_RANK[q] : 9) || (y.x3 ?? -999) - (x.x3 ?? -999)) * dir;
+      if (!p || !q) return !p ? (!q ? x.name.localeCompare(y.name) : 1) : -1;
+      if (p !== q) return (QUAD_RANK[p] - QUAD_RANK[q]) * dir;
+      if (x.x3 == null || y.x3 == null) return x.x3 == null ? (y.x3 == null ? 0 : 1) : -1;
+      return (y.x3 - x.x3) * dir;
     }
     const p = v(x), q = v(y);
     if (p == null || q == null) return p == null ? (q == null ? 0 : 1) : -1;
@@ -69,8 +74,8 @@ const cell = (v: unknown) => {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 export function csvText(rows: readonly StockRow[], groupName: (id: string | null) => string): string {
-  const head = ['Ticker', 'Company', 'Theme', 'Industry', 'Score', 'Score coverage', 'Relative strength pts', 'Stage pts', 'Footprint pts', 'Base pts', 'Growth pts', 'Limit', 'RS rank', 'RS rank 4 weeks ago', 'vs index 1M', 'vs index 3M', 'vs index 6M', 'vs index 12M', 'Weekly stage', 'Accumulation grade', 'Up/down volume', 'Delivery % (10-day)', 'Delivery change', 'Below 52W high %', 'Base score', 'Sales YoY %', 'EPS YoY %', 'Market cap', 'Traded a day', 'Last session %', 'Flags'];
-  const body = rows.map((x) => [x.t, x.n, groupName(x.th), groupName(x.ind), x.s, x.cov, x.p.rs[0], x.p.stage[0], x.p.inst[0], x.p.base[0], x.p.growth[0], x.cap, x.rs, x.rs4, x.x1, x.x3, x.x6, x.x12, x.st, x.acc, x.udv, x.dl, x.dc, x.dd, x.ct, x.rev, x.eps, x.mc, x.adv, x.chg, x.fl.join(' ')]);
+  const head = ['Ticker', 'Company', 'Theme', 'Industry', 'Sector', 'Score', 'Score coverage', 'Relative strength pts', 'Stage pts', 'Footprint pts', 'Base pts', 'Growth pts', 'Limit', 'RS rank', 'RS rank 4 weeks ago', 'vs index 1M', 'vs index 3M', 'vs index 6M', 'vs index 12M', 'Weekly stage', 'Accumulation grade', 'Up/down volume', 'Delivery % (10-day)', 'Delivery change', 'Below 52W high %', 'Base score', 'Sales YoY %', 'EPS YoY %', 'Market cap', 'Traded a day', 'Last session %', 'Flags'];
+  const body = rows.map((x) => [x.t, x.n, groupName(x.th), groupName(x.ind), groupName(x.sec ?? null), x.s, x.cov, x.p.rs[0], x.p.stage[0], x.p.inst[0], x.p.base[0], x.p.growth[0], x.cap, x.rs, x.rs4, x.x1, x.x3, x.x6, x.x12, x.st, x.acc, x.udv, x.dl, x.dc, x.dd, x.ct, x.rev, x.eps, x.mc, x.adv, x.chg, x.fl.join(' ')]);
   return [head, ...body].map((r) => r.map(cell).join(',')).join('\n');
 }
 

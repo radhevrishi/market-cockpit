@@ -634,3 +634,14 @@ async function build(storedTrades: Trade[], marketDate: string): Promise<Tradebo
     tradedSymbols: Array.from(new Set([...trades.map((t) => `${t.symbol}|${t.isin}`), ...l.positions.map((p) => `${showSym(p.isin, p.symbol)}|${p.isin}`)])).map((x) => { const [symbol, isin] = x.split('|'); return { symbol, isin }; }),
   };
 }
+
+// Read-only projection for Portfolio Book. Visiting Holdings must never
+// trigger a valuation, a portfolio write or a tradebook import.
+export async function savedLotSnapshot() {
+  const version = generation;
+  const hit = _cache ?? await kvGet<Stored>(STORE_KEY);
+  if (!hit?.data?.ok || hit.version !== ANALYTICS_VERSION || !hit.data.openLots?.length) return null;
+  const trades = await loadTrades();
+  if (version !== generation || hit.sig !== tradebookSignature(trades, istDateIso())) return null;
+  return hit.data;
+}

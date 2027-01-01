@@ -31,6 +31,7 @@ export interface Q { id: QId; unchecked?:string[]; s: St; lines: Line[]; /** wha
 export type Group = 'buy' | 'proof' | 'watch' | 'ignore';
 export interface Plant { stage: string; amount: string | null; size: string | null; product: string | null; use: number | null; due: string | null; delays: number; funding: string[]; date: string; url: string | null }
 export interface Bet {
+  quality?: { roe: number|null; promoter: number|null; pledge: number|null; epsTtm: number|null; salesTtm: number|null; period: string|null; invalidDebt: boolean };
   t: string; n: string; ind: string | null; mc: number | null; px: number | null; chg: number | null; adv: number | null;
   g: Group; qs: Q[]; yes: number; co: 'pass' | 'open' | 'fail'; /** yes answers among growth, trust, cash and triple */ core: number; /** 1–6, his transformation stages; null = no proof on file */ stage: number | null; stageWhy: string | null;
   theme: string | null; fig: { sales: number | null; eps: number | null; roce: number | null; cash: number | null; debt: number | null; fsc: number | null; pe: number | null; /** net profit above operating profit: a one-time gain or tax credit helps */ once?: boolean; /** profit growth comes from a tiny year before */ low: boolean; g5: number | null; g5Src: 'guided' | 'pace' | null };
@@ -66,7 +67,7 @@ export function atClose<R extends Record<string, any>>(r: R, close: number, befo
   // more than a few daily limits away is a split or another share, not a day's move
   if (k == null || k < 0.6 || k > 1.6) return r;
   const x = (v: unknown, d: number) => { const q = num(v); return q == null ? v : Math.round(q * k * d) / d; };
-  return { ...r, px: close, chg: before && before > 0 ? Math.round((close / before - 1) * 1e4) / 100 : r.chg, mc: x(r.mc, 10), pe: x(r.pe, 100), ps: x(r.ps, 1000) };
+  return { ...r, px: close, chg: before && Number.isFinite(before) && before > 0 ? Math.round((close / before - 1) * 1e4) / 100 : null, mc: x(r.mc, 10), pe: x(r.pe, 100), ps: x(r.ps, 1000) };
 }
 /** one "no" decides; otherwise all must be yes; a gap shows as developing when something else is known */
 export function sum(l: readonly Line[]): St {
@@ -98,7 +99,7 @@ export function flowWords(flow: boolean | null | undefined, x3: number | null | 
 export function answer(x: BetIn): Bet {
   const r = x.r, B = BET_RULES, qs: Q[] = [];
   const sq = num(r.revQYoY), eq = num(r.epsQYoY), st = num(r.revTTMYoY) ?? num(r.revAYoY), et = num(r.epsTTMYoY), roce = num(r.roceTTM ?? r.roceFY), roce0 = num(x.m === 'IN' ? r.roceP : r.roceTTM != null ? r.roceFY : r.roceP),
-    cash = num(r.cp3), debt = num(r.de), fsc = num(r.fsc), pe = num(r.pe), om = num(r.opmTTM), om0 = num(r.opmFY), sh = num(r.bb), plg = num(r.plg);
+    cash = num(r.cp3), rawDebt = num(r.de), invalidDebt = rawDebt != null && (rawDebt < 0 || rawDebt === 99), debt = invalidDebt ? null : rawDebt, fsc = num(r.fsc), pe = num(r.pe), om = num(r.opmTTM), om0 = num(r.opmFY), sh = num(r.bb), plg = num(r.plg);
   const put = (id: QId, lines: Line[], hand?: string, s: St = sum(lines)) => qs.push({ id, s, lines, ...(hand ? { hand } : {}) });
 
   // 1 tailwind: a long-running theme, an industry whose sales grow faster than the others, money moving into the group. Two of three = yes.
@@ -151,18 +152,22 @@ export function answer(x: BetIn): Bet {
 
   // 6 cash, returns, debt
   put('cash', [
-    { s: grade(cash, (v) => v >= B.cash, (v) => v < 0.5), t: cash == null ? 'Three-year cash conversion is not known.' : `${Math.abs(cash) > 10 ? 'More than 10' : f1(cash)} of cash for every 1 of profit in three years; ${B.cash} is wanted.` },
+    { s: grade(cash, (v) => v >= B.cash, (v) => v < 0.5), t: cash == null ? 'Three-year cash conversion is not known.' : `${f1(cash)} of cash for every 1 of profit in three years; ${B.cash} is wanted.` },
     { s: grade(roce, (v) => v >= B.roce, (v) => v < 12), t: roce == null ? 'Return on capital is not known.' : `Return on capital ${f1(roce)}%; ${B.roce}% is wanted.` },
-    { s: grade(debt, (v) => v < B.debt, (v) => v > 1.5), t: debt == null ? 'Debt is not known.' : `Debt ${debt.toFixed(2)} times equity; under ${B.debt} is wanted.` }]);
+    invalidDebt ? { s: 'no', t: rawDebt === 99 ? 'Nonpositive equity. Debt/equity cannot be compared.' : 'Negative debt/equity. Verify equity and debt before relying on leverage.' } : { s: grade(debt, (v) => v < B.debt, (v) => v > 1.5), t: debt == null ? 'Debt is not known.' : `Debt ${debt.toFixed(2)} times equity; under ${B.debt} is wanted.` }]);
 
   // 7 triple
-  const G = growthFor(x, st, et), g5 = G ? Math.min(G.v, B.maxGrowth) : null, mult = g5 != null && pe != null && pe > 0 ? { same: Math.round((1 + g5 / 100) ** B.years * 10) / 10, stress: Math.round((1 + g5 / 100) ** B.years * Math.min(1, B.stressPe / pe) * 10) / 10 } : null;
-  const L7: Line[] = [{ s: grade(g5, (v) => v >= B.need, (v) => v < 12), t: G == null ? 'No growth figure to work with.' : `${G.src === 'guided' ? `The company guides ${x.guide!.text} for ${x.guide!.period}` : `At the pace of the last 12 months: about ${Math.round(g5!)}% a year${G.v > B.maxGrowth ? ` (now ${Math.round(G.v)}%, but we count ${B.maxGrowth}% at most)` : ''}`}; ${B.need}% a year for five years is needed.`, url: G?.src === 'guided' ? x.guide!.url : undefined }];
+  const G = growthFor(x, st, et), g5 = G && G.v > -100 ? Math.min(G.v, B.maxGrowth) : null;
+  // A near miss must not be printed as 3× in any of the row, details or dilution views.
+  const displayMultiple=(n:number)=>n>=2.95 && n<3 ? Math.floor(n*1000)/1000 : Math.round(n*10)/10;
+  const raw=g5!=null?(1+g5/100)**B.years:null;
+  const mult=raw!=null && pe!=null && pe>0 ? {same:displayMultiple(raw),stress:displayMultiple(raw*Math.min(1,B.stressPe/pe))} : null;
+  const L7: Line[] = [{ s: G && G.v <= -100 ? 'no' : grade(g5, (v) => v >= B.need, (v) => v < 12), t: G == null ? 'No growth figure to work with.' : G.v <= -100 ? 'Growth of −100% or worse cannot support a positive earnings projection.' : `${G.src === 'guided' ? `The company guides ${x.guide!.text} for ${x.guide!.period}` : `At the pace of the last 12 months: about ${Math.round(g5!)}% a year${G.v > B.maxGrowth ? ` (now ${Math.round(G.v)}%, but we count ${B.maxGrowth}% at most)` : ''}`}; ${B.need}% a year for five years is needed.`, url: G?.src === 'guided' ? x.guide!.url : undefined }];
   if (x.cyclical && G && g5! >= B.need) L7.push({ s: 'part', t: 'Cyclical business: growth at the peak does not last five years.' });
   // a one-time gain or tax credit lifts the net profit above the operating profit: the P/E looks too low and the growth too high
   const ps = num(r.ps), nm = pe != null && pe > 0 && ps != null ? (100 * ps) / pe : null, once = nm != null && om != null && nm - om >= 1 && nm >= om * 1.1;
   if (once) L7.push({ s: 'part', t: `Net profit is ${f1(nm!)}% of sales, more than the operating profit (${f1(om!)}%). A one-time gain, other income or a tax credit helps, so the real P/E is higher.` });
-  if (pe != null && pe > 0) L7.push({ s: pe <= 60 ? 'yes' : 'part', t: `P/E ${Math.round(pe)}${mult ? `. Price in five years: ${f1(mult.same)} times at the same P/E${falls(mult, pe) ? `, ${f1(mult.stress)} times if the P/E falls to ${B.stressPe}` : ''}` : ''}.` });
+  if (pe != null && pe > 0) L7.push({ s: pe <= 60 ? 'yes' : 'part', t: `P/E ${Math.round(pe)}${mult ? `. Price in five years: ${mult.same} times at the same P/E${falls(mult, pe) ? `, ${mult.stress} times if the P/E falls to ${B.stressPe}` : ''}` : ''}.` });
   else L7.push({ s: '?', t: 'The five-year case needs positive earnings and a positive P/E. One or both are missing or nonpositive.' });
   put('triple', L7, 'Check the growth against plant output, prices and new shares.');
 
@@ -185,7 +190,8 @@ export function answer(x: BetIn): Bet {
   const chart = of('trend') === 'yes' && of('base') === 'yes' && of('break') === 'yes';
   const g: Group = co === 'fail' ? 'ignore' : !chart ? 'watch' : co === 'pass' ? 'buy' : 'proof';
   return { t: String(r.t), n: String(r.n || r.t), ind: r.ind ?? r.sec ?? null, mc: num(r.mc), px: num(r.px), chg: num(r.chg), adv: num(r['adv$']), g, qs, yes: qs.filter((q) => q.s === 'yes').length, co, core, stage, stageWhy: x.ladder?.why ?? null, cats: x.cats, read: x.read, ...(x.missed?.length ? { missed: x.missed } : {}), ...(x.goal && !x.cats.length ? { goal: x.goal } : {}), ...(x.notice?.length ? { notice: x.notice } : {}), chance: chanceOf(x.m, c),
-    theme: T?.name ?? null, fig: { sales: sq, eps: eq, roce, cash, debt, fsc, pe, low, g5: g5 == null ? null : Math.round(g5), g5Src: G?.src ?? null, ...(once ? { once } : {}) }, mult, projects:x.projects, plant: x.plant, ...(x.util ? { util: x.util } : {}),
+    quality: { roe:num(r.roeTTM) ?? num(r.roeFY), promoter:num(r.prom), pledge:plg, epsTtm:et, salesTtm:num(r.revTTMYoY), period:typeof r.q === 'string' ? r.q : null, invalidDebt },
+    theme: T?.name ?? null, fig: { sales: sq, eps: eq, roce, cash, debt, fsc, pe, low, g5, g5Src: G?.src ?? null, ...(once ? { once } : {}) }, mult, projects:x.projects, plant: x.plant, ...(x.util ? { util: x.util } : {}),
     next: x.guide ? { s: '?', t: `${x.guide.metric} ${x.guide.text} for ${x.guide.period}`, url: x.guide.url } : null, ch: c };
 }
 
@@ -256,4 +262,10 @@ export function withMarks(b: Bet, m: OwnMark | undefined): Bet {
 
 export interface CheckedCompany { t:string; n:string; core:number; state:'listed'|'thin'|'fail'; gaps:QId[] }
 export interface BetsAnswer { checked?:CheckedCompany[]; ok: true; v: number; market: BetMarket; at: string; session: string | null; dataAt: string | null; seen: number; scored: number; /** no "no", but too little known */ thin: number; charts: number; bets: Bet[]; counts: Record<Group, number> & { pass: number }; failed: string[]; /** companies whose own papers were read */ docs?: { read: number; of: number }; out: Record<string, number> }
-export const BETS_V = 13;
+export const BETS_V = 14;
+/** Filter and sort on unrounded arithmetic. Display rounding must not affect the hurdle. */
+export function stressedMultiple(b: Bet): number|null {
+  const {g5, pe} = b.fig;
+  if (!b.quality || g5 == null || !Number.isFinite(g5) || g5 <= -100 || pe == null || !Number.isFinite(pe) || pe <= 0) return null;
+  return (1 + g5 / 100) ** BET_RULES.years * Math.min(1, BET_RULES.stressPe / pe);
+}

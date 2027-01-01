@@ -12,8 +12,8 @@ import { swrGet, type SwrResult } from '../swr-cache';
 import { THEME_ROTATION_KEY, THEME_ROTATION_LAST_KEY } from '../theme-rotation/cache-key';
 import { benchBars, buildMarket, LR_VERSION, type MarketPayload } from '../market-leadership/server';
 import type { Bars } from '../market-leadership/core';
-import { ENGINE_VERSION, LIQUID, STALE_DAYS, type Mkt, type PartKey } from './config';
-import { addMainNames, buildGroups, industryId, regionOf, themeOf, type Member } from './groups';
+import { ENGINE_VERSION, LIQUID, type Mkt, type PartKey } from './config';
+import { addMainNames, buildGroups, industryId, sectorId, regionOf, themeOf, type Member } from './groups';
 import { marketState } from './regime';
 import { isNum, offHigh, percentiles, PERF_FIELD, scoreRow, type BenchRet, type Horizon } from './score';
 import { buildSignals, smartLists, stateOf, type DayState } from './signals';
@@ -24,14 +24,23 @@ const DAY = 86_400_000;
 const isoDay = (d: number) => new Date(d * DAY).toISOString().slice(0, 10);
 const r1 = (v: number | null | undefined) => (isNum(v) ? Math.round(v * 10) / 10 : null);
 
+function closeFor(b: Bars | null | undefined, session: string): number | null {
+  if (!b) return null;
+  const close = b.c[b.d.lastIndexOf(session)];
+  return isNum(close) && close > 0 ? close : null;
+}
+
+const DAYS: Record<Horizon, number> = { m1: 30, m3: 90, m6: 180, y1: 365 };
+const HORIZONS = Object.keys(DAYS) as Horizon[];
+
 /** Index return over the same calendar windows as the screener's performance figures (from the close before that day's session). */
 export function benchReturns(b: Bars, session: string): BenchRet {
-  const out: BenchRet = {}, last = b.c[b.c.length - 1];
-  const days: Record<Horizon, number> = { m1: 30, m3: 90, m6: 180, y1: 365 };
-  for (const h of Object.keys(days) as Horizon[]) {
-    const target = new Date(Date.parse(session) - days[h] * DAY).toISOString().slice(0, 10);
+  const out: BenchRet = {}, last = closeFor(b, session);
+  if (!last || !Number.isFinite(Date.parse(session))) return out;
+  for (const h of HORIZONS) {
+    const target = new Date(Date.parse(session) - DAYS[h] * DAY).toISOString().slice(0, 10);
     let i = -1; while (i + 1 < b.d.length && b.d[i + 1] <= target) i++;
-    out[h] = i >= 1 && b.c[i - 1] > 0 ? Math.round((last / b.c[i - 1] - 1) * 10_000) / 100 : null;
+    out[h] = i >= 1 && isNum(b.c[i - 1]) && b.c[i - 1] > 0 ? Math.round((last / b.c[i - 1] - 1) * 10_000) / 100 : null;
   }
   return out;
 }
@@ -54,17 +63,23 @@ export function pickRows(all: readonly ScreenRow[], m: Mkt): Picked | null {
   for (const raw of all) {
     const r = closeConfirmed(raw);
     if (!isNum(r.px) || r.px <= 0 || !isNum(r.mc) || r.mc < lim.mc || !isNum(r['adv$']) || r['adv$'] < lim.adv) { left.illiquid++; continue; }
-    if (!isNum(r.sesD) || r.sesD < ses.sesD - STALE_DAYS) { left.stale++; continue; }
+    // Off-session prices cannot contribute to this session’s percentiles, breadth or signals.
+    if (!isNum(r.sesD) || r.sesD !== ses.sesD) { left.stale++; continue; }
     if (r.pxConflict) { left.conflict++; continue; }
-    rows.push(r);
+    // Screener returns for recent listings start at the IPO. A shorter return is not
+    // comparable to a full index window. Preserve the underlying screener snapshot.
+    if (isNum(r.ipoD) && r.ipoD > r.sesD - DAYS.y1) {
+      const row = { ...r };
+      for (const h of HORIZONS) if (r.ipoD > r.sesD - DAYS[h]) row[PERF_FIELD[h]] = null;
+      rows.push(row);
+    } else rows.push(r);
   }
   return { rows, session: isoDay(ses.sesD), have: ses.have, of: ses.of, left };
 }
 
 const PARTS: PartKey[] = ['rs', 'stage', 'inst', 'base', 'growth'];
 export async function scoreAll(rows: readonly ScreenRow[], m: Mkt, bench: BenchRet, pause: () => Promise<void> = yieldToServer): Promise<Member[]> {
-  const H = Object.keys(PERF_FIELD) as Horizon[];
-  const pct = Object.fromEntries(H.map((h) => [h, percentiles(rows.map((r) => r[PERF_FIELD[h]]))])) as Record<Horizon, Array<number | null>>;
+  const pct = Object.fromEntries(HORIZONS.map((h) => [h, percentiles(rows.map((r) => r[PERF_FIELD[h]]))])) as Record<Horizon, Array<number | null>>;
   const rank = (v: Array<number | null | undefined>) => percentiles(v).map((x) => (x == null ? null : Math.max(1, Math.min(99, Math.round(1 + x * 0.98)))));
   const now = rank(rows.map((r) => rsScore(r))), wk1 = rank(rows.map((r) => r.rsS5)), wk4 = rank(rows.map((r) => r.rsS20));
   await pause();
@@ -79,7 +94,7 @@ export async function scoreAll(rows: readonly ScreenRow[], m: Mkt, bench: BenchR
     if (circuitLocked(r, m)) fl.push('circuit');
     if (isNum(r.fsc) && r.fsc <= 40) fl.push('danger');
     const s: StockRow = {
-      t: r.t, n: r.n || r.t, priceDate: isNum(r.sesD) ? isoDay(r.sesD) : undefined, ex: r.exch?.[0] ?? (m === 'IN' ? 'NSE' : null), th: themeOf(r, m), ind: industryId(r.ind),
+      t: r.t, n: r.n || r.t, priceDate: isNum(r.sesD) ? isoDay(r.sesD) : undefined, ex: r.exch?.[0] ?? (m === 'IN' ? 'NSE' : null), th: themeOf(r, m), ind: industryId(r.ind), sec: sectorId(r.sec),
       mc: Math.round(r.mc!), adv: r1(r['adv$'])!, px: r.px!, chg: isNum(r.sesChg) ? Math.round(r.sesChg * 100) / 100 : null,
       s: sc.score, cov: sc.cov, p: Object.fromEntries(PARTS.map((k) => [k, [sc.parts[k].pts, sc.parts[k].max]])) as StockRow['p'], cap: sc.cap?.why ?? null,
       rs: now[i], rs1: wk1[i], rs4: wk4[i], x1: over(r, 'm1'), x3: over(r, 'm3'), x6: over(r, 'm6'), x12: over(r, 'y1'),
@@ -112,7 +127,7 @@ async function flows(): Promise<MarketBar['flows']> {
 
 const marketOf = (m: Mkt) => swrGet<MarketPayload>({ key: `leadership-risk:v${LR_VERSION}:${m}`, freshMs: 30 * 60_000, maxStaleMs: 3 * DAY, waitMs: 45_000, build: () => buildMarket(m), isUsable: (v) => !!v && !!v.regime }).then((r) => r.value).catch(() => null);
 
-type Board = { themes?: unknown[]; asOf?: string };
+type Board = { themes?: unknown[]; asOf?: string; benchmark?: { name?: string } };
 /** Today's theme board; when its 6-hour copy has run out, the last good one (its time is in `boardAt`). */
 async function boardOf(m: Mkt): Promise<Board | null> {
   const now = await kvGet<Board>(THEME_ROTATION_KEY(regionOf(m))).catch(() => null);
@@ -128,10 +143,11 @@ export async function buildRotation(m: Mkt): Promise<RotationPayload> {
   const pick = pickRows(snap.rows, m);
   if (!pick || pick.rows.length < 100) throw new Error('too few liquid companies in the snapshot');
   const notes: string[] = [];
-  const bars = bars500.bars ?? bars50?.bars ?? null;
-  const benchName = m === 'US' ? 'S&P 500' : bars500.bars ? 'Nifty 500' : 'Nifty 50';
-  if (!bars) notes.push('Index prices could not be read: strength is ranked inside the market only, not against the index.');
-  else if (m === 'IN' && !bars500.bars) notes.push('Nifty 500 prices could not be read today, so the Nifty 50 is used.');
+  const useFallback = !closeFor(bars500.bars, pick.session) && !!closeFor(bars50?.bars, pick.session);
+  const bars = useFallback ? bars50!.bars : closeFor(bars500.bars, pick.session) ? bars500.bars : null;
+  const benchName = m === 'US' ? 'S&P 500' : useFallback ? 'Nifty 50' : 'Nifty 500';
+  if (!bars) notes.push('No matching index close. Strength uses ranks inside the market only. Relative returns are unavailable.');
+  else if (useFallback) notes.push('Nifty 500 has no matching session. Relative returns use the Nifty 50.');
   const bench = bars ? benchReturns(bars, pick.session) : {};
   const members = await scoreAll(pick.rows, m, bench);
   await yieldToServer();
@@ -175,7 +191,7 @@ export async function buildRotation(m: Mkt): Promise<RotationPayload> {
       ...(oldState ? [kvSet(TRACK_KEY(m), track, 800 * 86_400)] : []),
     ]).catch(() => { notes.push('Today could not be stored for tomorrow’s comparison.'); });
   }
-  return { v: ENGINE_VERSION, market: m, session: pick.session, builtAt: new Date().toISOString(), snapshotAt: snap.builtAt, boardAt: board?.asOf ?? null, benchName, indexClose: bars?.d.at(-1), bench, bar, stocks, groups, feed, lists, track: trackOf(track), left, notes };
+  return { v: ENGINE_VERSION, market: m, session: pick.session, builtAt: new Date().toISOString(), snapshotAt: snap.builtAt, boardAt: board?.asOf ?? null, boardBenchmark: board?.benchmark?.name, benchName, indexClose: bars ? pick.session : undefined, bench, bar, stocks, groups, feed, lists, track: trackOf(track), left, notes };
 }
 
 export function getRotation(m: Mkt, force = false): Promise<SwrResult<RotationPayload>> {

@@ -65,7 +65,7 @@ interface ChartResponse {
   interval?: string; range?: string;   // zzz982 — lets the chart-pattern indicator reuse daily bars already on screen
   firstTradeT?: number | null;   // zzz990 (CP-03) — Yahoo's first-trade (listing) date, ms; the IPO-base rule needs it
   requestedExchange?: string | null;
-  basis?: 'price' | 'tr'; dividends?: number;
+  basis?: 'price' | 'tr'; dividends?: number; skippedDividends?: number;
   provenance?: { source: string; nativeGranularity: string; displayInterval: string; firstBarAt: string | null; quoteAt: string | null; priceBasis: string; lastBarFromQuote: boolean; lastBarOpenInferred: boolean; highLowRepaired: string };
 }
 
@@ -692,6 +692,7 @@ export default function ChartWorkspace() {
         const j = (await r.json().catch(() => null)) as ChartResponse | null;
         if (!r.ok || !j?.ok) throw new Error(j?.error || `Could not load ${ticker} (HTTP ${r.status}).`);
         if (disposed || signal.aborted) return;
+        if (!j.bars?.t?.length) throw new Error('Chart data unavailable. No candles were returned.');
         cacheChart(cacheRef.current, url, j);
         show(j);
       })
@@ -1257,12 +1258,14 @@ export default function ChartWorkspace() {
           })()}
           <button type="button" className="ct-icon ct-tip-left" disabled={loading} aria-label="Refresh" data-tip={live?.lastBarAt ? `Reload the chart data (last candle ${live.lastBarAt})` : 'Reload the chart data'} onClick={() => { cacheRef.current.clear(); setRefresh((v) => v + 1); }}>
             {loading ? <span className="ct-spin" role="status" aria-label="Loading" /> : <Icon name="refresh" />}</button>
-          {live?.asOf && <span className="ct-fresh" title={freshTitle}>
-            {live.lastBarAt ? <span>Last candle <b>{new Date(`${live.lastBarAt}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })}</b>{live.provenance?.lastBarFromQuote ? ' (from quote)' : ''}</span> : null}
-            <span>loaded {new Date(live.asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></span>}
         </div>
       </div>
       <div className="ct-status">
+        {live?.asOf && <span className="ct-fresh" title={freshTitle}>
+          {live.lastBarAt ? <span>Last candle <b>{new Date(`${live.lastBarAt}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}</b>{live.provenance?.lastBarFromQuote ? ' (from quote)' : ''}</span> : null}
+          {live.provenance?.source && <span>{live.provenance.source}</span>}
+          {live.basis === 'tr' && <span>TR · {live.dividends ?? 0} dividends{live.skippedDividends ? ' · ' + live.skippedDividends + ' excluded' : ''}</span>}
+          <span>loaded {new Date(live.asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></span>}
         {wlSaveError && <span role="alert" style={{ color: 'var(--mc-warn, #D97706)' }}>{wlSaveError} <button type="button" className="ct-btn" style={{ height: 26 }} onClick={retryWatchlistSave}>Retry save</button></span>}
         {note?.includes('not saved') && <button type="button" className="ct-btn" style={{ height: 26 }} onClick={persist}>Retry drawing save</button>}
         {error && (bars.length > 0 || loading) && <span role="status" style={{ color: 'var(--mc-bearish, #DC2626)' }}>{error}</span>}

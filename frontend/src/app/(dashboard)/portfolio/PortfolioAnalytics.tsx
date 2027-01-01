@@ -1,5 +1,6 @@
 'use client';
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
+import { dailyMove, median } from '@/lib/portfolio-performance';
 import { isPricedRow, pricedValue } from '@/lib/book-totals';
 import { CAP_COLORS } from './constants';
 import { normCapBucket } from './helpers';
@@ -16,21 +17,22 @@ export function capBadge(c?: string) {
 export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTier }: { rows: PortfolioRow[]; onSelectCap?: (cap: string) => void; onSelectTier?: (tier: string) => void; selectedTier?: string | null }) {
   const fmtRs = (v: number) => '₹' + Math.round(v || 0).toLocaleString('en-IN');
   const pctTxt = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
-  // zzz378 — only PRICED holdings (cmp>0) count toward current/P&L/day totals. The
-  // per-row currentValue falls back to invested when unpriced, so summing all rows
-  // silently valued a dead/BSE-only/weekend-missing holding at cost (P&L hidden, book
-  // overstated) — and made the Analytics tab disagree with the Summary card.
-  const pricedRows = rows.filter(r => (r.cmp || 0) > 0);
-  const totalCur = pricedRows.reduce((a, r) => a + pricedValue(r), 0) || 1;
-  const totalInv = pricedRows.reduce((a, r) => a + (r.investedValue || 0), 0) || 1;
+  const signed = (n: number) => (n < 0 ? '−' : n > 0 ? '+' : '') + fmtRs(Math.abs(n));
+  const pricedRows = rows.filter(r => isPricedRow(r) && Number.isFinite(r.currentValue) && r.currentValue > 0);
+  if (!pricedRows.length) return <p role="status">{rows.length
+    ? 'No priced holdings. Valuation, returns and concentration are unavailable.'
+    : 'Add a holding to see analytics.'}</p>;
+  const totalCur = pricedRows.reduce((a, r) => a + pricedValue(r), 0);
+  const totalInv = pricedRows.reduce((a, r) => a + (r.investedValue || 0), 0);
   const totalPnl = pricedRows.reduce((a, r) => a + (r.pnl || 0), 0);
-  const dayPnl = pricedRows.reduce((a, r) => a + (r.dayPnl || 0), 0);
+  const day = dailyMove(pricedRows);
+  const dayPnl = day.profit;
 
   // Cap allocation (value-weighted % AND counts)
   const capOrder: Array<'large' | 'mid' | 'small' | 'micro' | 'other'> = ['large', 'mid', 'small', 'micro', 'other'];
   const capLabel: Record<string, string> = { large: 'Large cap', mid: 'Mid cap', small: 'Small cap', micro: 'Micro cap', other: 'Unclassified' };
   const capStats = capOrder.map(k => {
-    const rs = rows.filter(r => normCapBucket(r.cap) === k);
+    const rs = pricedRows.filter(r => normCapBucket(r.cap) === k);
     const rsP = rs.filter(isPricedRow); // zzz898: unknown prices stay out of value + return
     const value = rsP.reduce((a, r) => a + pricedValue(r), 0);
     const pnl = rsP.reduce((a, r) => a + (r.pnl || 0), 0);
@@ -39,11 +41,11 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
   }).filter(x => x.count > 0);
 
   // Sector allocation
-  const secMap = new Map<string, { value: number; count: number; pnl: number }>();
-  for (const r of rows) {
+  const secMap = new Map<string, { value: number; count: number; pnl: number; cost: number }>();
+  for (const r of pricedRows) {
     const sec = r.sector && r.sector !== '—' ? r.sector : 'Unclassified';
-    const cur = secMap.get(sec) || { value: 0, count: 0, pnl: 0 };
-    cur.value += r.currentValue || 0; cur.count += 1; cur.pnl += r.pnl || 0;
+    const cur = secMap.get(sec) || { value: 0, count: 0, pnl: 0, cost: 0 };
+    cur.value += r.currentValue || 0; cur.count += 1; cur.cost += r.investedValue || 0; cur.pnl += r.pnl || 0;
     secMap.set(sec, cur);
   }
   const sectors = [...secMap.entries()].map(([sector, v]) => ({ sector, ...v, valPct: (v.value / totalCur) * 100 })).sort((a, b) => b.value - a.value);
@@ -52,15 +54,15 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
   const byVal = [...pricedRows].sort((a, b) => (b.currentValue || 0) - (a.currentValue || 0));
   const top5pct = (byVal.slice(0, 5).reduce((a, r) => a + pricedValue(r), 0) / totalCur) * 100;
   const largest = byVal[0] ? { sym: byVal[0].symbol, pct: (pricedValue(byVal[0]) / totalCur) * 100 } : null;
-  const hhi = rows.reduce((a, r) => { const w = pricedValue(r) / totalCur; return a + w * w; }, 0) * 10000; // Herfindahl (0-10000)
+  const hhi = pricedRows.reduce((a, r) => { const w = pricedValue(r) / totalCur; return a + w * w; }, 0) * 10000; // Herfindahl (0-10000)
 
   // Performance / risk
-  const priced = rows.filter(r => r.cmp > 0);
+  const priced = pricedRows;
   const winners = priced.filter(r => (r.pnl || 0) > 0);
   const losers = priced.filter(r => (r.pnl || 0) < 0);
   const best = [...priced].sort((a, b) => (b.pnlPercent || 0) - (a.pnlPercent || 0))[0];
   const worst = [...priced].sort((a, b) => (a.pnlPercent || 0) - (b.pnlPercent || 0))[0];
-  const wtdRet = (totalPnl / totalInv) * 100;
+  const wtdRet = totalInv > 0 ? (totalPnl / totalInv) * 100 : 0;
 
   // Quality overlay — Conviction Beats tier + Multibagger score
   let cbMap: Record<string, any> = {};
@@ -73,7 +75,7 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
   const scored = rows.filter(r => typeof r.score === 'number');
   const avgScore = scored.length ? scored.reduce((a, r) => a + (r.score || 0), 0) / scored.length : null;
 
-  const card: any = { background: '#0D1B2E', border: '1px solid #2A3B4C', borderRadius: 12, padding: '16px 18px' };
+  const card: any = { background: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-2)', borderRadius: 12, padding: '16px 18px' };
   const h: any = { fontSize: 12, fontWeight: 800, color: '#60A5FA', letterSpacing: '0.5px', marginBottom: 12, textTransform: 'uppercase' };
   const Bar = ({ label, sub, pct, count, color, valueTxt, pnl }: any) => (
     <div style={{ marginBottom: 10 }}>
@@ -139,16 +141,29 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{fontSize: 13, lineHeight: 1.6}}>
+        <strong>Valuation and risk · {pricedRows.length}/{rows.length} priced</strong> · {day.mixed?'Day move unavailable · mixed quote dates':day.count+' with day moves · '+(day.day??'date unavailable')}
+        {pricedRows.length < rows.length && <div>Unpriced positions excluded from weights and returns. Concentration may change when quotes recover.</div>}
+        {largest && largest.pct >= 5 && <div style={{color:'var(--mc-warn)'}}>
+          Review position sizes at 5% or more · {byVal.filter(r => pricedValue(r) / totalCur >= 0.05)
+            .map(r => r.symbol + ' ' + (100 * pricedValue(r) / totalCur).toFixed(1) + '%').join(' · ')}
+        </div>}
+        {sectors.some(s => s.valPct >= 25 && s.sector !== 'Unclassified') && <div style={{color:'var(--mc-warn)'}}>
+          Review sector exposure at 25% or more · {sectors.filter(s => s.valPct >= 25 && s.sector !== 'Unclassified')
+            .map(s => s.sector + ' ' + s.valPct.toFixed(1) + '%').join(' · ')}
+        </div>}
+      </div>
       {/* zzz297 tier mix */}
       {etMix && etMix.tot > 0 && (
         <div style={card}>
           <div style={h}>Earnings tier mix ({etMix.tot} holdings)</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 8, marginBottom: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(114px,100%),1fr))', gap: 8, marginBottom: 12 }}>
             {['BLOCKBUSTER','STRONG','MIXED','AVOID','NONE'].map((t) => {
               const st = etCol[t]; const list = etMix.bt[t] || []; const p = Math.round((list.length / etMix.tot) * 100);
               const isSel = selectedTier === t;
               const disabled = list.length === 0;
-              return (<div key={t}
+              return (<div key={t} role="button" aria-pressed={isSel} aria-disabled={disabled} tabIndex={disabled ? -1 : 0}
+                onKeyDown={e => { if (!disabled && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.currentTarget.click(); } }}
                 onClick={() => { if (!disabled && onSelectTier) onSelectTier(isSel ? '' : t); }}
                 title={disabled ? `No ${t} holdings` : (isSel ? `Click again to clear ${t} filter` : `Show only the ${list.length} ${t} holding${list.length === 1 ? '' : 's'} in the Holdings table`)}
                 style={{ padding: 10, background: st.bg, border: (isSel ? '2px solid ' : '1px solid ') + st.bd, borderRadius: 6, cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.55 : 1, boxShadow: isSel ? `0 0 0 2px ${st.bd}33` : 'none', transition: 'box-shadow 120ms' }}>
@@ -174,20 +189,22 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
       {/* Headline stats */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
         <Stat label="CURRENT VALUE" value={fmtRs(totalCur)} />
-        <Stat label="TOTAL P&L" value={`${fmtRs(Math.abs(totalPnl))} (${pctTxt(wtdRet)})`} color={totalPnl >= 0 ? '#10B981' : '#EF4444'} />
-        <Stat label="DAY P&L" value={fmtRs(Math.abs(dayPnl))} color={dayPnl >= 0 ? '#10B981' : '#EF4444'} />
+        <Stat label="TOTAL P&L" value={`${signed(totalPnl)} (${pctTxt(wtdRet)})`} color={totalPnl >= 0 ? '#10B981' : '#EF4444'} />
+        <Stat label="DAY P&L" value={dayPnl === null ? '—' : signed(dayPnl)} color={dayPnl === null ? 'var(--mc-text-3)' : dayPnl >= 0 ? '#10B981' : '#EF4444'} />
         <Stat label="WINNERS / LOSERS" value={`${winners.length} / ${losers.length}`} sub={`${priced.length} priced`} />
         <Stat label="TOP-5 CONCENTRATION" value={`${top5pct.toFixed(0)}%`} sub={largest ? `largest ${largest.sym} ${largest.pct.toFixed(0)}%` : ''} color={top5pct > 60 ? '#FBBF24' : '#F5F7FA'} />
         <Stat label="DIVERSIFICATION (HHI)" value={Math.round(hhi).toLocaleString('en-IN')} sub={hhi > 2500 ? 'concentrated' : hhi > 1500 ? 'moderate' : 'well spread'} color={hhi > 2500 ? '#FBBF24' : '#34D399'} />
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px,100%), 1fr))', gap: 16 }}>
         {/* Cap allocation */}
         <div style={card}>
           <div style={h}>Market-cap allocation</div>
           {capStats.length === 0 ? <div style={{ fontSize: 12, color: 'var(--mc-text-4)' }}>No cap data yet — refresh to pull live quotes.</div> :
             capStats.map(c => (
-              <div key={c.k} onClick={() => onSelectCap?.(c.k)} title={`Show the ${c.count} ${capLabel[c.k]} holding${c.count === 1 ? '' : 's'}`} style={{ cursor: 'pointer' }}>
+              <div key={c.k} role="button" tabIndex={0}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
+                onClick={() => onSelectCap?.(c.k)} title={`Show the ${c.count} ${capLabel[c.k]} holding${c.count === 1 ? '' : 's'}`} style={{ cursor: 'pointer' }}>
                 <Bar label={capLabel[c.k]} count={c.count} pct={c.valPct} color={CAP_COLORS[c.k]} valueTxt={fmtRs(c.value)} pnl={c.retPct} />
               </div>
             ))}
@@ -277,25 +294,18 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
       */}
       {(() => {
         // Preload helpers used across blocks
-        const totalPnlDay = dayPnl;
         const priced2 = priced;
         const effectiveN = hhi > 0 ? Math.round(10000 / hhi) : 0;
-        const capBetaMap: Record<string, number> = { large: 0.85, mid: 1.05, small: 1.25, micro: 1.45, other: 1.0 };
-        const wtdBeta = rows.reduce((a, r) => {
-          const w = pricedValue(r) / totalCur;
-          return a + w * (capBetaMap[normCapBucket(r.cap)] ?? 1.0);
-        }, 0);
         // Cross-sectional 1D vol proxy (std dev of holdings' 1D change%)
-        const chgArr = priced2.map(r => r.changePercent || 0);
+        const chgArr = day.mixed ? [] : priced2.filter(r => r.dayKnown !== false && Number.isFinite(r.changePercent)).map(r => r.changePercent);
         const meanChg = chgArr.length ? chgArr.reduce((a, b) => a + b, 0) / chgArr.length : 0;
         const varChg = chgArr.length ? chgArr.reduce((a, b) => a + (b - meanChg) ** 2, 0) / chgArr.length : 0;
         const stdChg = Math.sqrt(varChg);
-        // Sharpe-like ratio: portfolio wtd return / cross-sectional pnl% stddev
+        // Cross-sectional dispersion of individual holding returns.
         const pnlPctArr = priced2.map(r => r.pnlPercent || 0);
         const meanPnl = pnlPctArr.length ? pnlPctArr.reduce((a, b) => a + b, 0) / pnlPctArr.length : 0;
         const varPnl = pnlPctArr.length ? pnlPctArr.reduce((a, b) => a + (b - meanPnl) ** 2, 0) / pnlPctArr.length : 0;
         const stdPnl = Math.sqrt(varPnl);
-        const riskAdjRet = stdPnl > 0 ? wtdRet / stdPnl : null;
         // Dollar attribution — who moved the needle?
         const attrSorted = [...priced2].sort((a, b) => (b.pnl || 0) - (a.pnl || 0));
         const topContribs = attrSorted.filter(r => (r.pnl || 0) > 0).slice(0, 10);
@@ -306,21 +316,20 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
         const winnerPnl = priced2.filter(r => (r.pnl || 0) > 0).reduce((a, r) => a + (r.pnl || 0), 0);
         const loserPnl = priced2.filter(r => (r.pnl || 0) < 0).reduce((a, r) => a + Math.abs(r.pnl || 0), 0);
         const winLossRatio = loserPnl > 0 ? winnerPnl / loserPnl : (winnerPnl > 0 ? Infinity : 0);
-        // Style tilt (heuristic from cap + score buckets)
+        // Score bands by priced value. Unscored positions remain separate.
         let tiltMomentum = 0, tiltQuality = 0, tiltValue = 0, tiltDeep = 0;
-        for (const r of rows) {
+        for (const r of pricedRows) {
           const w = pricedValue(r) / totalCur;
           const s = r.score;
-          const c = normCapBucket(r.cap);
           if (typeof s === 'number' && s >= 75) tiltMomentum += w;
           else if (typeof s === 'number' && s >= 60) tiltQuality += w;
-          else if (c === 'micro') tiltDeep += w;
+          else if (!Number.isFinite(s)) tiltDeep += w;
           else tiltValue += w;
         }
         const styleTotal = tiltMomentum + tiltQuality + tiltValue + tiltDeep;
         // Position size distribution (weight buckets)
         const sizeBuckets: Record<string, number> = { XS: 0, S: 0, M: 0, L: 0, XL: 0 };
-        for (const r of rows) {
+        for (const r of pricedRows) {
           const w = (pricedValue(r) / totalCur) * 100;
           if (w < 1) sizeBuckets.XS++;
           else if (w < 2) sizeBuckets.S++;
@@ -329,9 +338,9 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
           else sizeBuckets.XL++;
         }
         // Concentration alerts
-        const heavyPositions = rows.filter(r => (pricedValue(r) / totalCur) * 100 >= 5).length;
-        const heavySectors = sectors.filter(s => s.valPct >= 25).length;
-        const heavySector = sectors[0] && sectors[0].valPct >= 25 ? sectors[0] : null;
+        const heavyPositions = pricedRows.filter(r => (pricedValue(r) / totalCur) * 100 >= 5).length;
+        const heavySectors = sectors.filter(s => s.valPct >= 25 && s.sector !== 'Unclassified').length;
+        const heavySector = sectors.find(s => s.valPct >= 25 && s.sector !== 'Unclassified');
         // Loser concentration — % of value in loss-making positions
         const loserVal = priced2.filter(r => (r.pnl || 0) < 0).reduce((a, r) => a + pricedValue(r), 0);
         const loserValPct = totalCur > 0 ? (loserVal / totalCur) * 100 : 0;
@@ -346,20 +355,19 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
         }).sort((a, b) => (a.pnlPercent || 0) - (b.pnlPercent || 0)).slice(0, 4);
         // Sector risk-adjusted return leaders / laggards
         const sectorRet = sectors.map(s => {
-          const inv = rows.filter(r => (r.sector || 'Unclassified') === s.sector)
-            .reduce((a, r) => a + (r.investedValue || 0), 0);
+          const inv = s.cost;
           const ret = inv > 0 ? (s.pnl / inv) * 100 : 0;
           return { sector: s.sector, ret, valPct: s.valPct, count: s.count };
         }).filter(s => s.sector !== 'Unclassified');
         const bestSector = [...sectorRet].sort((a, b) => b.ret - a.ret)[0];
         const worstSector = [...sectorRet].sort((a, b) => a.ret - b.ret)[0];
         // Diversification score (0-100 composite)
-        const divCount = Math.min(1, rows.length / 30);          // 30+ names = full
+        const divCount = Math.min(1, pricedRows.length / 30);          // 30+ names = full
         const divSector = Math.min(1, sectors.filter(s => s.sector !== 'Unclassified').length / 8);
-        const divHHI = Math.max(0, 1 - (hhi - 500) / 2500);       // 500 hhi ≈ ideal, > 3000 = poor
+        const divHHI = Math.min(1, Math.max(0, 1 - (hhi - 500) / 2500));       // 500 hhi ≈ ideal, > 3000 = poor
         const divScore = Math.round((divCount * 0.25 + divSector * 0.25 + divHHI * 0.5) * 100);
         // Portfolio velocity (day P&L as % of current value)
-        const dayVelocity = totalCur > 0 ? (totalPnlDay / totalCur) * 100 : 0;
+        const dayVelocity = day.pct;
         const StyleBar = ({ label, pct, color }: any) => (
           <div style={{ marginBottom: 8 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, marginBottom: 3 }}>
@@ -383,20 +391,14 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
         return (
           <>
             {/* Row A — Risk / diversification / P&L attribution */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px,100%), 1fr))', gap: 16 }}>
               {/* Risk profile */}
               <div style={card}>
                 <div style={h}>Risk profile</div>
-                <KV label="Portfolio beta (cap-derived)" value={wtdBeta.toFixed(2)}
-                    sub={wtdBeta > 1.2 ? 'aggressive' : wtdBeta > 1.0 ? 'above market' : wtdBeta < 0.9 ? 'defensive' : 'market-like'}
-                    color={wtdBeta > 1.3 ? 'var(--mc-warn)' : 'var(--mc-text-0)'} />
-                <KV label="Cross-sectional 1D vol" value={`${stdChg.toFixed(2)}%`}
-                    sub={stdChg > 3 ? 'high dispersion' : stdChg > 1.5 ? 'moderate' : 'tight cluster'} />
-                <KV label="Cross-sectional return vol" value={`${stdPnl.toFixed(1)}%`}
-                    sub="spread of holding returns" />
-                <KV label="Risk-adjusted return" value={riskAdjRet != null ? riskAdjRet.toFixed(2) : '—'}
-                    sub={riskAdjRet != null && riskAdjRet >= 0.5 ? 'strong per unit risk' : riskAdjRet != null && riskAdjRet >= 0 ? 'positive' : 'below 0'}
-                    color={riskAdjRet != null && riskAdjRet >= 0.5 ? 'var(--mc-bullish)' : 'var(--mc-text-0)'} />
+                <KV label="Day move dispersion" value={chgArr.length >= 2 ? stdChg.toFixed(2) + '%' : '—'}
+                    sub={chgArr.length + ' day moves'} />
+                <KV label="Return dispersion" value={priced2.length >= 2 ? stdPnl.toFixed(1) + '%' : '—'}
+                    sub="spread across holdings" />
                 <KV label="Effective N (1/HHI)" value={String(effectiveN)}
                     sub={effectiveN >= 25 ? 'well diversified' : effectiveN >= 15 ? 'moderate' : 'concentrated'} />
               </div>
@@ -404,7 +406,7 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
               <div style={card}>
                 <div style={h}>P&amp;L attribution — top contributors</div>
                 {topContribs.length ? topContribs.map(r => {
-                  const share = totalPnl !== 0 ? ((r.pnl || 0) / totalPnl) * 100 : 0;
+                  const share = winnerPnl > 0 ? ((r.pnl || 0) / winnerPnl) * 100 : 0;
                   return (
                     <div key={r.symbol} style={{ marginBottom: 8 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 3 }}>
@@ -420,14 +422,13 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
                   );
                 }) : <div style={{ fontSize: 11, color: 'var(--mc-text-4)' }}>Not enough data yet</div>}
                 <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed var(--mc-bg-2)', fontSize: 11, color: 'var(--mc-text-4)' }}>
-                  Top {topContribs.length} drove {totalPnl !== 0 ? Math.round((topSumP / totalPnl) * 100) : 0}% of total P&amp;L
+                  {winnerPnl > 0 ? 'Top ' + topContribs.length + ' accounted for ' + Math.round((topSumP / winnerPnl) * 100) + '% of gains' : 'No positions currently in profit'}
                 </div>
               </div>
               {/* Loser drag */}
               <div style={card}>
                 <div style={h}>Loser drag</div>
                 {worstDrags.length ? worstDrags.map(r => {
-                  const share = totalPnl !== 0 ? ((r.pnl || 0) / totalPnl) * 100 : 0;
                   return (
                     <div key={r.symbol} style={{ marginBottom: 8 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 3 }}>
@@ -446,18 +447,18 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
             </div>
 
             {/* Row B — Style / concentration alerts / diversification */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px,100%), 1fr))', gap: 16 }}>
               {/* Style tilt */}
               <div style={card}>
-                <div style={h}>Style tilt (heuristic)</div>
+                <div style={h}>Score distribution by weight</div>
                 {styleTotal > 0 ? (
                   <>
-                    <StyleBar label="Momentum (score ≥ 75)" pct={tiltMomentum} color="#F59E0B" />
-                    <StyleBar label="Quality (score 60-74)" pct={tiltQuality} color="#22D3EE" />
-                    <StyleBar label="Value (large/mid, low score)" pct={tiltValue} color="#60A5FA" />
-                    <StyleBar label="Deep-value (micro-cap, unscored)" pct={tiltDeep} color="#94A3B8" />
+                    <StyleBar label="Score ≥ 75" pct={tiltMomentum} color="#F59E0B" />
+                    <StyleBar label="Score 60–74" pct={tiltQuality} color="#22D3EE" />
+                    <StyleBar label="Score below 60" pct={tiltValue} color="#60A5FA" />
+                    <StyleBar label="Unscored" pct={tiltDeep} color="#94A3B8" />
                     <div style={{ fontSize: 10.5, color: 'var(--mc-text-4)', marginTop: 6 }}>
-                      Bucketed from cap × Multibagger/quality score. Recompute after CB sync.
+                      Uses India holding scores where available.
                     </div>
                   </>
                 ) : <div style={{ fontSize: 11.5, color: 'var(--mc-text-4)' }}>Style buckets need scored holdings</div>}
@@ -466,8 +467,8 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
               <div style={card}>
                 <div style={h}>Concentration alerts</div>
                 <KV label="Positions ≥ 5% weight" value={String(heavyPositions)}
-                    sub={heavyPositions >= 3 ? 'watch drift' : 'well-sized'}
-                    color={heavyPositions >= 3 ? 'var(--mc-warn)' : 'var(--mc-bullish)'} />
+                    sub={heavyPositions > 0 ? 'review size' : 'below threshold'}
+                    color={heavyPositions > 0 ? 'var(--mc-warn)' : 'var(--mc-bullish)'} />
                 <KV label="Sectors ≥ 25% weight" value={String(heavySectors)}
                     sub={heavySectors >= 1 ? (heavySector ? `${heavySector.sector} ${heavySector.valPct.toFixed(0)}%` : '') : 'balanced'}
                     color={heavySectors >= 1 ? 'var(--mc-warn)' : 'var(--mc-bullish)'} />
@@ -491,7 +492,7 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
                   <div style={{ height: '100%', width: `${divScore}%`, background: divScore >= 70 ? 'var(--mc-bullish)' : divScore >= 50 ? 'var(--mc-warn)' : 'var(--mc-bearish)' }} />
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--mc-text-3)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}><span>Names ({rows.length}/30 target)</span><span>{Math.round(divCount * 100)}%</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}><span>Priced names ({pricedRows.length}/30)</span><span>{Math.round(divCount * 100)}%</span></div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}><span>Sector spread ({sectors.filter(s => s.sector !== 'Unclassified').length}/8)</span><span>{Math.round(divSector * 100)}%</span></div>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>HHI ({Math.round(hhi)})</span><span>{Math.round(divHHI * 100)}%</span></div>
                 </div>
@@ -499,7 +500,7 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
             </div>
 
             {/* Row C — Sector leaders / actionable signals / position size */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px,100%), 1fr))', gap: 16 }}>
               {/* Sector leader / laggard */}
               <div style={card}>
                 <div style={h}>Sector leader &amp; laggard</div>
@@ -553,7 +554,7 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
                     { k: 'S',  label: '1–2% weight',  count: sizeBuckets.S,  color: '#60A5FA' },
                     { k: 'XS', label: '< 1% weight',  count: sizeBuckets.XS, color: '#64748B' },
                   ].map(row => {
-                    const pct = rows.length > 0 ? (row.count / rows.length) * 100 : 0;
+                    const pct = pricedRows.length > 0 ? (row.count / pricedRows.length) * 100 : 0;
                     return (
                       <div key={row.k}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, marginBottom: 3 }}>
@@ -568,40 +569,35 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
                   })}
                 </div>
                 <div style={{ marginTop: 8, fontSize: 10.5, color: 'var(--mc-text-4)' }}>
-                  Ideal: bell centered on 2–4% for a 25-30 name book · lots of XS = death by a thousand cuts
+                  Weights use priced equity. Review large positions against your own sizing limits.
                 </div>
               </div>
             </div>
 
             {/* Row D — Velocity / winner-loser dollars */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px,100%), 1fr))', gap: 16 }}>
               <div style={card}>
-                <div style={h}>Portfolio velocity (today)</div>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6 }}>
-                  <div style={{ fontSize: 30, fontWeight: 800, color: dayVelocity >= 0 ? 'var(--mc-bullish)' : 'var(--mc-bearish)' }}>{pctTxt(dayVelocity)}</div>
-                  <div style={{ fontSize: 11, color: 'var(--mc-text-4)' }}>1-day move on current value</div>
-                </div>
-                <KV label="Day P&L" value={`${totalPnlDay >= 0 ? '+' : ''}${fmtRs(Math.abs(totalPnlDay))}`}
-                    color={totalPnlDay >= 0 ? 'var(--mc-bullish)' : 'var(--mc-bearish)'} />
-                <KV label="Move vs benchmark (Nifty)" value="see index header"
-                    sub="beta suggests amplified vs Nifty" />
-                <KV label="Beta-adjusted expected 1D" value={`${(wtdBeta * (dayVelocity / (wtdBeta || 1))).toFixed(2)}%`}
-                    sub="portfolio × beta reference" />
+                <div style={h}>Day move</div>
+                <div style={{fontSize: 28, fontVariantNumeric: 'tabular-nums'}}>{dayVelocity === null ? '—' : pctTxt(dayVelocity)}</div>
+                <KV label="Day P&L" value={dayPnl === null ? '—' : signed(dayPnl)} />
+                <div style={{fontSize:12}}>{day.mixed?'Day move unavailable · mixed quote dates':'Based on previous closes for '+day.count+' of '+rows.length+' holdings.'}</div>
               </div>
               <div style={card}>
-                <div style={h}>Winner vs loser dollars</div>
+                <div style={h}>Gains and losses</div>
                 <KV label="Winning positions ₹" value={fmtRs(winnerPnl)} color="var(--mc-bullish)" sub={`${winners.length} names`} />
-                <KV label="Losing positions ₹" value={fmtRs(loserPnl)} color="var(--mc-bearish)" sub={`${losers.length} names`} />
-                <KV label="Win/Loss ratio" value={winLossRatio === Infinity ? '∞' : winLossRatio.toFixed(2)}
-                    sub={winLossRatio >= 3 ? 'strong asymmetry' : winLossRatio >= 1.5 ? 'positive' : 'flat'}
+                <KV label="Losing positions ₹" value={signed(-loserPnl)} color="var(--mc-bearish)" sub={`${losers.length} names`} />
+                <KV label="Win/Loss ratio" value={loserPnl > 0 ? winLossRatio.toFixed(2) : '—'}
+                    sub={loserPnl > 0 ? 'gains divided by losses' : 'no losses'}
                     color={winLossRatio >= 3 ? 'var(--mc-bullish)' : 'var(--mc-text-0)'} />
                 <KV label="Median winner return" value={(() => {
                   const arr = priced2.filter(r => (r.pnl || 0) > 0).map(r => r.pnlPercent || 0).sort((a, b) => a - b);
-                  return arr.length ? pctTxt(arr[Math.floor(arr.length / 2)]) : '—';
+                  const value = median(arr);
+                  return value === null ? '—' : pctTxt(value);
                 })()} />
                 <KV label="Median loser return" value={(() => {
                   const arr = priced2.filter(r => (r.pnl || 0) < 0).map(r => r.pnlPercent || 0).sort((a, b) => a - b);
-                  return arr.length ? pctTxt(arr[Math.floor(arr.length / 2)]) : '—';
+                  const value = median(arr);
+                  return value === null ? '—' : pctTxt(value);
                 })()} />
               </div>
             </div>

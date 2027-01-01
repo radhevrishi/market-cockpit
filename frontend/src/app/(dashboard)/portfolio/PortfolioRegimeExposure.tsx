@@ -17,6 +17,7 @@ export function PortfolioRegimeExposure({ rows }: { rows: PortfolioRow[] }) {
       FAVORED: { value: 0, rows: [] }, NEUTRAL: { value: 0, rows: [] }, EXPOSED: { value: 0, rows: [] },
     };
     rows.forEach(r => {
+      if (!(pricedValue(r) > 0)) return;
       const b = classifyRegime(r.sector, phase);
       out[b].value += pricedValue(r);
       out[b].rows.push(r);
@@ -47,9 +48,10 @@ export function PortfolioRegimeExposure({ rows }: { rows: PortfolioRow[] }) {
   const bestPhase = readiness.reduce((a, b) => b.favPct > a.favPct ? b : a, readiness[0]);
   const worstPhase = readiness.reduce((a, b) => b.expPct > a.expPct ? b : a, readiness[0]);
 
-  const card = { background: '#0D1B2E', border: '1px solid #2A3B4C', borderRadius: 12, padding: '16px 18px' };
+  const card = { background: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-2)', borderRadius: 12, padding: '16px 18px' };
   const hdr = { fontSize: 13, fontWeight: 800, color: '#60A5FA', letterSpacing: '0.3px', marginBottom: 12 } as const;
 
+  if (!(totalValue > 0)) return <p>Regime exposure requires at least one priced holding.</p>;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {/* intro */}
@@ -64,7 +66,7 @@ export function PortfolioRegimeExposure({ rows }: { rows: PortfolioRow[] }) {
       {/* phase selector */}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {REGIME_PHASES_PF.map(p => (
-          <button key={p.key} onClick={() => setPhaseKey(p.key)} style={{
+          <button key={p.key} aria-pressed={phaseKey === p.key} onClick={() => setPhaseKey(p.key)} style={{
             padding: '7px 13px', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 800,
             background: phaseKey === p.key ? `${p.c}22` : 'transparent',
             border: `1px solid ${phaseKey === p.key ? p.c : 'var(--mc-border-2)'}`,
@@ -92,7 +94,7 @@ export function PortfolioRegimeExposure({ rows }: { rows: PortfolioRow[] }) {
           })}
         </div>
         {/* bucket detail */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginTop: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 12, marginTop: 14 }}>
           {(['FAVORED', 'EXPOSED', 'NEUTRAL'] as RegimeBucket[]).map(b => (
             <div key={b} style={{ background: 'var(--mc-bg-1)', border: `1px solid ${BUCKET_META[b].c}44`, borderRadius: 8, padding: '10px 12px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>

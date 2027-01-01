@@ -76,11 +76,11 @@ import {RS_LENSES,SUPPORT_LENSES,isResearchLens,researchSnapshot,runResearchLens
 import type {RsScan} from '@/lib/rs-scanner/core';
 import { CONVERGENCE_ID, collectEvidence, rankConvergence } from '@/lib/command-center/convergence';
 import { useSearchParams } from 'next/navigation';
-import { buyScore, BUY_COLOR, partsText, type BuyScore, type TradePlan } from '@/lib/command-center/buy-score';
+import { buyScore, BUY_COLOR, partsText, type BuyScore } from '@/lib/command-center/buy-score';
 import { readForensic } from '@/lib/forensic-risk';   // zzz1419
 import { ForensicChip, ForensicPanel } from '@/components/ForensicBadge';
 import { cpCell, cpSort, CP_COLOR } from '@/lib/cash-conversion';   // zzz1476
-import { createAlertApi } from '@/lib/alerts/client';
+import TradePlanRow from './TradePlanRow';
 import { matchOtherPresets, otherPresets, OTHER_SCREENERS_ID, OTHER_SCREENERS_LABEL, REJECT_SCANNER_ID } from '@/lib/screener/other-presets';
 import { MULTIYEAR_BASE_ID, MYB_PROOF, MYB_STAGE_TEXT, mybCell, mybTip, type MybStage } from '@/lib/screener/multiyear-base';
 import { MA_SCREEN_ID } from '@/lib/screener/ma-screen';
@@ -958,11 +958,13 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
         </span>
         <label className="mc-mchk" title="Picking a symbol changes every chart (each keeps its own timeframe)"><input type="checkbox" checked={L.sync} onChange={(e) => save({ sync: e.target.checked })} /> Symbol sync</label>
         <label className="mc-mchk"><input type="checkbox" checked={L.showList} onChange={(e) => save({ showList: e.target.checked })} /> Watchlist</label>
-        <MarketContext market={m} breadth={breadth} builtAt={snap?.m === m ? snap.builtAt : null} />
         <span style={{ flex: 1 }} />
         <span className="dim" style={{ fontSize: 12 }}>{open ? `${m === 'US' ? 'US' : 'India'} market open` : 'market closed'}{priceAt ? ` · ${priceAt}` : ''}</span>
         {sym && !commoditiesMode && <AddToWatchlist store={wl} update={wlUpdate} market={sym.m} ticker={sym.t} exchange={sym.x} />}
         <WorkspaceThemeToggle light={light} onToggle={toggleLight} />
+        <MarketContext key={m} market={m} breadth={breadth} builtAt={snap?.m===m?snap.builtAt:null}
+          held={review.heldSymbols} bookAt={review.bookAt} bookError={review.bookError}
+          rows={marketRowsByTicker} reviews={review.reviews} />
       </div>
 
       <div className="mc-cc-body" style={{ gridTemplateColumns: cols }}>
@@ -1015,7 +1017,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
                 if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&document.referrer===new URL(selection.from,location.origin).href){e.preventDefault();history.back();}
               }}>← Return to {selection.label}</a></div>
             </> : portfolio ? <>
-              <b>{m === 'IN' ? 'India portfolio' : 'US Portfolio Book'} · {heldList.length} holding{heldList.length === 1 ? '' : 's'}</b> — read from your book and refreshed automatically when it changes; no copying into a watchlist needed. The EMA checkbox filters this list only. Your holdings and risk alerts are unchanged.
+              <b>{m === 'IN' ? 'India portfolio' : 'US Portfolio Book'} · {review.bookError||(!review.bookAt?'Reading holdings…':heldList.length+' holding'+(heldList.length===1?'':'s'))}</b> — read from your book and refreshed automatically when it changes; no copying into a watchlist needed. The EMA checkbox filters this list only. Your holdings and risk alerts are unchanged.
               <div><NavLink href={m === 'IN' ? '/portfolio' : '/us-portfolio-book'} className="mc-mlink">Open {m === 'IN' ? 'Portfolio' : 'US Portfolio Book'}</NavLink></div>
             </> : shortlist ? <>
               {cbList && <><b>Quality preset on · {m === 'IN' ? 'India' : 'USA'}</b> · the same list as the Conviction Beats page, best first. It renews itself{shortlistResult?.at ? `, last at ${new Date(shortlistResult.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : ''}.
@@ -1327,7 +1329,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
           {selectedSupport&&liveRow&&<div className="mc-cc-plain"><b>Support research:</b> {selectedSupport.setup} · {pct(selectedSupport.pivotD)} from {selectedSupport.stopMa} · indicative risk {selectedSupport.riskPct?.toFixed(1)??'—'}%. Confirm support before entry; no automatic buy plan.</div>}
           {supportLens&&!selectedSupport&&<div className="mc-cc-plain">Selected stock no longer meets this support lens.</div>}
           {!supportLens&&symBuy && <div className="mc-cc-plain" title={symBuy.entryCheck.reason}><b>Entry:</b> {symBuy.entryCheck.reason}{symBuy.entryCheck.distancePct!==null?' · '+pct(symBuy.entryCheck.distancePct)+' vs pivot':''}</div>}
-          {!aiSetups&&!reviewUniverse&&!shortlist&&!ibdLeaders&&!supportLens&&selectedRecord?.status!=='REJECTED'&&symBuy?.plan && liveRow && (symBuy.grade==='A'||symBuy.grade==='B') && <TradePlanRow plan={symBuy.plan} m={m} t={liveRow.t} />}
+          {!aiSetups&&!reviewUniverse&&!shortlist&&!ibdLeaders&&!supportLens&&selectedRecord?.status!=='REJECTED'&&symBuy?.plan && liveRow && (symBuy.grade==='A'||symBuy.grade==='B') && <TradePlanRow key={[m,liveRow.t,symBuy.plan.entry,symBuy.plan.stop].join(':')} source={priceAt} plan={symBuy.plan} m={m} t={liveRow.t} />}
           {sym && <ResearchPanel key={"research:"+selectedReview} symbol={sym} estimatedDays={symBuy?.plan?.earningsInDays} />}
           {stats && <div className="mc-cc-statwrap">
             <div className="mc-cc-stats" aria-label="Price and trend"><span className="mc-cc-stlab">Price</span>
@@ -1457,40 +1459,13 @@ const CC_CSS = `
 @media (max-width: 700px) {
   .mc-cc-optbtn { display: inline-block; }
   .mc-cc-top:not(.opts) > .mc-mlink, .mc-cc-top:not(.opts) > .mc-mchk, .mc-cc-top:not(.opts) > .mc-mseg:not([aria-label="Market"]) { display: none; }
-  .mc-cc-top:not(.opts) > button:last-child { display: none; }
+  .mc-cc-top:not(.opts) > button:has(+ .mc-dashboard) { display: none; }
   .mc-cc-chips.quick { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
   .mc-cc-chips.quick > button { white-space: nowrap; }
 }
 `;
 
 // zzz1326 — trade plan line under the buy score: buy point, stop, risk, size at 1% account risk, results warning, alerts + links
-function TradePlanRow({ plan, m, t }: { plan: TradePlan; m: 'US' | 'IN'; t: string }) {
-  const [st, setSt] = useState<string | null>(null);
-  const px = (v: number) => (m === 'IN' ? '₹' : '$') + v.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US', { maximumFractionDigits: v < 100 ? 2 : 1 });
-  const alerts = async () => {
-    setSt('Saving…');
-    const base = { target: { kind: 'ticker' as const, id: `${m}:${t}`, label: t }, interval: 'D' as const, trigger: 'once' as const, session: 'regular' as const, expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(), notify: { app: true as const, toast: true, browser: true, telegram: true, email: false, push: true } };
-    const a = await createAlertApi({ ...base, name: `${t} buy point`, conditions: [{ type: 'price_cross_up', value: Math.round(plan.entry * 100) / 100 }], message: `Command Center: ${t} crossed the buy point ${px(plan.entry)} — stop ${px(plan.stop)}.` } as any);
-    const b = await createAlertApi({ ...base, name: `${t} stop`, conditions: [{ type: 'price_cross_down', value: Math.round(plan.stop * 100) / 100 }], message: `Command Center: ${t} hit the stop ${px(plan.stop)}.` } as any);
-    setSt(a.ok && b.ok ? 'Alerts set ✓' : `Alert failed: ${(a as any).error || (b as any).error || ''}`);
-  };
-  const q = encodeURIComponent(t);
-  return (
-    <div className="mc-cc-plan">
-      <span><b>Plan</b> · buy {px(plan.entry)} <span className="dim">({plan.entryNote})</span></span>
-      <span>stop {px(plan.stop)} <span className="dim">(−{plan.riskPct}%)</span></span>
-      <span>target {px(plan.target)} <span className="dim">(3R)</span></span>
-      <span title="Position size so a stop-out costs 1% of the account">size {plan.sizePct}% <span className="dim">of account at 1% risk</span></span>
-      {plan.earningsInDays != null && <span style={{ color: plan.earningsWarn ? '#F23645' : undefined }} title="Estimated: last results + 91 days">{plan.earningsWarn ? '⚠ ' : ''}results ~{plan.earningsInDays <= 0 ? 'due now' : `in ${plan.earningsInDays}d`}</span>}
-      <button type="button" className="mc-cc-btn" onClick={alerts} title="Two price alerts: buy point crossed up, stop crossed down (30 days)">🔔 Alerts</button>
-      {st && <span className="dim">{st}</span>}
-      <a className="mc-cc-btn" href={`/charts?m=${m}&t=${q}`} target="_blank" rel="noreferrer">Full chart</a>
-      <a className="mc-cc-btn" href={`/company-lab?add=${m}:${q}`} target="_blank" rel="noreferrer">Company Lab</a>
-      <a className="mc-cc-btn" href={`/news?search=${q}`} target="_blank" rel="noreferrer">News</a>
-    </div>
-  );
-}
-
 // zzz1327 — fill "—" fundamentals from the Company Lab card (company filings); filled cells say where the figure came from
 function fillFromLab(stats: ReturnType<typeof keyStats>, card: any, now: Date): ReturnType<typeof keyStats> {
   if (!card) return stats;

@@ -1,4 +1,4 @@
-import { orderValue, type TgItem } from './core';
+import { orderEligible, orderValue, type TgItem } from './core';
 import type { TgVerify } from './verify';
 import { eventHistory } from '../change-investigation';
 
@@ -19,7 +19,7 @@ export function businessSupport(items:readonly Report[], market:string, symbols:
 
 /** These are review prompts. A headline cannot establish a cancelled amount or a revised completion date. */
 export function challengeText(text:string) {
-  const s=text.replace(/\b(?:no|without|not|never) (?:any |been )?(?:delay\w*|cancel\w*|terminat\w*|defer\w*|withdraw\w*)\b/gi,'');
+  const s=text.replace(/\b(?:no|without|not|never) (?:(?:any|been|material|further|significant) )*(?:delay\w*|cancel\w*|terminat\w*|defer\w*|withdraw\w*)\b/gi,'');
   if (/\b(?:cancel\w*|withdrawn|terminated|revoked|rescinded)\b/i.test(s))
     return /\b(?:partly|partial\w*|in part|portion)\b/i.test(s) ? 'Partial cancellation' : 'Cancellation or withdrawal';
   if (/\b(?:delay\w*|defer\w*|postpon\w*|on hold|suspended|rescheduled)\b/i.test(s)) return 'Delay';
@@ -68,7 +68,7 @@ export function orderRead(x:TgItem) {
   const count=(text.match(/(?:₹|\brs\.?|\binr|\$|\busd)\s*\d/gi) || []).length;
   const units=x.market==='IN' ? /(?:₹|\brs\.?|\binr)\s*[\d,.]+\s*(?:crores?|cr|lakhs?|lacs?|million|mn|billion|bn)\b/i :
     /\$\s*[\d,.]+\s*(?:million|mn|m|billion|bn)\b/i;
-  const usable=value!=null && units.test(text) && count===1 && /\b(?:order|contract|award|loa)\b/i.test(text) &&
+  const usable=value!=null && units.test(text) && count===1 && orderEligible(text) &&
     !challenge(x) && !/\b(?:order book|backlog|up to|aggregate|approximately|proposed|pilot|bid|tender)\b/i.test(text);
   const duration=text.match(/\b(?:within|over|in|for) (?:the next )?(?:\d+(?:\.\d+)?|one|two|three|four|five)[ -](?:months?|years?|days?)\b/i)?.[0];
   return {amount:usable ? (x.market==='IN'?'₹'+value+' Cr':'$'+value+'M') : null,
@@ -78,7 +78,7 @@ export function orderRead(x:TgItem) {
 
 export function facilityRead(text:string) {
   const lines=text.split(/[;\n]|\.\s+/).map(s=>s.trim());
-  const plan=/\b(?:proposal|propose\w*|planned|expected|will|intend\w*|target\w*|by FY\d+|to be|would|aim\w*|scheduled)\b/i;
+  const plan=/\b(?:proposal|propose\w*|plan(?:s|ned|ning)?|expect\w*|being commissioned|to commission|under commissioning|commissioning in progress|will|intend\w*|target\w*|by FY\d+|to be|would|aim\w*|scheduled)\b/i;
   const numeric=/\d[\d,.]*\s*(?:MW|GW|KW|TPA|MTPA|tonnes|tons|units|litres|kilolitres|KLPD|GWh|MWh)\b/i;
   const observed=lines.filter(s=>!plan.test(s) && !challengeText(s) && !/\b(?:no|not|yet|if|may|pilot|prototype)\b/i.test(s));
   return {

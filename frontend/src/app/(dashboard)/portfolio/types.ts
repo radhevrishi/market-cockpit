@@ -12,6 +12,11 @@ export interface StockQuote {
   price: number;
   change: number;
   changePercent: number;
+  dayKnown?: boolean;
+  previousClose?: number | null;
+  priceSource?: string;
+  quoteTime?: string | null;
+  staleEOD?: boolean;
   dayHigh: number;
   dayLow: number;
   indexGroup?: string;   // PATCH 1100 — cap bucket (Large/Mid/Small/Micro) from quotes universe
@@ -48,6 +53,10 @@ export interface PortfolioRow {
   currentValue: number;
   pnl: number;
   pnlPercent: number;
+  xirr?: number | null;
+  quoteTime?: string | null;
+  priceSource?: string;
+  staleEOD?: boolean;
   dayPnl: number;
   dayKnown?: boolean;
   notes?: string;
@@ -57,7 +66,7 @@ export interface PortfolioRow {
   marketCap?: number;    // PATCH 1100
 }
 
-export type SortField = 'symbol' | 'company' | 'sector' | 'entryPrice' | 'quantity' | 'cmp' | 'changePercent' | 'pnlPercent' | 'weight' | 'investedValue' | 'currentValue' | 'score' | 'decision';
+export type SortField = 'symbol' | 'company' | 'sector' | 'entryPrice' | 'quantity' | 'cmp' | 'changePercent' | 'pnlPercent' | 'weight' | 'investedValue' | 'currentValue' | 'score' | 'decision' | 'xirr';
 
 export type SortOrder = 'asc' | 'desc';
 

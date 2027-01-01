@@ -20,13 +20,17 @@ export function useReview(m:'IN'|'US'){
  const [decisions,setDecisions]=useState(readDecisions);
  useEffect(()=>{const refresh=()=>setDecisions(readDecisions());refresh();const off=subscribeDecisions(refresh);window.addEventListener('mc:vault:restored',refresh);return()=>{off();window.removeEventListener('mc:vault:restored',refresh)}},[]);
  const [error,setError]=useState<string|null>(null);
- const [held,setHeld]=useState<{market:'IN'|'US';keys:Set<string>}|null>(null);
+ const [held,setHeld]=useState<{at:string;error?:string;market:'IN'|'US';keys:Set<string>}|null>(null);
  const [bench,setBench]=useState(()=>({market:m,keys:benchKeys(m)}));
  useEffect(()=>{
   let stopped=false,revision=0;
   const refresh=()=>{
    const request=++revision;
-   void readBook(m).then(r=>{if(!stopped && request===revision)setHeld({market:m,keys:new Set(r.ok?r.items.map(x=>norm(m,x.t)):[])});});
+   const accept=(keys:string[],error?:string)=>{
+    if(!stopped && request===revision)setHeld({market:m,keys:new Set(keys),error,at:new Date().toISOString()});
+   };
+   void readBook(m).then(r=>r.ok?accept(r.items.map(x=>norm(m,x.t))):accept([],r.reason||'Book unavailable'))
+    .catch(()=>accept([],'Book unavailable'));
    setBench({market:m,keys:benchKeys(m)});
   };
   // zzz1399 — only keys this hook reads. It used to re-read the book from the server on EVERY storage event (another tab's
@@ -59,5 +63,5 @@ export function useReview(m:'IN'|'US'){
   setDecisions(readDecisions());setError(null);return true;
  };
  const heldSymbols = held?.market === m ? [...held.keys].map(t=>t.slice(m.length+1)).sort().join(',') : '';
- return {reviews,decisions,record,saveRecord,save,error,heldSymbols,isHeld:(t:string)=>held?.market===m&&held.keys.has(norm(m,t)),isBench:(t:string)=>bench.market===m&&bench.keys.has(norm(m,t))};
+ return {reviews,decisions,record,saveRecord,save,error,heldSymbols,bookError:held?.market===m?held.error:undefined,bookAt:held?.market===m?held.at:undefined,isHeld:(t:string)=>held?.market===m&&held.keys.has(norm(m,t)),isBench:(t:string)=>bench.market===m&&bench.keys.has(norm(m,t))};
 }

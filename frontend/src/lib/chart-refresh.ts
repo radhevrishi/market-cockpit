@@ -15,8 +15,15 @@ export function cacheChart<T>(cache: Map<string, CachedChart<T>>, key: string, d
 export function refreshedQuotes(previous: Record<string, Quote>, next: Record<string, Quote>, keys: string[], now = Date.now()): Record<string, Quote> {
   const out: Record<string, Quote> = {};
   for (const key of keys) {
-    if (next[key]?.last != null && Number.isFinite(next[key].last)) out[key] = { ...next[key], at: next[key].at ?? now, stale: false };
-    else if (previous[key]) out[key] = { ...previous[key], stale: true };
+    const q = next[key];
+    if (q?.last != null && Number.isFinite(q.last)) {
+      const row = { ...q, at: Number.isFinite(q.at) ? q.at : now, stale: false };
+      if (!Number.isFinite(row.chgPct)) row.chgPct = null;
+      if (row.ext != null && !Number.isFinite(row.ext)) row.ext = null;
+      if (row.name != null && typeof row.name !== 'string') row.name = null;
+      if (row.marketTime != null && !Number.isFinite(row.marketTime)) row.marketTime = null;
+      out[key] = row;
+    } else if (previous[key]) out[key] = { ...previous[key], stale: true };
   }
   return out;
 }

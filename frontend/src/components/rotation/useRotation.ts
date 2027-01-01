@@ -9,11 +9,15 @@ const busy: Partial<Record<Market, Promise<RotationPayload>>> = {};
 function load(m: Market, force = false): Promise<RotationPayload> {
   const old = mem[m];
   if (!force && old && Date.now() - old.at < 9 * 60_000) return Promise.resolve(old.p);
-  if (busy[m] && !force) return busy[m]!;
+  if (busy[m]) return busy[m]!;
   const go = (async () => {
     const r = await fetch(`/api/market/rotation-engine?market=${m}${force ? '&refresh=1' : ''}`, { signal: AbortSignal.timeout(70_000) });
     const j = await r.json().catch(() => null);
-    if (!j?.ok) throw new Error(j?.error || 'The page data could not be read.');
+    if (!r.ok || !j?.ok || j.market !== (m === 'india' ? 'IN' : 'US') || !j.session || !j.builtAt ||
+      !Array.isArray(j.stocks) || !j.stocks.length || !Array.isArray(j.groups) || !Array.isArray(j.lists) ||
+      !Array.isArray(j.feed) || !j.bar || !j.left || !j.track || !Array.isArray(j.notes)) {
+      throw new Error(typeof j?.error === 'string' ? j.error : 'The page data could not be read.');
+    }
     mem[m] = { p: j, at: Date.now() };
     return j as RotationPayload;
   })().finally(() => { delete busy[m]; });
@@ -26,7 +30,7 @@ export function useRotation(m: Market, reload: number): { p: RotationPayload | n
     for (let k = 0; k < 6 && alive(); k++) {
       try { const p = await load(m, force && k === 0); if (alive()) set({ m, p, err: null, loading: false }); return; }
       catch (e) { if (alive()) set({ m, p: mem[m]?.p ?? null, err: String((e as Error)?.message || e), loading: k < 5 }); }
-      await new Promise((r) => setTimeout(r, 20_000));
+      if (alive() && k < 5) await new Promise((r) => setTimeout(r, 20_000));
     }
   }, [m]);
   useEffect(() => {

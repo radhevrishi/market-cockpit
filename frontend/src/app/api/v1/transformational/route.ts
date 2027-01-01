@@ -30,12 +30,12 @@ export async function GET(req: NextRequest) {
     const decided = board.needsCheck.filter((x: any) => x.verify);
     // zzz1310b — the Next PGEL read per company (an extra field; nothing else on the board changes)
     // zzz1341 — and the Next Cupid read, and each company's scores after every reported quarter
-    const { pgel, cupid, hist } = await patternReadsForItems(board.items);
+    const { pgel, cupid, hist, changes } = await patternReadsForItems(board.items);
     const track = await import('@/lib/kv').then((k) => k.kvGet(TRACK_KV)).catch(() => null);
     return NextResponse.json({
       ok: true, ...board, track,
       needsCheck: board.needsCheck.filter((x: any) => !x.verify),
-      rejected: decided, pgel, cupid, patternHist: hist, verifiedCount: board.items.filter((x: any) => x.verify?.verdict === 'ACCEPTED').length,
+      rejected: decided, pgel, cupid, changes, patternHist: hist, verifiedCount: board.items.filter((x: any) => x.verify?.verdict === 'ACCEPTED').length,
       generatedAt: new Date().toISOString(),
     }, { headers: { 'cache-control': 'no-store' } });
   } catch (e: any) {

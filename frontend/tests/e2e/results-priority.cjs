@@ -19,10 +19,14 @@ async function run(){
    stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
     import {createRoot} from 'react-dom/client';
     import ResultsBoard from './src/components/results/ResultsBoard';
-    window.mount=(market,mode)=>{
+    window.mount=(market,mode,large=false)=>{
       const rows=Array.from({length:61},(_,i)=>({t:'X'+i,c:'Fixture '+i,mc:3000,
         fd:i===60?'2026-11-11':'2026-11-09',pts:80-i,ph:'READY',ok:i===2?'fail':'pass',
         tier:i<3?'BLOCKBUSTER':i<15?'STRONG':'MIXED'}));
+      if(large)rows.splice(0,rows.length,...Array.from({length:1050},(_,i)=>({
+        t:i===10?'M&M':'AA'+i,c:'Firm '+i,sec:i%2?'IT':'Steel',mc:3000,fd:'2026-11-09',
+        pts:i===1?50:90,sg:12,ph:'READY',ok:'pass',tier:'STRONG'
+      })));
       window.payload={market,rows,builtAt:'2026-11-11T12:00Z',v:'v1',log:[],unread:[]};
       createRoot(document.querySelector('main')).render(<ResultsBoard market={market} mode={mode}/>);
     }`},
@@ -99,6 +103,24 @@ async function run(){
      console.log(market,mode,'passed');
      await p.close();
    }
+   const p=await browser.newPage({viewport:{width:1366,height:900}});
+   await p.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<main/>'}));
+   await p.goto('http://localhost/large');
+   await p.addScriptTag({content:bundle.outputFiles[0].text});
+   await p.evaluate(()=>window.mount('IN','conviction',true));
+   await p.locator('.rb-r').first().waitFor();
+   await p.getByText('How ranking works',{exact:true}).click();
+   await p.getByText('Follow-through 35',{exact:true}).waitFor();
+   await p.getByLabel('Sort by',{exact:true}).selectOption('sg');
+   assert.equal(await p.locator('.rb-r .rb-pt').first().innerText(),'90');
+   const search=p.locator('.rb-fil input[type=search]');
+   await search.fill('M&M');
+   await p.locator('[id="rb-M&M"] .rb-r').waitFor();
+   assert.equal(await p.locator('.rb-r').count(),1);
+   await search.fill('NO-COMPANY');
+   await p.locator('.rb-r').first().waitFor({state:'detached'});
+   await p.close();
+   console.log('IN 1050 rows, score tie and special ticker passed');
  }finally{await browser.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1});

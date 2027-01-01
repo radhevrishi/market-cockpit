@@ -278,11 +278,12 @@ export interface DividendAdjustment { bars: Bar[]; fallbacks: Array<{ t: number;
 export function backAdjustDividendsDetailed(daily: Bar[], divs: ReadonlyArray<{ t: number; amount: number }>): DividendAdjustment {
   const fallbacks: DividendAdjustment['fallbacks'] = [];
   let skipped = 0;
-  if (!divs.length || !daily.length) return { bars: daily.slice(), fallbacks, skipped };
+  if (!divs.length || !daily.length) return { bars: daily.slice(), fallbacks, skipped: divs.length };
   const times = daily.map((b) => b.t);
   const factor = new Array(daily.length).fill(1);
   for (const d of divs) {
-    if (!(d.amount > 0)) { skipped++; continue; }
+    // An announced future ex-date must never reduce the latest quoted close.
+    if (!Number.isFinite(d.t) || d.t > daily[daily.length - 1].t || !Number.isFinite(d.amount) || d.amount <= 0) { skipped++; continue; }
     const at = barIndexAt(times, d.t);
     const onExDate = at >= 0 && daily[at].t === d.t;
     const before = onExDate ? at - 1 : at;                    // last bar BEFORE the ex-date

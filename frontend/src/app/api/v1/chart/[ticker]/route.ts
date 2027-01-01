@@ -93,7 +93,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ ticker: str
   const adj = basis === 'tr' ? backAdjustDividendsDetailed(series.bars, divs) : null;
   const bars = aggregateBars(adj ? adj.bars : series.bars, tf);
   const body = {
-    ok: true, ticker, market, interval, range, basis, dividends: divs.length, requestedExchange: market === 'IN' ? (exchange ?? null) : null,   // zzz967 (CH-02)
+    ok: true, ticker, market, interval, range, basis, dividends: divs.length - (adj?.skipped ?? 0), skippedDividends: adj?.skipped ?? 0, requestedExchange: market === 'IN' ? (exchange ?? null) : null,   // zzz967 (CH-02)
     symbol: series.symbol, name: series.name, currency: series.currency, exchange: series.exchange,
     stats: { ...headerStats(series.bars), floatPct: await floatP },
     bars: { ...packBars(bars), ...(dv.some(v => v !== null) ? { dv } : {}) },

@@ -53,6 +53,11 @@ const capText = (v: number | null | undefined, m: BookMarket) => (v == null ? ''
 const dayText = (d: string, y = false) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(y ? { year: 'numeric' } : {}), timeZone: 'UTC' });
 const priceText = (v: number | null | undefined, m: BookMarket) => (v == null ? '–' : `${m === 'IN' ? '₹' : '$'}${v.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US', { maximumFractionDigits: v >= 1000 ? 0 : 2 })}`);
 const pts = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}`;
+function resultTime(value:string|null|undefined,m:BookMarket){
+  if(!value||!Number.isFinite(Date.parse(value)))return 'date unavailable';
+  if(value.length===10)return value;
+  return new Date(value).toLocaleString('en-GB',{timeZone:m==='IN'?'Asia/Kolkata':'America/New_York',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})+(m==='IN'?' IST':' ET');
+}
 const marginGain = (r: { om?: number | null; omp?: number | null }) => (r.om != null && r.omp != null ? Math.round((r.om - r.omp) * 10) / 10 : null);
 
 // ── data: one copy per market for the whole visit, refreshed while the page is in view ─────────────
@@ -68,7 +73,7 @@ function useResults(m: BookMarket) {
     try {
       const r = await reviewGet(`/api/v1/results-book?market=${m}`,ctrl.signal,'no-cache'), j = await r.json();
       if(ctrl.signal.aborted)return;
-      if (!r.ok || j?.market!==m || !Array.isArray(j?.rows) || !Array.isArray(j.log) || !j.rows.every((row:ListItem)=>typeof row?.t==='string' && row.t.trim() && typeof row.fd==='string' && Object.prototype.hasOwnProperty.call(PHASE,row.ph))) throw new Error(j?.error || `The server answered ${r.status}`);
+      if (!r.ok || j?.market!==m || !Array.isArray(j?.rows) || !Array.isArray(j.log) || !j.rows.every((row:ListItem)=>typeof row?.t==='string' && row.t.trim() && typeof row.fd==='string' && Number.isFinite(Date.parse(row.fd)) && ['BLOCKBUSTER','STRONG','MIXED','AVOID'].includes(row.tier) && Number.isFinite(row.pts) && Object.prototype.hasOwnProperty.call(PHASE,row.ph))) throw new Error(j?.error || `The server answered ${r.status}`);
       kept[m] = { etag: r.headers.get('etag'), data: j }; setData(j); setErr(null);
     } catch (e: any) { if(!ctrl.signal.aborted)setErr(e?.name === 'TimeoutError' ? 'The server took too long.' : String(e?.message || e)); } finally { if(active.current===ctrl){active.current=null;setBusy(false)} }
   }, [m]);
@@ -157,7 +162,7 @@ function Detail({ t, m, item, onClose }: { t: string; m: BookMarket; item: ListI
     void reviewGet(`/api/v1/results-book?market=${m}&ticker=${encodeURIComponent(t)}`,ctrl.signal)
       .then(async r=>{
         const j=await r.json();
-        if(!r.ok||j?.market!==m||j?.row?.t!==t||j.row.fd!==item.fd||j.row.tier!==item.tier||!Array.isArray(j.row.pq)||!Array.isArray(j.row.cp)||!Array.isArray(j.row.miss)||!Array.isArray(j.log))throw Error();
+        if(!r.ok||j?.market!==m||j?.row?.t!==t||j.row.fd!==item.fd||j.row.tier!==item.tier||j.row.pts!==item.pts||!Array.isArray(j.row.pq)||!Array.isArray(j.row.cp)||!Array.isArray(j.row.miss)||!Array.isArray(j.log))throw Error();
         if(!ctrl.signal.aborted)setX(j);
       }).catch(()=>{if(!ctrl.signal.aborted)setErr(true)});
     return ()=>ctrl.abort();
@@ -167,16 +172,19 @@ function Detail({ t, m, item, onClose }: { t: string; m: BookMarket; item: ListI
   return <div className="rb-x">
     <div className="rb-x3">
       <div>
-        <h3>{r.pts} points</h3>
+        <h3>Conviction · {r.pts} / 100</h3>
+        <p className="sm mut">{r.q} · Filed {r.fd} · {r.tier}</p>
         {r.cp.map((p) => <div className="rb-part" key={p.id}><div><span>{p.label}</span><span className="num">{p.pts} of {p.max}</span></div><div className="rb-mt"><i style={{ width: `${(p.pts / p.max) * 100}%` }} /></div><div className="mut sm">{p.lines.join('. ')}.</div></div>)}
         <h3>What makes up follow-through</h3>
         <dl className="rb-kv">{r.fs?.parts.map((p) => <span key={p.id} style={{ display: 'contents' }}><dt>{p.label}</dt><dd className="num">{p.text}</dd></span>)}</dl>
       </div>
       <div>
-        <h3>For</h3><ul>{s.good.length ? s.good.map((g) => <li data-k="g" key={g}>{g}</li>) : <li>Nothing stands out.</li>}</ul>
-        <h3>Against</h3><ul>{s.bad.length ? s.bad.map((g) => <li data-k="b" key={g}>{g}</li>) : <li>No warning in the figures we have.</li>}</ul>
+        <h3>Investment thesis</h3><ul>{s.good.length ? s.good.map((g) => <li data-k="g" key={g}>{g}</li>) : <li>Nothing stands out.</li>}</ul>
+        <h3>Risks and contrary evidence</h3><ul>{s.bad.length ? s.bad.map((g) => <li data-k="b" key={g}>{g}</li>) : <li>No warning in the figures we have.</li>}</ul>
         <h3>What would change the picture</h3><ul>{s.exit.map((g) => <li key={g}>{g}</li>)}</ul>
-        {r.gl && <><h3>Guidance</h3><p style={{ margin: '0 0 12px' }}>{r.gl}</p></>}
+        {r.gl && <><h3>Catalyst to verify · guidance</h3><p style={{ margin: '0 0 12px' }}>{r.gl}</p></>}
+        <h3>Next catalyst</h3>
+        <p>{r.gd==='raised'?'Check whether the next filing supports the raised outlook.':r.sg!=null&&r.sg>0?'Check whether the next reported quarter sustains '+r.sg+'% sales growth and converts earnings to cash.':'Check sales growth and margin direction at the next result.'}</p>
         {r.miss.length > 0 && <><h3>{r.ok === 'unknown' ? 'Your criteria: not all figures known' : 'Your criteria: not met'}</h3><ul>{r.miss.map((g) => <li key={g}>{g}</li>)}</ul></>}
       </div>
       <div>
@@ -436,7 +444,13 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     const result=selectResults(candidates,{...filters,signal:focusSignals[signal]});
     const {out}=result;
     const val = (r: ListItem): number | string | null => (p.sort === 'om' ? marginGain(r) : p.sort === 'pg' ? (r.turn === 'profit' ? 900 : r.turn ? -900 : r.pg ?? null) : (r as any)[p.sort] ?? null);
-    out.sort((a, b) => { const x = val(a), y = val(b); if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : b.pts - a.pts || 0) * (p.asc ? 1 : -1); });
+    out.sort((a,b)=>{
+      const x=val(a),y=val(b);
+      if(x==null&&y!=null)return 1;
+      if(x!=null&&y==null)return -1;
+      if(x!=null&&y!=null&&x!==y)return (x<y?-1:1)*(p.asc?1:-1);
+      return b.pts-a.pts||a.t.localeCompare(b.t);
+    });
     return {...result,available};
   },[sized,ql,topOnly,inspectingTicker,day,near,p.crit,calm,inspect,mark,onlyNew,isNew,signal,p.sort,p.asc,changedOnly,changes,focusSignals]);
   const {available}=selection;
@@ -494,9 +508,15 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   const count = (x: number) => x.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US'), clear = () => { setChangedOnly(false);setSignal('');if(day)chooseDay(null); setOnlyNew(false); setNear(false); requestTicker(''); setQ(''); };
 
   return <div className={`rb${page ? ' rb-page' : ''}`} data-testid="results-board"><style>{RESULTS_CSS}</style>
-    <div className="rb-top"><div><h1>{title}</h1><div className="mut">{data ? <>{data.season ? `${data.season} season. ` : ''}Updates by itself; last check {new Date(data.builtAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}{data.pricesAt ? `, prices ${new Date(data.pricesAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}.</> : busy ? 'Reading the season…' : ''}{err && <span className="dn"> {err}{data ? ' Showing the last good list.' : ''} <button style={{ textDecoration: 'underline' }} onClick={() => void load()}>Try again</button></span>}</div></div>
+    <div className="rb-top"><div><h1>{title}</h1><div className="mut">{data ? <>{data.season ? `${data.season} season. ` : ''}Results book · last check {resultTime(data.builtAt,m)} · prices {resultTime(data.pricesAt,m)}</> : busy ? 'Reading the season…' : ''}{err && <span className="dn"> {err}{data ? ' Showing the last good list.' : ''} <button style={{ textDecoration: 'underline' }} onClick={() => void load()}>Try again</button></span>}</div></div>
       <div className="rb-act"><button className="rb-b" onClick={() => void copy()} disabled={!list.length||cards||tab!=='list'}>TradingView list</button><button className="rb-b" onClick={csv} disabled={!list.length||cards||tab!=='list'}>Download</button><button className="rb-b" aria-pressed={researchCards&&!cards&&tab==='list'} data-on={researchCards&&!cards&&tab==='list'?'1':'0'} onClick={()=>{setResearchCards(!researchCards||cards||tab!=='list');setCards(false);setTab('list')}}>{researchCards&&!cards&&tab==='list'?'Back to rows':'Detailed cards'}</button>{cardView && <button className="rb-b" data-on={cards ? '1' : '0'} onClick={() => setCards(!cards)}>{cards ? 'Back to the list' : flat ? 'Day view and tools' : 'Bench tools'}</button>}</div></div>
     {cards && cardView ? cardView() : !data ? <div className="rb-card">{err ? 'The list is not available right now.' : 'Reading every result of the season…'}</div> : <>
+      {!flat&&tab==='list'&&<details className="rb-card" style={{padding:'9px 12px',marginBottom:8}}>
+        <summary style={{cursor:'pointer'}}><strong>How ranking works</strong> · By setup, then {SORTS.find(([id])=>id===p.sort)?.[1]} {p.asc?'↑':'↓'}</summary>
+        <p>Each setup is ranked separately. Equal readings favour higher Conviction scores, then ticker. Missing readings come last.</p>
+        <div style={{display:'flex',gap:'8px 18px',flexWrap:'wrap'}}>{['Result 25','Follow-through 35','Trend 20','Safety 20'].map(x=><b key={x}>{x}</b>)}</div>
+        <p>Grades supply a proxy when the result score is missing. Unknown risk and trend inputs earn half credit. Follow-through compares with past results. Call points are separate.</p>
+      </details>}
       {tab!=='proof'&&<TrendControl gate={gate} symbols={trendSymbols}/>}
       {tab!=='analytics'&&tab!=='calls'&&<details open={flat||tab!=='list'} style={{marginBottom:8}}><summary style={{cursor:'pointer',display:flat||tab!=='list'?'none':undefined}}>Season totals and quick filters</summary><div className="rb-kpi">
         {K(flat?'results in the list':'beats with flags', count(flat?quick.all:quick.grades.filter(r=>conflicts(r).length).length), flat && !p.top && !day && !onlyNew && !near, () => { clear(); setTab('list'); if (flat) preview({ top: false, sort: 'fd', asc: false }); else {setSignal('Risk review');preview({crit:false})} })}

@@ -1,4 +1,5 @@
 'use client';
+import { dailyMove } from '@/lib/portfolio-performance';
 import { useId, useState } from 'react';
 import { Plus, Trash2, Edit3, Check, X } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -83,7 +84,7 @@ export function PortfolioSummary({ rows }: { rows: PortfolioRow[] }) {
 
   const totals = bookTotals(rows);
   const priced = rows.filter(isPricedRow);
-  const dayPnl = priced.reduce((sum, row) => sum + row.dayPnl, 0);
+  const { profit: dayPnl, count: dayCount, pct: dayPct, mixed, day } = dailyMove(priced);
   const gainers = priced.filter(row => row.pnl > 0).length;
   const losers = priced.filter(row => row.pnl < 0).length;
   const priceCoverage = `${totals.pricedCount} of ${rows.length} holdings priced`;
@@ -112,9 +113,9 @@ export function PortfolioSummary({ rows }: { rows: PortfolioRow[] }) {
     },
     {
       label: 'DAY P&L',
-      value: priced.length > 0 ? signedValue(dayPnl) : '—',
-      sub: incomplete ? priceCoverage : undefined,
-      color: priced.length === 0 ? 'var(--mc-text-0)' : dayPnl >= 0 ? '#10B981' : '#EF4444',
+      value: dayPnl === null ? '—' : signedValue(dayPnl) + (dayPct === null ? '' : ' (' + fmtPct(dayPct) + ')'),
+      sub: mixed ? 'Day move unavailable · mixed quote dates' : dayCount + ' of ' + rows.length + ' with previous prices · ' + (day ?? 'date unavailable'),
+      color: dayPnl === null ? 'var(--mc-text-0)' : dayPnl >= 0 ? '#10B981' : '#EF4444',
     },
     ...(totalCash > 0 ? [{
       label: 'TOTAL WEALTH',
