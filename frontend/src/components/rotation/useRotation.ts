@@ -38,9 +38,9 @@ export function useRotation(m: Market, reload: number): { p: RotationPayload | n
     set({ m, p: mem[m]?.p ?? null, err: null, loading: true });
     void run(reload > 0, () => on);
     const id = setInterval(() => { if (document.visibilityState === 'visible') void run(false, () => on); }, 10 * 60_000);
-    // the other market is read quietly afterwards, so the switch is instant
-    const t = setTimeout(() => { if (on) void load(m === 'us' ? 'india' : 'us').catch(() => {}); }, 4_000);
-    return () => { on = false; clearInterval(id); clearTimeout(t); };
+    // A cold rotation build reads two index histories and thousands of stocks.
+    // Keep each visited market cached, but do not build a second market on a timer.
+    return () => { on = false; clearInterval(id); };
   }, [m, reload, run]);
   return s.m === m ? s : { p: mem[m]?.p ?? null, err: null, loading: true };
 }

@@ -87,8 +87,9 @@ export async function fetchPortfolioQuotes(symbols: readonly string[], signal: A
   catch (error) { signal.throwIfAborted(); bulkError = error; }
 
   let missing = missingPrices(symbols, quotes);
-  if (quotes.length > 0 && quotes.length < 500 && missing.length >= 5) {
-    // A cold market cache can return only the index fallback at first.
+  if (quotes.length > 0 && quotes.length < 500 && missing.length > 60) {
+    // A forced market rebuild is expensive. Only use it when the missing
+    // names exceed the entire targeted recovery budget.
     try {
       quotes = [...quotes, ...await bulkQuotes(signal, true)];
       missing = missingPrices(missing, quotes);

@@ -170,3 +170,20 @@ test('the private comparison endpoint rejects anonymous requests before reading 
   assert.equal(response.status, 403);
   assert.doesNotMatch(await response.text(), /positions|lots/);
 });
+
+test('a cold feed uses targeted requests instead of a forced market rebuild for a normal book', async (t) => {
+  const calls: URL[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    const url = new URL(input, 'https://fixture.test');
+    calls.push(url);
+    const symbols = url.searchParams.get('symbols')?.split(',') ?? ['UNRELATED'];
+    return Response.json({ stocks: symbols.map(ticker => ({ticker, price:100})) });
+  });
+  const result = await fetchPortfolioQuotes(
+    Array.from({ length: 52 }, (_, i) => 'S' + i),
+    new AbortController().signal,
+  );
+  assert.equal(calls.filter(u => u.pathname === '/api/market/quotes').length,1);
+  assert.equal(calls.some(u => u.searchParams.has('refresh')),false);
+  assert.equal(result.filter(s => s.ticker !== 'UNRELATED').length,52);
+});
