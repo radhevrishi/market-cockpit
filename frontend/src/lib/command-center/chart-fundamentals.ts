@@ -2,9 +2,14 @@ import type { AnnualRow } from '../company-lab/core';
 import type { QuarterReport } from '../company-lab/quarterly';
 import type { ScreenRow } from '../screener/types';
 import type { KeyStat } from './key-stats';
+import type {Cash3} from '../company-lab/cash-three';
+import {forensicLender} from '../forensic-risk';
+export type {Cash3} from '../company-lab/cash-three';
+export interface ChartStat extends KeyStat {cash3?:Cash3}
 import { marketParts } from '../exchange-calendar';
 
 export interface ChartFilingFigures {
+  cash3?:Cash3;
   rows: Array<Pick<AnnualRow, 'end' | 'label' | 'revenue' | 'eps' | 'cfo' | 'netIncome'>>;
   quarter?: Pick<QuarterReport, 'points' | 'om'>;
 }
@@ -13,7 +18,7 @@ const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinit
 const signed = (x: number) => `${x > 0 ? '+' : ''}${x.toFixed(1)}`;
 const tone = (x: number): KeyStat['tone'] => x > 0 ? 'good' : x < 0 ? 'bad' : undefined;
 
-export function chartFundamentals(row: ScreenRow | null, lab?: ChartFilingFigures | false): KeyStat[] {
+export function chartFundamentals(row: ScreenRow | null, lab?: ChartFilingFigures | false): ChartStat[] {
   const q = lab ? lab.quarter : undefined;
   const point = q?.points.at(-1);
   const fiscal = lab ? lab.rows.at(-1) : undefined;
@@ -28,7 +33,25 @@ export function chartFundamentals(row: ScreenRow | null, lab?: ChartFilingFigure
     if (fin(annual)) return { k: `${k} · FY YoY`, v: signed(annual) + '%', tone: tone(annual), tip: 'Latest fiscal year versus the prior fiscal year' };
     return { k, v: '—', tip: 'Comparable reported periods unavailable' };
   };
-  const cash = fiscal && fin(fiscal.cfo) && fin(fiscal.netIncome) && fiscal.netIncome > 0 ? fiscal.cfo / fiscal.netIncome : null;
+  // The FY numerator and denominator come from the same raw filing as
+  // the newest 3Y pair, before any rounding for the rest of Company Lab.
+  const lender=row?.cpN==='lender'||forensicLender(row?.sec,row?.ind);
+  const proof=lab?lab.cash3:undefined;
+  const cash3:Cash3=lender?{ratio:null,years:[],reason:'Operating cash is not comparable to profit for lenders, insurers or property trusts.'}:
+    proof??{ratio:null,years:[],reason:row?.cpN==='old'?'The latest annual accounts are too old.':'Three complete annual filings with matching cash and profit are unavailable.'};
+  const latest=cash3.years.at(-1);
+  const legacy=!proof&&!lender&&row?.cpN!=='old'?fiscal:undefined;
+  const pat=latest?.pat??legacy?.netIncome,cfo=latest?.cfo??legacy?.cfo;
+  const period=latest?.label??legacy?.label;
+  const cash=fin(cfo)&&fin(pat)&&pat>0&&fin(cfo/pat)?cfo/pat:null;
+  const three=cash3.years.length===3&&fin(cash3.ratio)?cash3.ratio:null;
+  const losses=cash3.years.filter(y=>y.pat<0).map(y=>y.label);
+  const cashTone=(v:number|null):KeyStat['tone']=>v===null||Math.abs(v)>10?undefined:v>=1?'good':v<.8?'warn':undefined;
+  const sum=(k:'pat'|'cfo')=>cash3.years.reduce((a,y)=>a+y[k],0).toLocaleString('en-US',{maximumSignificantDigits:9});
+  const evidence=three===null?cash3.reason||'Three comparable fiscal years are unavailable.':
+    cash3.years.map(y=>y.label).join(', ')+' · Operating cash '+sum('cfo')+' ÷ profit '+sum('pat')+
+    (cash3.unit?' ('+cash3.unit+')':'')+(losses.length?' · Includes a loss in '+losses.join(', '):'')+
+    (Math.abs(three)>10?' · A small profit can magnify the ratio.':'');
   const margin = q?.om;
   const delta = fin(margin?.now) && fin(margin?.yearAgo) ? Math.round((margin.now - margin.yearAgo) * 10) / 10 : null;
   const marginStat: KeyStat = fin(margin?.now) ? {
@@ -48,8 +71,10 @@ export function chartFundamentals(row: ScreenRow | null, lab?: ChartFilingFigure
     (fin(row?.gpQYoY) || fin(row?.gpAYoY) ? growth('Gross profit growth', row?.gpQYoY, row?.gpAYoY)
       : { k: 'Gross profit growth', v: lab && q && !q.points.some(p => fin((p as any).gm)) ? 'not reported' : '—',
           tip: 'The company does not report a gross profit line (common for services, banks and some healthcare firms)' }),
-    { k: 'CFO / PAT · FY', v: cash === null ? (fiscal && fin(fiscal.netIncome) && fiscal.netIncome <= 0 ? `n/m · loss ${fiscal.label}` : '—') : `${cash.toFixed(2)}×`, tone: cash === null ? undefined : cash >= 1 ? 'good' : cash < .8 ? 'warn' : undefined,
-      tip: cash === null ? 'Requires operating cash flow and positive profit from the same fiscal year' : `Operating cash flow divided by profit after tax · ${fiscal?.label}` },
+    { k:'CFO / PAT · FY',v:cash===null?(fin(pat)&&pat<=0?`n/m · ${pat===0?'zero profit':'loss'} ${period}`:'—'):`${cash.toFixed(2)}×`,tone:cashTone(cash),
+      tip:cash===null?(fin(pat)&&pat<=0?'A positive net profit is required.':cash3.reason||'Annual cash or net profit unavailable.'):
+        `Operating cash flow divided by profit after tax · ${period}` },
+    { k:'CFO / PAT · 3Y',v:three===null?'—':`${three.toFixed(2)}×`,tone:losses.length&&three!=null&&three>=1?undefined:cashTone(three),tip:evidence,cash3 },
     marginStat,
     multiple('P/E · TTM', row?.pe, 'Price divided by trailing 12-month earnings per share'),
     multiple('P/S · TTM', row?.ps, 'Market cap divided by trailing 12-month sales'),

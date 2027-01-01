@@ -41,9 +41,9 @@ test('chart fundamentals label comparable periods, operating margin points and s
   const row = { revQYoY: 23, epsQYoY: 15, gpQYoY: -9, pe: 21.22, ps: 3.42 } as ScreenRow;
   const lab = { rows: [{ end: '2026-03-31', label: 'Mar 2026', cfo: 200, netIncome: 100 }],
     quarter: { basis: 'quarterly', om: { now: 14.5, yearAgo: 16, label: 'Sep 2026' }, points: [] } } as unknown as LabCard;
-  assert.deepEqual(chartFundamentals(row, lab).map(s => s.v), ['+23.0%', '+15.0%', '-9.0%', '2.00×', '14.5% · ↓ 1.5 pp YoY', '21.2×', '3.4×']);
+  assert.deepEqual(chartFundamentals(row, lab).map(s => s.v), ['+23.0%', '+15.0%', '-9.0%', '2.00×', '—', '14.5% · ↓ 1.5 pp YoY', '21.2×', '3.4×']);
   assert.equal(chartFundamentals(null)[3].v, '—');
-  assert.equal(chartFundamentals({ ...row, pe: -9 })[5].v, '—');
+  assert.equal(chartFundamentals({ ...row, pe: -9 })[6].v, '—');
   assert.equal(chartFundamentals(row, { ...lab, rows: [{ ...lab.rows[0], netIncome: -10 }] })[3].v, 'n/m · loss Mar 2026');
 });
 

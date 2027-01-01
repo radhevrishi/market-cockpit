@@ -3,6 +3,7 @@
 // SEC company facts (USA yearly figures) / the kept screener.in page (India yearly figures), the daily price series (charts,
 // trend-template rules, breakout) and the company record (graded result, active guidance). Read-only; ≤ 8 companies a call;
 // answers kept 30 minutes per company.
+import {indiaCash3,usCash3,unavailableCash,type Cash3} from './cash-three';
 import { labExtras, type LabExtras } from './extras';
 import { forensicReport, type ForensicReport } from './forensic';
 import { vwapSummary, newestResultsDate, type VwapSummary, type ResultsDate } from '../anchored-vwap';
@@ -11,6 +12,7 @@ import { usAnnualRows, inAnnualRows, businessBreak } from './annual';
 import { quarterReport, usQuarterInputs, inQuarterInputs, type QuarterReport, type QIn } from './quarterly';
 
 export interface LabCard {
+  cash3?:Cash3;
   market: LabMarket; ticker: string; ok: boolean; error?: string;
   name: string | null; industry: string | null; cap: number | null; price: number | null; currency: '$' | '₹'; unit: string;
   stage: { st: number | null; weeks: number | null; health: number | null; mrs: number | null; rsR: number | null; tt: number | null };
@@ -57,7 +59,7 @@ async function snapRow(m: LabMarket, t: string): Promise<any | null> {
   }
   return row;
 }
-type Ann = { rows: AnnualRow[]; source: string; sharesNow: number | null; q?: QIn; notes?: string[]; name?: string | null; shpQ?: any; industry?: string | null; roce?: number | null; lastResult?: string | null };
+type Ann = { cash3?:Cash3; rows: AnnualRow[]; source: string; sharesNow: number | null; q?: QIn; notes?: string[]; name?: string | null; shpQ?: any; industry?: string | null; roce?: number | null; lastResult?: string | null };
 async function annual(m: LabMarket, t: string, fresh = false): Promise<Ann> {
   if (m === 'US') {
     const { tickerToCik, companyFacts, sharesOutstandingFromFacts, forgetCompanyFacts } = await import('../us-edgar');
@@ -90,11 +92,12 @@ async function annual(m: LabMarket, t: string, fresh = false): Promise<Ann> {
     const lastEnd = brk.rows[brk.rows.length - 1]?.end;
     if (lastEnd && Date.now() - Date.parse(lastEnd) > 2 * 365 * 86_400_000) notes.push(`the newest yearly figures in the SEC data are for ${brk.rows[brk.rows.length - 1].label} — the company may no longer file full figures with the SEC, so these are old`);
     if (q && !q.rev.length) notes.push('no quarterly figures in the SEC data (a foreign company that files only yearly) — Rule of 40 uses the latest full year; margins and the cash-squeeze check need quarters');
-    return { rows: brk.rows, source: `SEC company facts (10-K / 20-F full years${basis.tax === 'ifrs-full' ? ', IFRS' : ''}${note})`, sharesNow: sh != null ? sh / 1e6 : null, q, notes, name: facts?.entityName ?? null };
+    return { cash3:usCash3(facts,brk.rows), rows: brk.rows, source: `SEC company facts (10-K / 20-F full years${basis.tax === 'ifrs-full' ? ', IFRS' : ''}${note})`, sharesNow: sh != null ? sh / 1e6 : null, q, notes, name: facts?.entityName ?? null };
   }
   const { dbQuery } = await import('../db');
   const r = await dbQuery<{ payload: any }>(`SELECT payload FROM screener_store WHERE market = 'IN' AND ticker = $1 AND kind = 'fund'`, [t]).catch(() => []);
   let raw = fresh ? null : r[0]?.payload?.raw ?? null;
+  let scope=r[0]?.payload?.basis;
   let freshNote = '';
   if (fresh) {   // zzz1291 — Refresh: read the company page now so a result filed this week is in
     const { readCompany } = await import('../screener/in-build');
@@ -103,6 +106,7 @@ async function annual(m: LabMarket, t: string, fresh = false): Promise<Ann> {
     // zzz1293 — a page that came back thin (screener.in slow or refusing) never replaces the kept copy
     const yrs = (x: any) => (x?.T?.a?.headers?.length ?? 0);
     raw = got?.raw && yrs(got.raw) >= Math.max(1, yrs(kept) - 1) ? got.raw : kept;
+    if(raw&&raw===got?.raw)scope=got?.basis;
     if (raw === kept && kept) freshNote = 'screener.in did not answer in full just now — the kept copy of its page is used';
   }
   if (!raw) {
@@ -110,11 +114,12 @@ async function annual(m: LabMarket, t: string, fresh = false): Promise<Ann> {
     const { readCompany } = await import('../screener/in-build');
     const got = await withTimeout(readCompany(t), 25_000, { err: 'timeout' } as any);
     raw = got?.raw ?? null;
+    scope=got?.basis;
   }
   if (!raw) return { rows: [], source: 'screener.in page not available', sharesNow: null };
   const sharesNow = raw.price && raw.mcapCr ? raw.mcapCr / raw.price : null;   // crore shares
   let q: QIn | undefined; try { q = inQuarterInputs(raw); } catch { q = undefined; }
-  return { rows: inAnnualRows(raw), source: 'screener.in company page (yearly profit & loss, cash flow, balance sheet)', sharesNow, q, notes: freshNote ? [freshNote] : [], name: raw?.name ?? null, shpQ: raw?.shpQ ?? null,
+  return { cash3:indiaCash3(raw,scope), rows: inAnnualRows(raw), source: 'screener.in company page (yearly profit & loss, cash flow, balance sheet)', sharesNow, q, notes: freshNote ? [freshNote] : [], name: raw?.name ?? null, shpQ: raw?.shpQ ?? null,
     industry: raw?.industry ?? raw?.sector ?? null, roce: typeof raw?.roce === 'number' ? raw.roce : null, lastResult: Array.isArray(raw?.ann) && raw.ann[0]?.d ? String(raw.ann[0].d).slice(0, 10) : null };
 }
 /** Filing-only metrics for the selected chart. Avoid loading Company Lab prices and research. */
@@ -122,7 +127,7 @@ export async function chartFilingFigures(m: LabMarket, ticker: string): Promise<
   const gathered = await annual(m, ticker);
   const rows = gathered.rows.slice(-2).map(({ end, label, revenue, eps, cfo, netIncome }) => ({ end, label, revenue, eps, cfo, netIncome }));
   const r = gathered.q ? quarterReport(gathered.q, gathered.rows) : null;
-  return { rows, ...(r ? { quarter: { points: r.points.slice(-1), om: r.om } } : {}) };
+  return { rows, cash3:gathered.cash3??unavailableCash(gathered.source), ...(r ? { quarter: { points: r.points.slice(-1), om: r.om } } : {}) };
 }
 
 /** zzz1300 — no results date anywhere: the latest quarter's end + 45 days (the Indian filing deadline), if that is past. */
@@ -259,7 +264,7 @@ async function labCardIn(m: LabMarket, t: string, fresh = false): Promise<LabCar
     currency: cur, unit,
     listedDays: typeof row?.ipoD === 'number' ? Math.floor(Date.now() / 86_400_000) - row.ipoD : null,
     stage: { st, weeks: row?.twWk ?? null, health: row?.twH ?? null, mrs: row?.mrs ?? null, rsR: row?.rsR ?? null, tt: row?.tt ?? null },
-    years, rows: ann.rows, fcf, trend, breakout: bo,
+    years, rows: ann.rows, cash3:ann.cash3??unavailableCash(ann.source), fcf, trend, breakout: bo,
     prices, ma: d ? maSeries(d.t, d.c) : [], rs, verdict: stage2Verdict(trend, rs, bo),
     record: rec, summary: labSummary(fcf, trend, st, typeof row?.tt === 'number' ? row.tt : null),
     sources: [ann.source, 'Stock screener snapshot (stage, RS rating, size)', `Daily prices (Yahoo / NSE), 10 years; ${idxName} for relative strength`],
