@@ -12,6 +12,9 @@ const agrees = (a: number, b: number) => Number(a.toPrecision(6)) === Number(b.t
 const validDay = (market: ScreenMarket, d: string) => !!d && asDate(day(d)) === d &&
   (isTradingDay(market, d) || (market === 'IN' && NSE_IPO_SPECIAL.some(x => x === d)));
 
+type Input = Pick<ScreenRow, 't' | 'sesC' | 'sesD' | 'scan' | 'scanPx' | 'scanAt' | 'scanLive' | 'scanM' |
+  'pxConflict' | 'ema200' | 'ema50' | 'cc' | 'ipoCross' | 'ipoD' | 'avwapIpo' | 'avwapIpoD' | 'avwapIpoSt'>;
+
 /** Snapshot-only. Price quotes can be live or lag the indicators, so never
  * compare row.px, the snapshot build time, or a quote timestamp to a level. */
 export function completedLevels(rows: readonly Input[], market: ScreenMarket, session: string,

@@ -12,6 +12,3 @@ export function matchLevel([, close, long, short, vwap]: LevelRow) {
   const ipo = above(vwap);
   return { ema200, ema50, ipo, pass: ema200 || ema50 || ipo };
 }
-
-type Input = Pick<ScreenRow, 't' | 'sesC' | 'sesD' | 'scan' | 'scanPx' | 'scanAt' | 'scanLive' | 'scanM' |
-  'pxConflict' | 'ema200' | 'ema50' | 'cc' | 'ipoCross' | 'ipoD' | 'avwapIpo' | 'avwapIpoD' | 'avwapIpoSt'>;
