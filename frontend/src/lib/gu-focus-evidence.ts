@@ -7,7 +7,7 @@ import {rollingEnd} from './guidance-fiscal';
 const yearOf=(s:string)=>/\b(FY|CY)\s*['’]?(?:20)?(\d{2})\b/i.exec(s);
 const missing='The quote does not support the stated target.';
 const numbers=(s:string)=>Array.from(s.replace(/,/g,'').matchAll(/\d+(?:\.\d+)?/g),x=>Number(x[0]));
-const ambition=/\b(?:aspir\w+|ambitions?|potential|wish list|dream|would like to|subject to (?:the )?(?:merger|acquisition)|if (?:the )?(?:merger|acquisition))\b/i;
+const ambition=/\b(?:aspir\w+|ambitions?|potential|wish list|dream|would like to(?!\s+(?:reiterate|reaffirm|confirm)\b)|subject to (?:the )?(?:merger|acquisition)|if (?:the )?(?:merger|acquisition))\b/i;
 const date=(d:string)=>/^20\d\d-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
 
 function endOfTerm(r:AiCheckResult,day:string){
@@ -52,7 +52,10 @@ export function focusHold(r:AiCheckResult,now:Date):string|null{
   if(r.growthHow==='STATED'){
     const rates=Array.from(q.replace(/,/g,'').matchAll(/(\d+(?:\.\d+)?)\s*(?:%|percent|per cent)?\s*(?:(?:to|[-–—])\s*(\d+(?:\.\d+)?)\s*)?(?:%|percent|per cent)/gi));
     const supported=rates.some(x=>Number(x[1])===lo&&Number(x[2]??x[1])===hi);
-    if(!supported||/\b(?:stake|contribution|utili[sz]ation|market share|margin of)\b/i.test(q))return missing;
+    const explicitSales=r.metric==='REVENUE'&&rates.some(x=>Number(x[1])===lo&&Number(x[2]??x[1])===hi&&
+      /^\s*(?:year.on.year\s+)?(?:revenue|sales) growth\b/i.test(x.input!.slice(x.index!+x[0].length)));
+    if(!supported||/\b(?:stake|contribution|utili[sz]ation|market share)\b/i.test(q)||
+      (!explicitSales&&/\bmargin of\b/i.test(q)))return missing;
   }else{
     const base=yearOf(r.baseText??''),years=r.years??1;
     if(!base||!term[0]||term[0]-(2000+Number(base[2]))!==years||

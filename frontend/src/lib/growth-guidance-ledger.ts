@@ -1,7 +1,7 @@
 // zzz846 — Growth Guidance ledger (KV). Server-only. Public company data only, never holdings.
 // key `growth-guidance-ledger:v1:<market>:<TICKER>`, 400-day TTL. APPEND-ONLY: an existing entry is never changed or removed
 // (only the oldest are trimmed when the bounded size is exceeded). Idempotent by entry key (document id | metric | period).
-import { kvSet, kvGet, kvMGet } from '@/lib/kv';
+import { kvSet, kvGet, kvGetStrict, kvMGet } from '@/lib/kv';
 import type { GgStoredEntry } from './growth-guidance';
 
 export const GG_LEDGER_TTL_S = 400 * 24 * 3600;
@@ -70,13 +70,23 @@ export async function writeGgLedgers(byTicker: Map<string, GgStoredEntry[]>, exi
 import { mergeStored, type GuStoredDoc, type GuStoredPoint } from './guidance-universe';
 export const GU_TTL_S = 400 * 24 * 3600;
 export const guUniverseKey = (market: GgLedgerMarket) => `guidance-universe:v1:${market}`;
+/** Only a confirmed missing key can start a new market ledger. A failed
+ * read or an unsupported version must not be merged as an empty market. */
+export function validGuStored(v: GuStoredDoc | null | undefined, market: GgLedgerMarket): v is GuStoredDoc {
+  return !!v && v.v === 1 && typeof v.hash === 'string' && Array.isArray(v.rows) &&
+    v.rows.every(r => r?.market === market && typeof r.key === 'string' && !!r.key &&
+      typeof r.slot === 'string' && !!r.slot && typeof r.period === 'string' && !!r.src);
+}
 export async function readGuStored(market: GgLedgerMarket): Promise<GuStoredDoc | null> {
-  try { const v = await kvGet<GuStoredDoc>(guUniverseKey(market)); return v && v.v === 1 && Array.isArray(v.rows) ? v : null; } catch { return null; }
+  const v = await kvGetStrict<GuStoredDoc>(guUniverseKey(market));
+  if (v !== null && !validGuStored(v, market)) throw new Error('Invalid stored guidance for ' + market);
+  return v;
 }
 /** Merges `fresh` into the stored universe and writes only when something changed. Returns true when a write happened. */
 export async function writeGuStored(market: GgLedgerMarket, fresh: GuStoredPoint[], now: Date, existing?: GuStoredDoc | null): Promise<boolean> {
   try {
     const cur = existing === undefined ? await readGuStored(market) : existing;
+    if (cur !== null && !validGuStored(cur, market)) return false;
     const { doc, changed } = mergeStored(cur, fresh.filter((r) => r.market === market), now);
     if (!changed) return false;
     await kvSet(guUniverseKey(market), doc, GU_TTL_S); return true;

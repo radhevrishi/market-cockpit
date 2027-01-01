@@ -6,6 +6,7 @@ import type { GuChange, GuGuidancePoint, GuidanceEvent, GuMetric, GuReviewItem }
 import { sectorMeasure, eventSource, filingStamp, adjacentGrowthRange, groupRevision, OUTCOME, comparisonIssue, currencyOf, evidence, isRangeEqual, lineBasis, metricName, periodLabel, previousInCurrentUnits, repeated, sameGuide, scopeOf, statedYoy, unitOf } from './comparison';
 export { sameGuide } from './comparison';
 import { REPEAT_DAYS } from './config';
+import { uniqueDisclosures } from './identity';
 import type { GbChange, GbFlag, GbKind, GbMarket, GbRecord } from './types';
 
 export const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -60,10 +61,26 @@ export function toChange(c0: GuChange,market?:GbMarket,date?:string): GbChange |
   // bp improvement in its source units. Never relabel a percentage level.
   const quotedBps=!!review&&c.metric==='OP_MARGIN'&&Array.from(evidence(c.after).matchAll(/(\d+(?:\.\d+)?)\s*(?:bps?|basis points?)\b/gi)).some(x=>Number(x[1])===a[1]);
   const comparableUnits=!c.before||currencyOf(c.before)===currencyOf(c.after)&&c.before.isGrowthRate===pct;
-  return { m:c.metric,name,per:label,b:quotedBps||!comparableUnits?null:b,a,cur:currencyOf(c.after),u:quotedBps?'bps':unitOf(c.after),pct:pct&&!quotedBps,
+  return correctBankTarget({ m:c.metric,name,per:label,b:quotedBps||!comparableUnits?null:b,a,cur:currencyOf(c.after),u:quotedBps?'bps':unitOf(c.after),pct:pct&&!quotedBps,
     basis:lineBasis(c.after),scope:scopeOf(c.after),yoy:statedYoy(c.after),
     quote:evidence(c.after).slice(0,500),priorQuote:(c.before?.raw||'').replace(/\s*\((?:earlier guidance:|reiterated:)[^)]*\)\s*$/i,'').slice(0,500),
-    ...(review?{review}:{}),...diff };
+    ...(review?{review}:{}),...diff });
+}
+// Older banking extracts tagged a projected NIM level as revenue growth.
+// Preserve each target quarter. Neither a sales growth rate nor its effect
+// on sales may be inferred from a bank's interest spread.
+function correctBankTarget(c:GbChange):GbChange{
+  if(c.m!=='REVENUE_GROWTH'||!c.pct||!c.quote||
+     !/\b(?:NIM|net interest margins?)\b/i.test(c.quote)||
+     /\b(?:sales|revenue|turnover|top[- ]?line)\b/i.test(c.quote))return c;
+  const fixed:GbChange={...c,m:'OTHER',name:'Net interest margin',yoy:false,e:null};
+  return c.b?asReview(fixed,'Check whether both targets refer to net interest margin'):fixed;
+}
+export function repairBankTargets<T extends GbRecord>(r:T):T{
+  const ch=r.ch.map(correctBankTarget);
+  if(!ch.some((c,i)=>c!==r.ch[i]))return r;
+  const paired=ch.some((c,i)=>c!==r.ch[i]&&c.b);
+  return {...r,ch,...(paired&&r.k!=='UNSURE'?{k:'UNSURE',review:[...(r.review??[]),'Verify prior bank margin target']}:{})};
 }
 /** A directional range must move at least one endpoint and not reverse the other. */
 export const moved = (c: GbChange) => !!c.b && !c.review && isNum(c.d) && c.d!==0
@@ -269,7 +286,7 @@ function linkTarget(r:GbRecord,c:GbChange,last:{guide:GbChange;prev:GbRecord}|un
 
 // The persisted extraction queue also contains pre-normalised first
 // statements. Refresh their labels without re-reading the underlying PDFs.
-function identifyFirst(c:GbChange):GbChange {
+export function identifyFirst(c:GbChange):GbChange {
   if(c.m!=='OTHER'||c.b||!c.quote)return c;
   const name=sectorMeasure(c.quote);
   if(!name||(c.name!==name&&c.name!=='Other measure'&&c.name!=='Credit growth'))return c;
@@ -284,7 +301,8 @@ function identifyFirst(c:GbChange):GbChange {
 export function tidy(list: readonly GbRecord[]): { rows: GbRecord[]; repeats: number; fixed: number } {
   let repeats=0,fixed=0;
   const by = new Map<string,GbRecord[]>(),rows:GbRecord[]=[];
-  for(const item of list){
+  for(const raw of list){
+    const item=repairBankTargets(raw);
     const r=item.k==='INITIATE'?{...item,ch:item.ch.map(identifyFirst)}:item;
     const key=r.m+':'+r.t.toUpperCase();
     if(!by.has(key)) by.set(key,[]);
@@ -358,7 +376,7 @@ export function tidy(list: readonly GbRecord[]): { rows: GbRecord[]; repeats: nu
     }
     rows.push(...kept);
   }
-  return {rows,repeats,fixed};
+  return {rows:uniqueDisclosures(rows),repeats,fixed};
 }
 
 type Shape = Pick<GbChange, 'cur' | 'u' | 'pct'>;

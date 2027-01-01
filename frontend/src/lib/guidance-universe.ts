@@ -605,12 +605,12 @@ export function itemsFromExtracted(results: GuidanceExtractResult[] | null | und
 /** Pure: the next stored document. Same slot (market|entity|metric|period) is replaced by the fresh point; expired slots are dropped; bounded; newest first. Returns changed=false when nothing differs (idempotent write). */
 export function mergeStored(existing: GuStoredDoc | null | undefined, fresh: GuStoredPoint[], now: Date, asOf = now.toISOString()): { doc: GuStoredDoc; changed: boolean } {
   const bySlot = new Map<string, GuStoredPoint>();
-  for (const r of existing?.rows || []) {
-    if (!r?.slot) continue;
-    const e = periodEnd(r.period, r.market, r.src?.date).end; if (e && e.getTime() < now.getTime()) continue;
+  // Use the same fiscal end and reporting lag as the active universe. A
+  // calendar rollover alone does not expire every US fiscal-year target.
+  for (const r of [...(existing?.rows || []), ...fresh]) {
+    if (!r?.slot || periodStatusOf(r.period, r.pkind, r.market, r.src?.date, now, r.statement).status === 'EXPIRED') continue;
     bySlot.set(r.slot, r);
   }
-  for (const r of fresh) bySlot.set(r.slot, r);
   const rows = Array.from(bySlot.values()).sort((a, b) => (b.src.date || '').localeCompare(a.src.date || '') || a.key.localeCompare(b.key)).slice(0, GU_MAX_STORED);
   const h = hash(rows.map((r) => r.key).sort().join(','));
   return { doc: { v: 1, asOf, hash: h, rows }, changed: h !== existing?.hash };

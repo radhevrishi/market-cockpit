@@ -1,7 +1,8 @@
 'use client';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import { hiddenKeys,hiddenId,HIDDEN_RULES } from '@/lib/command-center/hidden-view';
-import { IPO_SCREEN, isIpoWinner } from '@/lib/screener/ipo-winner-route';
+import {parseStars} from '@/lib/command-center/screen-favorites';
+import { IPO_SCREEN } from '@/lib/screener/ipo-winner-route';
 export type ScreenChoice={id:string;name:string;group:string;num?:string;hint?:string;live?:boolean;run:()=>void};
 const normalize=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 // Keep existing per-market IDs, including screens loaded asynchronously.
@@ -16,7 +17,7 @@ const shortNames:Record<string,string>={
 };
 const storage='mc:screen-finder:v1:';
 function load(key:string):string[]{
-  try{const x=JSON.parse(localStorage.getItem(storage+key)||'[]');return Array.isArray(x)?[...new Set(x.filter(v=>typeof v==='string').map(id=>isIpoWinner(id)?IPO_SCREEN:id))]:[]}catch{return []}
+  try{return parseStars(localStorage.getItem(storage+key))}catch{return []}
 }
 export default function ScreenFinder({choices,current,market,title,open,show,quick}:{
   choices:ScreenChoice[];current:string;market:string;title:string;open:boolean;show:(v:boolean)=>void;quick:string[];
@@ -28,8 +29,8 @@ export default function ScreenFinder({choices,current,market,title,open,show,qui
     const reload=()=>{setStars(load(market+'-stars'));setRecent(load(market+'-recent'))};
     const timer=setTimeout(reload,0);
     const sync=(e:StorageEvent)=>{if(!e.key||e.key.startsWith(storage+market+'-'))reload()};
-    window.addEventListener('storage',sync);
-    return ()=>{clearTimeout(timer);window.removeEventListener('storage',sync)};
+    window.addEventListener('storage',sync);window.addEventListener('mc:vault:restored',reload);
+    return ()=>{clearTimeout(timer);window.removeEventListener('storage',sync);window.removeEventListener('mc:vault:restored',reload)};
   },[market]);
   useEffect(()=>{
     const el=ref.current;
@@ -38,7 +39,7 @@ export default function ScreenFinder({choices,current,market,title,open,show,qui
     return ()=>{el.close()};
   },[open]);
   function save(key:string,ids:string[]){
-    try{localStorage.setItem(storage+market+key,JSON.stringify(ids))}catch{warn(true)}
+    try{localStorage.setItem(storage+market+key,JSON.stringify(ids));if(key==='-stars')window.dispatchEvent(new Event('mc:screen-stars'))}catch{warn(true)}
   }
   const options=useMemo(()=>Array.from(new Map([...choices].reverse().map(c=>[c.id,c] as const)).values()).reverse(),[choices]);
   const index=useMemo(()=>open?new Map(options.map(c=>[c.id,normalize([c.num,c.name,c.group,c.hint,c.live?'live':''].join(' '))])):null,[options,open]);

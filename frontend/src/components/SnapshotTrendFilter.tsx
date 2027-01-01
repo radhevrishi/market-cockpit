@@ -1,22 +1,43 @@
 'use client';
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {matchLevel,type LevelRow} from '@/lib/screener/match-level';
+
+import {lastCompletedSession} from '@/lib/exchange-calendar';
 
 type Market='IN'|'US';
 type Batch={market:Market;at:string;session:string;levels:LevelRow[]};
 const id=(market:Market,t:string)=>market+':'+t.toUpperCase();
 export const levelLabel='Above 200 EMA or IPO VWAP';
 
+// A failed poll is not a change of market. Preserve that market's latest
+// completed close, but never let yesterday's prices qualify after a new close.
+export function settleLevels(markets:Market[],responses:PromiseSettledResult<Batch>[],cache:Map<Market,Batch>,now:Date){
+  const failed:Market[]=[],saved:Market[]=[],sets:Batch[]=[];
+  markets.forEach((m,i)=>{
+    const result=responses[i],prior=cache.get(m),session=lastCompletedSession(m,now);
+    if(result?.status==='fulfilled'&&result.value.market===m&&result.value.session===session&&
+      !(prior?.session===session&&Date.parse(result.value.at)<Date.parse(prior.at))){
+      cache.set(m,result.value);
+      sets.push(result.value);
+    }else if(prior?.session===session){
+      saved.push(m);sets.push(prior);
+    }else{
+      cache.delete(m);failed.push(m);
+    }
+  });
+  return {sets,failed,saved};
+}
 export function usePriceLevels(active:boolean,market:Market|'ALL'){
   const [attempt,retry]=useState(0);
-  const [data,setData]=useState<{key:string;sets:Batch[];failed:string[]}>();
-  const key=market+':'+attempt;
+  const [data,setData]=useState<{key:string;sets:Batch[];failed:string[];saved:string[]}>();
+  const batches=useRef(new Map<Market,Batch>());
+  const key=market;
   if(!active&&data)setData(undefined);
   useEffect(()=>{
-    if(!active)return;
+    if(!active){batches.current.clear();return;}
     const ctrl=new AbortController();
     const markets:Market[]=market==='ALL'?['IN','US']:[market];
-    const cache=new Map<Market,Batch>();
+    const cache=batches.current;
     let running=false;
     const read=async()=>{
       if(running||ctrl.signal.aborted||document.visibilityState==='hidden')return;
@@ -31,12 +52,10 @@ export function usePriceLevels(active:boolean,market:Market|'ALL'){
         if(body.market!==m||!/^\d{4}-\d\d-\d\d$/.test(body.session)||!Array.isArray(body.levels)||!body.levels.length||
           body.levels.some(row=>!Array.isArray(row)||row.length!==5||typeof row[0]!=='string')||
           new Set(body.levels.map(row=>id(m,row[0]))).size!==body.levels.length)throw Error();
-        cache.set(m,body);
         return body;
       }));
       running=false;
-      if(!ctrl.signal.aborted)setData({key,sets:settled.flatMap(s=>s.status==='fulfilled'?[s.value]:[]),
-        failed:markets.filter((_,i)=>settled[i].status==='rejected')});
+      if(!ctrl.signal.aborted)setData({key,...settleLevels(markets,settled,cache,new Date())});
     };
     void read();
     const interval=setInterval(read,300000);
@@ -71,7 +90,7 @@ export function usePriceLevels(active:boolean,market:Market|'ALL'){
       const detail=[s.session,'Close '+fmt(close),long?'200 EMA '+fmt(long):short?'50 EMA '+fmt(short):'',vwap?'IPO VWAP '+fmt(vwap):''].filter(Boolean).join(' · ');
       map.set(id(s.market,t),{label,detail});
     }
-    return {active,explain,loading:active&&!current,failed:current?.failed??[],unknown,
+    return {active,explain,loading:active&&!current,failed:current?.failed??[],saved:current?.saved??[],unknown,
       sessions:current?.sets.map(s=>s.market+' '+s.session).join(' · '),retry:()=>retry(n=>n+1),
       pass:(m:Market,t:string)=>!active||map.has(id(m,t)),read:(m:Market,t:string)=>map.get(id(m,t))};
   },[active,data,key]);
@@ -83,6 +102,7 @@ export function LevelControl({levels,toggle}:{levels:Levels;toggle:()=>void}){
     {levels.active&&<>
       <span>Last close above either line. For listings with 50–199 sessions, the 50 EMA replaces the 200 EMA.</span>
       <span role="status">{levels.loading?'Checking closing prices…':levels.sessions}{!!levels.unknown&&' · '+levels.unknown+' market listings without usable levels'}</span>
+      {!!levels.saved?.length&&<span role="alert">{levels.saved.join(', ')} refresh failed. Showing the saved close for the same session. <button type="button" onClick={levels.retry}>Retry</button></span>}
       {!!levels.failed.length&&<span role="alert">{levels.failed.join(', ')} levels unavailable. <button type="button" onClick={levels.retry}>Retry</button></span>}
     </>}
   </div>;

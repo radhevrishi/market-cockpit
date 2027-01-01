@@ -196,7 +196,7 @@ export function rawFromHtml(html: string, s: InSchedules = {}): InRaw {
     price: fin(top.price) ? top.price : null, mcapCr: fin(top.marketCapCr) ? top.marketCapCr : null, roce: Number.isFinite(roce) ? roce : null,
     T: {
       q: trim(parseSection(html, 'quarters'), PL_ROWS), a: trim(parseSection(html, 'profit-loss'), PL_ROWS_A), bs: trim(parseSection(html, 'balance-sheet'), BS_ROWS),
-      cf: trim(parseSection(html, 'cash-flow'), ['cash from operating activity', 'cash from investing activity']), r: trim(parseSection(html, 'ratios'), ['roce %', 'working capital days', 'debtor days', 'inventory days', 'days payable', 'cash conversion cycle']),
+      cf: trim(parseSection(html, 'cash-flow'), ['cash from operating activity', 'cash from investing activity', 'free cash flow']), r: trim(parseSection(html, 'ratios'), ['roce %', 'working capital days', 'debtor days', 'inventory days', 'days payable', 'cash conversion cycle']),
     },
     cogsQ: cogsPct(s.expQ), cogsA: cogsPct(s.expA), cash: sched(s.otherAssets, 'Cash Equivalents'),
     ann,

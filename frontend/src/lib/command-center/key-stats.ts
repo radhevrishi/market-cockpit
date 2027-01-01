@@ -1,7 +1,8 @@
 // zzz1321 — the Command Center's key-numbers strip for the chosen stock: what a decision needs at a glance (TradingView shows these
 // in its data window / symbol info). All from the screener snapshot row (live price laid over while the market is open). Pure.
 import type { ScreenRow } from '@/lib/screener/types';
-import { ruleOf40Usable } from '@/lib/screener/pine';
+import {chartQuality} from './chart-quality';
+import type {ChartFilingFigures} from './chart-fundamentals';
 
 export interface KeyStat { k: string; v: string; tone?: 'good' | 'bad' | 'warn'; tip?: string; /** zzz1325 — 'fund' = fundamentals row */ g?: 'fund' }
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -17,7 +18,7 @@ function dayText(d: number): string {
 }
 const STAGE: Record<number, string> = { 1: '1 · base', 2: '2 · uptrend', 3: '3 · topping', 4: '4 · downtrend' };
 
-export function keyStats(r: ScreenRow, m: 'US' | 'IN', rs: number | null, now: Date = new Date()): KeyStat[] {
+export function keyStats(r: ScreenRow, m: 'US' | 'IN', rs: number | null, now: Date = new Date(), lab?:ChartFilingFigures|false): KeyStat[] {
   const a = r as any;
   const out: KeyStat[] = [];
   if (fin(r.chg)) out.push({ k: 'Today', v: pct(r.chg, 2), tone: r.chg >= 0 ? 'good' : 'bad' });
@@ -61,24 +62,14 @@ export function keyStats(r: ScreenRow, m: 'US' | 'IN', rs: number | null, now: D
   F('OPM', fin(opm) ? `${opm.toFixed(0)}%${opmMove != null && Math.abs(opmMove) >= 0.5 ? ` (${opmMove > 0 ? '+' : ''}${opmMove.toFixed(1)} pt)` : ''}` : null,
     fin(opm) ? (opmMove != null && opmMove <= -1 ? 'warn' : opm >= 15 ? 'good' : opm < 0 ? 'bad' : undefined) : undefined,
     fin(r.opmTTM) ? 'Operating margin, last 4 quarters (change vs the last full year in brackets)' : 'Operating margin, latest full year');
-  // Require a known, reasonably recent fiscal end before showing a cash-flow figure.
-  // Never combine a current revenue growth rate with an obsolete FCF margin.
-  const recent = (end: unknown) => {
-    if (typeof end !== 'string') return false;
-    const t = Date.parse(end);
-    return Number.isFinite(t) && t <= now.getTime() && now.getTime() - t <= 456 * DAY;
-  };
-  const ttmFcf = fin(a.fcfmT) && recent(a.fcfmTAt);
-  const fyFcf = fin(a.fcfmTTM) && recent(a.fcfmAt);
-  const fcf = ttmFcf ? a.fcfmT : fyFcf ? a.fcfmTTM : null;
-  mg('FCF margin', fcf, 10, 0, ttmFcf ? 'FCF margin, trailing 12 months' : fyFcf ? 'FCF margin, latest full year' : 'FCF unavailable or fiscal period stale');
-  mg('ROCE', fin(a.roceTTM) ? a.roceTTM : a.roceFY, 20, 8, 'Return on capital employed');
-  mg('ROE', fin(a.roeTTM) ? a.roeTTM : a.roeFY, 18, 5, 'Return on equity');
-  const r40 = fin(fcf) && fin(r.revQYoY) && ruleOf40Usable(r.revQYoY, fcf) ? fcf + r.revQYoY : null;
-  F('Rule of 40', r40 != null ? r40.toFixed(0) : null, r40 != null ? (r40 >= 40 ? 'good' : r40 < 20 ? 'bad' : undefined) : undefined, 'Quarterly revenue growth + FCF margin');
+  // The detailed panel and the chart strip use the same reported inputs.
+  const quality=chartQuality(m,r,lab,now);
+  for (const [k,s] of [['FCF margin',quality.fcf],['ROCE',quality.roce],['ROE',quality.roe],['Rule of 40',quality.rule]] as const) {
+    F(k,s.v,s.tone,s.tip);
+  }
   F('P/E', fin(a.pe) ? a.pe.toFixed(0) : null, fin(a.pe) && a.pe > 80 ? 'warn' : undefined, 'Price ÷ last 4 quarters\' earnings (none for loss-makers)');
   F('P/S', fin(r.ps) ? r.ps.toFixed(1) : null, fin(r.ps) && r.ps > 15 ? 'warn' : undefined, 'Price ÷ last 4 quarters\' sales');
-  F('Debt / equity', fin(r.de) ? (r.de >= 50 ? 'n/m' : r.de.toFixed(2)) : null, fin(r.de) ? (r.de > 1 ? 'bad' : r.de <= 0.3 ? 'good' : undefined) : undefined, 'Latest quarter');
+  F('Debt / equity',quality.de.v,quality.de.tone,quality.de.tip);
   if (m === 'IN') F('Promoter', fin(a.prom) ? `${a.prom.toFixed(0)}%` : null, fin(a.prom) && a.prom < 30 ? 'warn' : undefined, 'Promoter holding, latest quarter');
   if (fin(a.earnD)) {
     const ago = Math.round(now.getTime() / DAY - a.earnD);

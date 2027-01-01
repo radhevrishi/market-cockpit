@@ -1,0 +1,90 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {indiaChartInputs} from '../company-lab/chart-india';
+import {rawFromHtml} from '../screener/in-assemble';
+import type {ScreenRow} from '../screener/types';
+import {chartFundamentals,type ChartFilingFigures} from '../command-center/chart-fundamentals';
+import {chartQuality} from '../command-center/chart-quality';
+import {keyStats} from '../command-center/key-stats';
+
+const now=new Date('2027-01-02T00:00:00Z');
+const rows=(id:string,data:Array<Array<string|number>>)=>'<section id="'+id+'">'+data.map(line=>'<tr>'+line.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')+'</section>';
+const source=rows('quarters',[['','Sep 2025','Dec 2025','Mar 2026','Jun 2026','Sep 2026'],['Sales',100,86,98,113,135]])+
+  rows('profit-loss',[['','Mar 2025','Mar 2026','TTM'],['Sales',390,500,680]])+
+  rows('balance-sheet',[['','Mar 2026','Sep 2026'],['Equity Capital',20,20],['Reserves',170,180],['Borrowings',40,50]])+
+  rows('cash-flow',[['','Mar 2025','Mar 2026'],['Cash from Operating Activity',100,180],['Cash from Investing Activity',-30,-150],['Free Cash Flow',60,50]])+
+  rows('ratios',[['','Mar 2025','Mar 2026'],['ROCE %','11%','18%']]);
+const india=(html=source):ChartFilingFigures=>({rows:[],indiaChart:indiaChartInputs(rawFromHtml(html),'consolidated')});
+const stock=(change:Partial<ScreenRow>={})=>({q:'Sep 2026',revQYoY:35,roeTTM:17.2,roceTTM:18,fcfmTTM:6,fcfmAt:'Mar 2026',r40:41,...change} as ScreenRow);
+test('reported Indian free cash flow survives the compact parser and matches the fiscal sales column',()=>{
+  const data=india(),row=stock();
+  assert.equal(data.indiaChart?.growth?.end,'2026-09-30');
+  assert.equal(data.indiaChart?.fcf?.end,'2026-03-31');
+  const metrics=chartFundamentals(row,data,'IN',now).slice(5,9);
+  assert.deepEqual(metrics.map(x=>x.v),['0.25×','45.0%','17.2%','18.0%']);
+  assert.ok(metrics.every(x=>x.quality&&x.tip?.includes('Screener.in')));
+  assert.match(metrics[1].tip!,/Sep 2026.*35\.0%.*10\.0%.*45\.0%.*₹50 Cr.*₹500 Cr.*Mar 2026/);
+  assert.equal(metrics[3].k,'ROCE · FY');
+  assert.equal(keyStats(row,'IN',null,now,data).find(x=>x.k==='Rule of 40')?.v,'45.0%');
+});
+test('Indian proxy, mixed bases, shortened years, duplicate periods and semiannual reports cannot satisfy the rule',()=>{
+  const row=stock();
+  assert.equal(chartQuality('IN',row,false,now).rule.v,'—');
+  for(const html of [source.replace('Free Cash Flow','Other cash flow'),
+    source.replace('Mar 2025','Dec 2025'),source.replace('Mar 2025','Mar 2026'),
+    source.replace('Mar 2026</td></tr><tr><td>Cash from','Mar 2026 (S)</td></tr><tr><td>Cash from'),
+    source.replace('Dec 2025','Mar 2026'),source.replace('Sep 2025','Jun 2025'),
+    source.replace('500</td>','0</td>')]){
+    assert.equal(chartQuality('IN',row,india(html),now).rule.v,'—');
+  }
+  assert.equal(chartQuality('IN',row,india(),new Date('2028-01-02')).rule.v,'—');
+});
+test('US quarterly sales plus matching trailing margin, then separately identified full-year fallback',()=>{
+  const row=stock({q:'Q3 2026',fcfmT:13,fcfmTAt:'2026-09-30',fcfmAt:'2025-12-31',opmTTM:12,de:0.14});
+  const read=(x:Partial<ScreenRow>={})=>chartQuality('US',{...row,...x},undefined,now);
+  assert.deepEqual([read().rule.v,read().de.v,read().roe.v,read().roce.v],['48.0%','0.14×','17.2%','18.0%']);
+  assert.match(read().rule.tip!,/SEC filings.*Q3 2026.*TTM.*2026-09-30.*capex/);
+  assert.equal(read({fcfmTAt:'2026-03-31'}).rule.v,'41.0%');
+  assert.equal(read({fcfmTAt:'2026-03-31'}).rule.k,'Rule of 40 · FY FCF');
+  assert.equal(read({fcfmTAt:'2026-03-31',fcfmAt:'2023-12-31'}).rule.v,'—');
+  assert.equal(read({fcfmTAt:'2027-03-31',fcfmAt:undefined}).rule.v,'—');
+  assert.equal(read({opmTTM:null,roceFY:31}).roce.k,'ROCE · FY');
+  assert.equal(read({opmTTM:null}).roce.v,'—');
+  for (const patch of [{revQYoY:null,revAYoY:80},{revQYoY:301},{fcfmT:101},{q:'Q2 2024'},{q:'Q1 2027'}]){
+    assert.equal(read(patch).rule.v,'—');
+  }
+  assert.equal(read({revQYoY:0,fcfmT:0}).rule.v,'0.0%');
+});
+test('negative and unreported equity and debt do not become zero leverage',()=>{
+  assert.equal(chartQuality('IN',stock(),india(source.replace('170</td><td>180','170</td><td>-21')),now).de.v,'n/m');
+  assert.equal(chartQuality('IN',stock({de:0}),india(source.replace('Borrowings','Missing')),now).de.v,'—');
+  assert.equal(chartQuality('IN',stock(),india(source.replace('40</td><td>50','40</td><td>0')),now).de.v,'0.00×');
+  const read=(fields:Partial<ScreenRow>)=>chartQuality('US',stock({q:'Q3 2026',...fields}),undefined,now).de.v;
+  assert.equal(read({de:99}),'n/m');
+  assert.equal(read({de:0,approx:['de']}),'—');
+  assert.equal(read({de:0,etDebtEquity:0}),'0.00×');
+});
+test('filing fallback requires actual capex, matching annual sales and quarterly growth',()=>{
+  const data:ChartFilingFigures={rows:[{end:'2026-06-30',label:'FY2026',revenue:500,cfo:160,capex:110,eps:1,netIncome:90,debt:120,equity:400}],
+    quarter:{basis:'quarterly',points:[{e:'2026-09-30',label:'Sep 26',revYoY:32,rev:110,gm:null,om:null}],
+      om:{now:null,yearAgo:null,trend:'unknown',label:'Sep 26'}}};
+  assert.equal(chartQuality('US',null,data,now).rule.v,'42.0%');
+  assert.equal(chartQuality('US',null,data,now).de.v,'0.30×');
+  assert.equal(chartQuality('US',null,{...data,rows:[{...data.rows[0],capex:null}]},now).rule.v,'—');
+  assert.equal(chartQuality('US',null,{...data,quarter:{...data.quarter!,basis:'yearly'}},now).rule.v,'—');
+});
+test('lender exclusions are explicit and a negative return remains visible',()=>{
+  const result=chartQuality('IN',stock({cpN:'lender',roeTTM:-2}),india(),now);
+  assert.equal(result.rule.v,'—');
+  assert.match(result.rule.tip!,/financial/);
+  assert.equal(result.roce.v,'—');
+  assert.equal(result.roe.v,'-2.0%');
+});
+
+test('a different Indian reporting scope cannot fill missing metrics, or stand in for dated ROCE',()=>{
+  const data=india(source.replace('ROCE %','Prior ROCE %').replace('Borrowings','No debt row'));
+  const r=chartQuality('IN',stock({fundBasis:'standalone',de:0.21,roceFY:18}),data,now);
+  assert.deepEqual([r.de.v,r.roe.v,r.roce.v],['—','—','—']);
+  assert.equal(r.rule.v,'45.0%');
+  assert.equal(chartQuality('IN',stock({roceFY:18}),data,now).roce.v,'—');
+});

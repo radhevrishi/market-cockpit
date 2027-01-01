@@ -46,18 +46,27 @@ function CashDetails({ stat, loading }: { stat: ChartStat; loading: boolean }) {
 export function ChartFigures({ ticker, stats, loading }: { ticker: string; stats: ChartStat[]; loading: boolean }) {
   const [open, setOpen] = useState(false);
   const id = useId();
+  const [detail,setDetail]=useState<string|null>(null);
+  const focused=stats.find(x=>x.quality&&x.k===detail);
   const fy = stats.find(x => x.k === fyLabel);
   const three = stats.find(x => x.k === threeLabel);
   return <div className="mc-cc-stats mc-cc-chart-fund" aria-label={ticker + ' chart fundamentals'}>
     {stats.map(x => {
+      if (x.quality) return <button key={x.k} type="button" className="mc-cc-cash-pair mc-cc-quality" aria-expanded={focused===x}
+        aria-controls={id+'-quality'} onClick={()=>{setOpen(false);setDetail(focused===x?null:x.k)}}>
+        <Metric stat={x}/><span aria-hidden="true">{focused===x?'▴':'▾'}</span>
+      </button>;
       if (!fy || !three || (x !== fy && x !== three)) return <Metric stat={x} key={x.k} />;
       if (x === three) return null;
       return <button key={x.k} className="mc-cc-cash-pair" type="button" aria-expanded={open} aria-controls={id}
-        onClick={() => setOpen(v => !v)}>
+        onClick={() => {setDetail(null);setOpen(v => !v)}}>
         <Metric stat={fy} /><Metric stat={three} />
         <span aria-hidden="true">{open ? '▴' : '▾'}</span>
       </button>;
     })}
+    <section id={id+'-quality'} hidden={!focused} aria-live="polite" className="mc-cc-cash-detail">
+      {focused&&<><strong>{focused.k} · {focused.v}</strong><div>{focused.tip}</div></>}
+    </section>
     {loading && <small className="dim">Loading filings…</small>}
     {three && <section id={id} hidden={!open} className="mc-cc-cash-detail" aria-label={ticker + ' cash conversion'}>
       {open && <CashDetails stat={three} loading={loading} />}

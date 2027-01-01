@@ -283,14 +283,26 @@ function menuKeys(e: React.KeyboardEvent<HTMLDivElement>, close: () => void) {
   items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
 }
 
-export default function WatchlistPanel({ store, update, currentKey, onPick, navOverride, loading, prefetch }: {
+const ScanWatchlist = dynamic(() => import('./ScanWatchlist'), {
+  ssr:false,loading:()=> <div role="status" style={{padding:12}}>Opening screens…</div>,
+});
+type WatchlistProps = {
   store: WlStore | null; update: (fn: (s: WlStore) => WlStore) => void; currentKey: string; onPick: (m: Market, t: string, exchange?: string) => void;
   navOverride?: WatchlistNavOverride | null;
   /** the chart is loading the selected ticker (announced to screen readers with the selection) */
   loading?: boolean;
   /** zzz1010 — fetch these symbols' charts in the background (the rows next to the open one, most likely next first) */
   prefetch?: (items: Array<{ m: Market; t: string; x?: string }>) => void;
-}) {
+  onScanOpen?:()=>void;
+};
+export default function WatchlistPanel(props:WatchlistProps) {
+  const [source,setSource]=useState<string|null>(null);
+  if(source)return <ScanWatchlist initial={source} currentKey={props.currentKey} onClose={()=>setSource(null)}
+    onPick={it=>props.onPick(it.m,it.t,it.x)}/>;
+  return <ManualWatchlist {...props} openScan={id=>{props.onScanOpen?.();setSource(id)}}/>;
+}
+function ManualWatchlist({store, update, currentKey, onPick, navOverride, loading, prefetch, openScan}:WatchlistProps & {openScan:(id:string)=>void}) {
+
   const [editing, setEditing] = useState<{ list: string; key: string; symbol: string; text: string } | null>(null);
   const [flagFilter, setFlagFilter] = useState<Flag | null>(null);
   const [search, setSearch] = useState('');
@@ -689,6 +701,11 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
   return (
     <div ref={panelRef} className={`mcwl${compact ? ' mcwl-compact' : ''}${showExt ? ' mcwl-ext' : ''}`}>
       <style>{PANEL_CSS}</style>
+      <div className="mcwl-bar" style={{paddingBlock:5,borderBottom:'1px solid var(--mc-border-1)'}}>
+        <button type="button" className="mcwl-ib" aria-label="Command Center screens" onClick={()=>openScan('favorites')}
+          style={{fontWeight:650,flex:1,minWidth:0,textAlign:'left',color:'var(--mc-accent)'}}>★ Command Center screens</button>
+        <button type="button" className="mcwl-btn" aria-label="All Command Center screens combined" onClick={()=>openScan('all')}>All</button>
+      </div>
       {/* row 1 — list picker, add, menu */}
       <div className="mcwl-bar" style={{ paddingTop: 8, paddingBottom: 4, position: 'relative' }}>
         <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
@@ -703,6 +720,8 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
           </div>
           {listMenu && (
             <div className="mcwl-menu" role="menu" aria-label="Lists" style={{ left: 0, right: 'auto' }} onKeyDown={(e) => menuKeys(e, () => setListMenu(false))}>
+              <button type="button" role="menuitem" onClick={()=>openScan('favorites')}>★ Favourite screens</button>
+              <button type="button" role="menuitem" onClick={()=>openScan('all')}>All Command Center screens</button>
               {store.lists.map((l) => (
                 <button key={l.id} type="button" role="menuitemradio" aria-checked={l.id === list.id} onClick={() => { update((s) => ({ ...s, activeId: l.id })); setListMenu(false); }}
                   title={chartListSource(l).detail}

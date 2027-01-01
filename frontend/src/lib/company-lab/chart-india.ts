@@ -1,0 +1,35 @@
+import { annualColumns } from './cash-three';
+import type { InRaw } from '../screener/in-assemble';
+
+// These tables come from a single company page. Reject duplicate periods,
+// mismatched scopes and incomplete intervals before combining two series.
+const fin=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);
+type Column=NonNullable<NonNullable<ReturnType<typeof annualColumns>>[number]>;
+const stamp=(x:Column)=>Number(x.end.slice(0,4))*12+Number(x.end.slice(5,7));
+export function indiaChartInputs(raw:Pick<InRaw,'T'>,scope:unknown) {
+  const basis=scope==='consolidated'||scope==='standalone'?scope:'company accounts';
+  function series(key:keyof InRaw['T'],...labels:string[]) {
+    const table=raw.T?.[key];
+    const cols=labels.map(l=>annualColumns(table??undefined,l,basis)).filter(x=>x!=null);
+    if(cols.length!==1)return [];
+    return cols[0].map(x=>x&&x.basis===basis&&fin(x.value)&&cols[0].filter(y=>y?.end===x.end).length===1?x:null);
+  }
+  const last=(xs:(Column|null)[])=>xs.at(-1);
+  const a=series('a','sales','revenue'),q=series('q','sales','revenue');
+  const fy=last(a),current=last(q),prior=q.at(-5);
+  const year=fy&&a.at(-2)&&stamp(fy)-stamp(a.at(-2)!)===12?fy:null;
+  const fullQuarter=!!current&&!!prior&&q.slice(-5).every((x,i)=>x&&stamp(x)-stamp(prior)===i*3);
+  const growth=fullQuarter&&fin(current?.value)&&fin(prior?.value)&&prior.value>0 ?
+    {value:Math.round((current.value/prior.value-1)*1000)/10,end:current.end,label:current.label}:null;
+  const cash=last(series('cf','free cash flow'));
+  const fcf=year&&cash?.end===year.end&&fin(cash.value)&&fin(year.value)&&year.value>0?
+    {cash:cash.value,sales:year.value,end:year.end,label:year.label}:null;
+  const capital=last(series('bs','equity capital')),reserves=last(series('bs','reserves')),debt=last(series('bs','borrowings','borrowing'));
+  const balance=capital&&reserves?.end===capital.end&&debt?.end===capital.end&&
+    fin(capital.value)&&fin(reserves.value)&&fin(debt.value)&&debt.value>=0?
+    {equity:capital.value+reserves.value,debt:debt.value,label:capital.label,end:capital.end}:null;
+  const reported=last(series('r','roce %'));
+  const roce=year&&reported?.end===year.end&&fin(reported.value)?{value:reported.value,label:year.label,end:year.end}:null;
+  return {basis,growth,fcf,balance,roce};
+}
+export type IndiaChartInputs=ReturnType<typeof indiaChartInputs>;
