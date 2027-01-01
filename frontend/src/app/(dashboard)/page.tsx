@@ -89,6 +89,7 @@ import LazyPanel, { useNearViewport } from '@/components/LazyPanel';
 import { moveItem, mergeFavOrder, FAV_LONG_PRESS_MS } from '@/lib/home-tools';   // zzz1065 — favourites order
 import { HomeStatusStrip } from './_home/HomeStatusStrip';   // zzz1065 — status strip first
 import { ToolsDrawer } from './_home/ToolsDrawer';
+import { readIndia } from './_home/book-read';
 import MorningBrief from './_home/MorningBrief';   // zzz1363 — morning start
 import AllocationSignals from './_home/AllocationSignals';
 import { usePhone } from '@/lib/use-phone';
@@ -1266,7 +1267,7 @@ function LegacyHome() {
       // PATCH zzz103 — same 30s → 60s bump for portfolio/sector quotes fetch
       // zzz855 — same URL as the Movers fetch above → joins that request (was a
       // second, cache-busted ~1.16 MB download of the identical universe).
-      safeDiag<any>(HOME_QUOTES_INDIA_URL, 60_000, TTL_QUOTES).then(({ data: j }) => {
+      Promise.all([safeDiag<any>(HOME_QUOTES_INDIA_URL, 60_000, TTL_QUOTES), readIndia()]).then(([{ data: j }, portfolio]) => {
         if (cancelled) return;
         const stocks: any[] = j?.stocks || [];
         const byTicker = new Map<string, any>();
@@ -1276,8 +1277,8 @@ function LegacyHome() {
         }
 
         // Portfolio P&L
-        let portfolioHoldings: any[] = [];
-        try { portfolioHoldings = JSON.parse(localStorage.getItem('mc_portfolio_holdings') || '[]') || []; } catch {}
+        const portfolioHoldings = (portfolio ?? []).map(h => ({symbol:h.sym, quantity:h.qty, entryPrice:h.cost}));
+        setData(d => d.portfolioPnl ? {...d, portfolioPnl: undefined} : d);
         if (portfolioHoldings.length > 0) {
           let totalEntry = 0, totalCurrent = 0, covered = 0;
           let best = { ticker: '', pct: -Infinity };

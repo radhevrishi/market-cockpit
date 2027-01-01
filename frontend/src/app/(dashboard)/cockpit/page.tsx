@@ -16,7 +16,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import NavLink from '@/components/NavLink';   // zzz1052 — prefetch on hover / focus / press, not on scroll-into-view
-import { getPortfolioMap } from '@/lib/portfolio-overlay';
+import { readIndia, readUs } from '../_home/book-read';
 import { getTechBuyZone } from '@/lib/tech-entries';
 import { diffNew, markSeen, getDismissed, dismiss, clearDismissed } from '@/lib/seen-store';
 import { logSignals } from '@/lib/signal-log'; // zzz524 — feed the Signal Scoreboard
@@ -109,7 +109,7 @@ export default function CockpitPage() {
   const [loading, setLoading] = useState(true);
   const [signals, setSignals] = useState<Signal[]>([]);
   const [newIds, setNewIds] = useState<Set<string>>(new Set());
-  const [counts, setCounts] = useState({ held: 0, bench: 0 });
+  const [counts, setCounts] = useState({ held: 0, bench: 0, incomplete: false });
   const [notify, setNotify] = useState(false);
   const [builtAt, setBuiltAt] = useState<string>('');
   const [mkt, setMkt] = useState<'ALL' | 'IN' | 'US'>('ALL');   // zzz1300 — India / USA / both
@@ -129,37 +129,29 @@ export default function CockpitPage() {
     setLoading(true);
     const sig: Signal[] = [];
 
-    // ── Read local stores ────────────────────────────────────────────────
-    let heldMap = new Map<string, any>();
-    try { heldMap = getPortfolioMap(); } catch { /* */ }
-    const held = new Set(Array.from(heldMap.keys()).map(norm));
-    await benchCurrent();   // zzz1456 — a device that has not opened the Conviction pages still gets the season's list
+    const presetOn = presetRef.current;
+    const [india, usa, pIn, pUs] = await Promise.all([
+      readIndia(), readUs(), presetOn ? fetchPicks('IN') : null, presetOn ? fetchPicks('US') : null, benchCurrent()
+    ]);
+    if (!aliveRef.current || run !== runRef.current) return;
+    const held = new Set((india ?? []).map(h => norm(h.sym)));
+    const heldUs = new Set((usa ?? []).map(h => norm(h.sym)));
     let bench: any[] = [];
     try { bench = getConvictionList(); } catch { /* */ }
     const benchByTicker = new Map<string, any>();
     for (const b of bench) benchByTicker.set(norm(b.ticker), b);
     const benchSet = new Set(benchByTicker.keys());
     const universe = Array.from(new Set([...held, ...benchSet])).filter(Boolean);
-    // zzz1300 — USA: holdings (this browser's US rows + the US book) and the US Conviction Beats bench
-    const heldUs = new Set<string>();
-    for (const [k, h] of heldMap) if ((h as any)?.market === 'US') heldUs.add(norm(k));
-    try {
-      const j = await fetch('/api/v1/us-book', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-      for (const h of j?.book?.holdings || j?.holdings || []) if (h?.ticker && !(Number(h?.quantity ?? h?.shares ?? 1) <= 0)) heldUs.add(norm(h.ticker));
-    } catch { /* local only */ }
-    for (const t of heldUs) held.add(t);
     let usBench: any[] = [];
     try { usBench = getUsConvictionList(); } catch { /* */ }
     const usBenchBy = new Map<string, any>();
     for (const b of usBench) if (b?.ticker) usBenchBy.set(norm(b.ticker), b);
-    const inHeld = [...held].filter((t) => !heldUs.has(t));
+    const inHeld = [...held];
     // zzz1356 — which bench names pass the Quality Preset (same function as the Conviction Beats pages)
-    const presetOn = presetRef.current;
     const presetIn = new Set<string>();
     const presetUs = new Set<string>();
     if (presetOn) {
       // zzz1456 — the server's own list (same as the Conviction Beats page); this browser's copy only when it does not answer
-      const [pIn, pUs] = await Promise.all([fetchPicks('IN'), fetchPicks('US')]);
       if (pIn) for (const x of pIn.rows) presetIn.add(norm(x.t)); else try { const f = { ...FILTER_DEFAULT, ...indiaPresetFilters() }; for (const b of bench) { try { if (passesConvictionFilter(b, f)) presetIn.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
       if (pUs) for (const x of pUs.rows) presetUs.add(norm(x.t)); else try { const f = usPresetFilters(); for (const b of usBench) { try { if (passesUsConvictionFilter(b, f)) presetUs.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
     }
@@ -170,7 +162,7 @@ export default function CockpitPage() {
     let vals: any[] = [];
     try { vals = listAutoValuations(); } catch { /* */ }
 
-    setCounts({ held: held.size, bench: presetOn ? presetIn.size + presetUs.size : benchSet.size + usBenchBy.size });
+    setCounts({ held: held.size + heldUs.size, incomplete: !india || !usa, bench: presetOn ? presetIn.size + presetUs.size : benchSet.size + usBenchBy.size });
 
     // ── Parallel remote fetches (all optional) ───────────────────────────
     const slimRows = async (market: 'IN' | 'US', tickers: string[]): Promise<any[]> => {
@@ -213,7 +205,8 @@ export default function CockpitPage() {
     ]);
 
     // ── 1. Thesis breaches (sell-discipline) — highest priority ──────────
-    for (const a of (why?.alerts || []) as ThesisAlert[]) sig.push({
+    for (const a of (why?.alerts || []) as ThesisAlert[]) if ((a.m === 'US' ? heldUs : held).has(norm(a.t))) sig.push({
+      market: a.m,
       id: `thesis-${a.id}`, sev: 'act', priority: a.state === 'broken' ? 100 : 90, icon: '⚠', kind: 'THESIS', ticker: a.t,
       title: `${a.n}: ${a.state === 'broken' ? 'the reason to own it broke' : 'one rule broke'}`, detail: `${a.lines.join(' · ')}. Decide: hold or trim.${a.own ? '' : ' (Automatic reason, not your words.)'}`,
       href: `/journal?view=thesis&open=${encodeURIComponent(thesisKey(a.m, a.t))}`,
@@ -306,7 +299,7 @@ export default function CockpitPage() {
       if (!rot?.themes) return;
       const memberHeld = (members: any): string[] => {
         const arr: string[] = Array.isArray(members) ? members.map(norm) : [];
-        return arr.filter(m => held.has(m));
+        return arr.filter(m => (region === 'us' ? heldUs : held).has(m));
       };
       for (const th of rot.themes) {
         if (!th?.ok) continue;
@@ -395,7 +388,7 @@ export default function CockpitPage() {
       const e = maEntry(r);
       if (!e) return;
       seenEntry.add(`${market}:${tk}`);
-      const isHeld = market === 'US' ? heldUs.has(tk) : held.has(tk) && !heldUs.has(tk);
+      const isHeld = market === 'US' ? heldUs.has(tk) : held.has(tk);
       // bench names: only clean Stage 2 leaders (RS 70+), so the list stays short enough to act on
       if (!isHeld && (!(r?.twSt === 2 && (typeof r?.rs !== 'number' || r.rs >= 70)) || !benchOk(market, tk))) { seenEntry.delete(`${market}:${tk}`); return; }
       const name = r?.n || (market === 'US' ? usBenchBy.get(tk)?.company : benchByTicker.get(tk)?.company) || undefined;
@@ -452,12 +445,13 @@ export default function CockpitPage() {
     }
 
     // ── 8. A holding down hard today (needs a look) ──────────────────────
-    for (const tk of held) {
+    for (const tk of new Set([...held,...heldUs])) {
+      if (!(quoteMap[tk]?.region === 'US' ? heldUs : held).has(tk)) continue;
       const chg = quoteMap[tk]?.chg;
       if (chg == null || chg > -6) continue;
       sig.push({
         id: `drop-${tk}`, sev: chg <= -9 ? 'act' : 'watch', priority: 55 + Math.min(20, Math.abs(chg)),
-        icon: '📉', kind: 'MOVE', ticker: tk, market: quoteMap[tk]?.region === 'US' ? 'US' : 'IN', name: heldMap.get(tk)?.company || heldMap.get(tk)?.name || undefined,
+        icon: '📉', kind: 'MOVE', ticker: tk, market: quoteMap[tk]?.region === 'US' ? 'US' : 'IN',
         title: `${tk} is down ${Math.abs(chg).toFixed(1)}% today`,
         detail: `A sharp move on a name you hold. Check the news and your thesis before it becomes an emotional decision.`,
         href: `/news`,
@@ -469,7 +463,7 @@ export default function CockpitPage() {
       const k = norm(s.ticker);
       const q = quoteMap[k];
       if (s.chg == null && q?.chg != null) s.chg = q.chg;
-      if (s.held == null) s.held = held.has(k);
+      if (s.held == null) s.held = (s.market === 'US' ? heldUs : held).has(k);
       if (s.name) s.name = s.name.replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"');
     }
 
@@ -525,10 +519,16 @@ export default function CockpitPage() {
     build();
     setNotify(typeof window !== 'undefined' && localStorage.getItem('mc:cockpit:notify') === '1');
     const onChange = () => build();
+    const onPortfolio = () => { setSignals([]); void build(); };
+    const storage = (e: StorageEvent) => { if (!e.key || e.key === 'mc_portfolio_holdings') onPortfolio(); };
+    window.addEventListener('mc:portfolio:updated', onPortfolio);
+    window.addEventListener('storage', storage);
     window.addEventListener('conviction-beats:updated', onChange);
     window.addEventListener('thesis:updated', onChange);
     window.addEventListener('mc:auto-val:updated', onChange);
     return () => {
+      window.removeEventListener('mc:portfolio:updated', onPortfolio);
+      window.removeEventListener('storage', storage);
       aliveRef.current = false; // zzz531 — stop any in-flight build from setState-ing after unmount
       window.removeEventListener('conviction-beats:updated', onChange);
       window.removeEventListener('thesis:updated', onChange);
@@ -572,7 +572,7 @@ export default function CockpitPage() {
       { n: k((s) => s.kind === 'ENTRY' && !!s.held), l: 'entries · held', c: C.green },
       { n: k((s) => s.kind === 'ENTRY' && !s.held), l: 'entries · bench', c: C.cyan },
       { n: k((s) => s.kind === 'NEW IDEA'), l: 'new ideas', c: C.saffron },
-      { n: counts.held, l: `holdings · ${counts.bench} on bench${presetOnly ? ' (preset)' : ''}`, c: C.text },
+      { n: counts.held, l: `holdings${counts.incomplete ? ' (partial)' : ''} · ${counts.bench} on bench${presetOnly ? ' (preset)' : ''}`, c: C.text },
     ];
   }, [visible, actN, counts]);
 
