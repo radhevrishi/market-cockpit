@@ -211,7 +211,7 @@ test('dated NSE Muhurat turnover is counted once in IPO VWAP without changing re
 test('active reclaims reject sustained strength from months ago and a return to the line, but allow a fresh recross', () => {
   for (const m of ['IN','US'] as const) {
     const d = sessions('2026-01-05',session,m);
-    const c = d.map((_,i) => i ? 110 : 100);
+    const c: number[] = d.map((_,i) => i ? 110 : 100);
     const check = () => ipoCrossScan([{t:'HELD',ipoCross:read(bars(d,c),m)}],m,now);
     assert.deepEqual(check().matched, []);
     c[c.length-2]=85;
