@@ -399,6 +399,8 @@ export interface GuCandidate {
   kind?: 'FILING' | 'RELEASE' | 'TRANSCRIPT' | 'DECK' | 'NEWS' | 'OTHER';
   /** zzz853: the COMPANY's announcement date when it is known and differs from `publishedAt` (the media / feed date). Windows filter on this, never on a republish date. */
   eventDate?: string;
+  /** End of verified contiguous guidance excerpts in the queue evidence. Never recombine disjoint snippets. */
+  revisionEnd?: number;
 }
 
 /** Optional context the route may supply; every field may be absent → DATA UNAVAILABLE. */

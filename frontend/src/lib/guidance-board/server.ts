@@ -1,6 +1,8 @@
 // zzz1429 — Guidance board: the server builder, one run per market. Reads the engine's own 120-day answer (never extracts again), adds what
 // the site already holds (graded US results, screener snapshot, daily prices, estimate history) and keeps its own record, so the history
 // grows past 120 days and the facts of the day stay as they were first seen. No AI, no paid source.
+import {annualRecords,reconcileAnnual} from './annual';
+import {readIndexStrict,realDocsKv} from '../guidance-docs-store';
 import { withReviewedRates } from './filing-checks';
 import { marketDate } from '../exchange-calendar';
 import { readDeliveries } from './delivery-server';
@@ -21,7 +23,7 @@ import { loadUsSessions } from '../guidance-upgrades-candidates';
 import { US_ENGINE_PREVIOUS_VERSIONS, US_ENGINE_VERSION } from '../us-engine-version';
 import { getEurUsd, getUsdInr } from '../fx';
 import { BENCH, GB_VERSION, KEEP_DAYS, SHOW_DAYS } from './config';
-import { fromEvent, fromFirst, isNum, tidy } from './normalise';
+import { fromEvent, fromFirst, isNum, tidy, supersedes } from './normalise';
 import { barsToCloses, priceRead, sectorReturn, type Closes } from './reaction';
 import { beatCheck, credibility, headIndex, stopsOf, streetGap, type CredCounts } from './score';
 import { expectedMove, partTests, studyRows } from './study';
@@ -30,7 +32,7 @@ import type { GbChange, GbEst, GbMarket, GbPayload, GbRecord, GbReject, GbRow, G
 const validDay = (d:string,today:string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d<=today && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0,10)===d;
 const DAY = 86_400_000;
 export const boardKey = (m: GbMarket) => `guidance-board:v${GB_VERSION}:${m}`;
-export const recordKey = (m: GbMarket) => `guidance-board:rec:v2:${m}`;
+export const recordKey = (m: GbMarket) => `guidance-board:rec:v${m==='IN'?3:2}:${m}`;
 interface Store { v: 1; since: string; rows: GbRecord[] }
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
 
@@ -128,7 +130,7 @@ export function assemble(m: GbMarket, recs: readonly GbRecord[], x: Extra, now: 
   const rows: GbRow[] = recs.map((r) => {
     const s = x.snap.get(r.t), h = head(r), size = r.ch[h]?.e ?? null, own = byT.get(r.t)!, cred = credibility(earlier(r.t, r.d, own, x.led.get(r.t) || []), base);
     const bc = beatCheck(r.ch, r.beat), gap = streetGap(r.ch), e = r.k === 'RAISE' ? exp(size) : null, ext50 = s && isNum(s.px) && isNum(s.sma50) && s.sma50 > 0 ? Math.round((s.px / s.sma50 - 1) * 1000) / 10 : null;
-    const later = own.filter((o) => o.d > r.d && o.k !== 'INITIATE' && o.k !== 'UNSURE' && !!r.ch[h] && o.ch.some(c=>!c.review&&sameGuide(c,r.ch[h]))).map((o) => o.d).sort().pop() ?? null;
+    const later = own.filter((o) => o.d > r.d && o.k !== 'INITIATE' && o.k !== 'UNSURE' && !!r.ch[h] && o.ch.some(c=>supersedes(c,r.ch[h],o.k))).map((o) => o.d).sort().pop() ?? null;
     const sc = null; // v3 uses research.score only
     return { ...r, n: s?.n || r.n, sec: s ? (s.tvSec ?? s.sec) : null, ind: s?.ind ?? null, mc: isNum(s?.mc) ? s!.mc : null, stage: s?.twSt ?? null, rs: s?.rsR ?? null, ext50, fsc: s?.fsc ?? null, head: h, bc, gap, cred, sc, exp: e, tide: null, newer: later, stop: r.k === 'RAISE' || r.k === 'MIXED' ? stopsOf(r, h) : [] };
   });
@@ -162,13 +164,23 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
       r.review=[...(r.review??[]),'Original disclosure or comparable guidance wording unavailable'];
     }
   }
-  const td=tidy(m==='IN'?withReviewedRates(automatic,today,first):automatic);
+  const cutoff=new Date(Date.parse(today)-(SHOW_DAYS-1)*DAY).toISOString().slice(0,10);
+  const firsts=(lg.body.reviewQueue || []).filter(q=>q.market===m).map(q=>fromFirst(q,first))
+    .filter((r):r is GbRecord=>!!r&&validDay(r.d,today)&&r.d>=cutoff&&!automatic.some(o=>o.id===r.id||
+      (o.t===r.t&&o.d===r.d&&o.src.u===r.src.u&&r.also.every(x=>o.also.includes(x)))));
+  const queued=new Set(firsts.map(r=>r.id));
+  // One bounded index read per existing India refresh. Never reload or
+  // re-extract full PDFs here. A failed index read preserves the last board.
+  const inputs=m==='IN' ? withReviewedRates(reconcileAnnual([...automatic,...firsts],
+    annualRecords((await readIndexStrict(realDocsKv()))?.rows??[],today,first)),today,first) : automatic;
+  const td=tidy(inputs);
+  const extraOnly=(r:GbRecord)=>queued.has(r.id)&&r.k==='INITIATE';
+  const starts=(m==='IN'?td.rows.filter(extraOnly):tidy(firsts).rows).sort((a,b)=>b.d.localeCompare(a.d));
   await yieldToServer();
-  // Re-read raw disclosures under the current comparison rules. Preserve v1
-  // separately and reuse dated prices only, never its old classifications.
-  const legacy=store?null:await kvGet<Store>('guidance-board:rec:v1:'+m);
+  // Preserve earlier ledgers for rollback, carrying only dated observations.
+  const legacy=store?null:await kvGet<Store>('guidance-board:rec:'+(m==='IN'?'v2:':'v1:')+m);
   const priorPrices=new Map(legacy?.rows.map(r=>[r.id,r]));
-  let recs=mergeRecords(store?.rows||[],td.rows,today);
+  let recs=mergeRecords(store?.rows||[],td.rows.filter(r=>!extraOnly(r)),today);
   if(!store)for(const r of recs){
     const old=priorPrices.get(r.id);
     if(old?.d===r.d&&old.t===r.t&&old.m===m){r.px=old.px;r.first=old.first;r.est=old.est;}
@@ -237,23 +249,23 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   await kvSet(recordKey(m), { v: 1, since: store?.since ?? today, rows: recs } satisfies Store, KEEP_DAYS * 86_400);
   const [led,deliveries]=await Promise.all([ledgerJob,deliveryJob]);
   const a = assemble(m, recs, { snap, led, deliveries:deliveries??undefined, snapshotAt:snapD?.builtAt }, now);
-  const cutoff=new Date(Date.parse(today)-(SHOW_DAYS-1)*DAY).toISOString().slice(0,10);
-  const firsts=tidy((lg.body.reviewQueue || []).filter(q=>q.market===m).map(q=>fromFirst(q,first))
-    .filter((r):r is GbRecord=>!!r&&validDay(r.d,today)&&r.d>=cutoff&&!recs.some(o=>o.id===r.id||
-      (o.t===r.t&&o.d===r.d&&o.src.u===r.src.u&&r.also.every(x=>o.also.includes(x)))))).rows
-    .sort((x,y)=>y.d.localeCompare(x.d));
-  const extra: GbRow[] = firsts.map((r) => { const s = snap.get(r.t); return { ...r, n: s?.n || r.n, sec: s ? (s.tvSec ?? s.sec) : null, ind: s?.ind ?? null, mc: s?.mc ?? null, stage: s?.twSt ?? null, rs: s?.rsR ?? null, ext50: null, fsc: s?.fsc ?? null, head: 0, bc: null, gap: null, cred: credibility({ raised: 0, cut: 0, repeated: 0 }, 0.7), sc: null, exp: null, tide: null, newer: null, stop: [] }; });
+  const extra: GbRow[] = starts.map((r) => { const s = snap.get(r.t); return { ...r, n: s?.n || r.n, sec: s ? (s.tvSec ?? s.sec) : null, ind: s?.ind ?? null, mc: s?.mc ?? null, stage: s?.twSt ?? null, rs: s?.rsR ?? null, ext50: null, fsc: s?.fsc ?? null, head: 0, bc: null, gap: null, cred: credibility({ raised: 0, cut: 0, repeated: 0 }, 0.7), sc: null, exp: null, tide: null, newer: null, stop: [] }; });
   for(const r of extra){
     r.delivery=deliveries?.get(r.t);
     r.research=researchFor(r,snap.get(r.t),today,null,snapD?.builtAt);
   }
   const [eurUsd, inr] = await Promise.all([getEurUsd().catch(() => null), getUsdInr().catch(() => null)]);
   const seen = new Set<string>(), asked = recs.filter((r) => (r.k === 'RAISE' || r.k === 'CUT' || r.k === 'MIXED') && daysBetween(r.d, today) < 90);
+  const visible=[...a.rows.filter(r=>r.d>=cutoff),...extra];
+  const missing=visible.filter(r=>r.k!=='INITIATE'&&!r.px);
+  const notes=missing.length?[`${missing.length} non-initial records across ${new Set(missing.map(r=>r.t)).size} companies lack usable prices.`]:[];
+  if(!bench)notes.push('Benchmark prices unavailable. Price comparisons were not refreshed.');
+  else if(failed.size)notes.push('Some price refreshes were deferred or failed. Check the last price date.');
   const out: GbPayload = {
     v: GB_VERSION, market: m, builtAt: new Date().toISOString(), sourceAt: new Date(lg.savedAt).toISOString(), from: recs.reduce((x, r) => (r.d < x ? r.d : x), today), bench: B.name,
-    ...a, rows: [...a.rows.filter((r) => r.d >= cutoff), ...extra],
-    checks: { rejected: rejected.filter((r) => { const k = `${r.t}${r.d}${r.text}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort((x, y) => y.d.localeCompare(x.d)).slice(0, 60), repeats: td.repeats, fixed: td.fixed, noPrice: a.rows.filter((r) => r.d >= cutoff && !r.px).length, estRead: asked.filter((r) => r.est).length, estAsked: asked.length },
-    fx: { eurUsd, usdInr: inr?.live === false && !inr.asOf ? null : inr?.usdInr ?? null }, notes: failed.size ? [`${failed.size} companies without a price series`] : [],
+    ...a, rows: visible,
+    checks: { rejected: rejected.filter((r) => { const k = `${r.t}${r.d}${r.text}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort((x, y) => y.d.localeCompare(x.d)).slice(0, 60), repeats: td.repeats, fixed: td.fixed, noPrice: missing.length, estRead: asked.filter((r) => r.est).length, estAsked: asked.length },
+    fx: { eurUsd, usdInr: inr?.live === false && !inr.asOf ? null : inr?.usdInr ?? null }, notes,
   };
   if(!deliveries)out.notes.push('Delivery history could not be refreshed.');
   if(now.getTime()-lg.savedAt>36*3600000)out.notes.push('Source disclosures are more than 36 hours old.');

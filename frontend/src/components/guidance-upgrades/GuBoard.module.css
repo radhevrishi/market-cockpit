@@ -120,3 +120,13 @@
   .table{max-height:none;overflow:visible}
   .table th,.table td:first-child{position:static}
 }
+.coverage{font-size:13px;color:var(--mc-text-2);overflow-wrap:anywhere}
+.coverage summary{cursor:pointer;padding:3px 0}
+.coverage summary span{color:var(--accent);font-weight:600}
+.coverage strong{color:var(--mc-text-1)}
+.breakdown{display:grid;gap:7px;grid-template-columns:minmax(0,1fr);padding:10px 12px;border-left:3px solid var(--accent);background:var(--mc-bg-1)}
+.table .reason{font-size:11.5px;line-height:1.35;white-space:normal;overflow-wrap:anywhere;max-width:185px;margin-top:3px;color:var(--mc-text-2)}
+@media(max-width:720px){
+  .table .reason{max-width:none}
+  .coverage .toggle,.coverage summary{min-height:34px}
+}

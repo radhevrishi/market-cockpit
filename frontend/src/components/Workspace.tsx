@@ -26,7 +26,7 @@ export interface WorkspaceTab {
   when?: string[];
 }
 
-export default function Workspace({ title, blurb, tabs, param = 'view', carrySelection = false }: { carrySelection?: boolean; title: string; blurb: string; tabs: WorkspaceTab[]; param?: string }) {
+export default function Workspace({ title, blurb, tabs, param = 'view', carrySelection = false }: { carrySelection?: boolean; title: string; blurb: import('react').ReactNode; tabs: WorkspaceTab[]; param?: string }) {
   const sp = useSearchParams();
   const router = useRouter();
   const path = usePathname() || '/';

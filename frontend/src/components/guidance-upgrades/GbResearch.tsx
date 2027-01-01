@@ -3,7 +3,7 @@ import {useState} from 'react';
 import { GbFilings } from './GbFilings';
 import { sameGuide } from '@/lib/guidance-board/comparison';
 import { isNum, mid, showRange } from '@/lib/guidance-board/normalise';
-import { KIND_WORD } from '@/lib/guidance-board/view';
+import { KIND_WORD, sourceLink, priorLink, scoreGap, targetText } from '@/lib/guidance-board/view';
 import type { GbRow, GbChange } from '@/lib/guidance-board/types';
 import { R,tint } from './gu-tokens';
 import { GbDeliveryPanel } from './GbDelivery';
@@ -27,8 +27,8 @@ function History({r,all}:{r:GbRow;all:readonly GbRow[]}){
   const rows=all.filter(o=>o.m===r.m&&o.t===r.t&&o.d<=r.d&&o.k!=='UNSURE')
     .map(o=>({day:o.d,change:o.ch.find(x=>!x.review&&sameGuide(c,x))}))
     .sort((a,b)=>a.day.localeCompare(b.day))
-    .flatMap(o=>o.change?[{day:o.day,value:o.change.a}]:[]).slice(-8);
-  if(c.b&&rows.length===1)rows.unshift({day:'Prior guide',value:c.b});
+    .flatMap(o=>o.change?[{day:o.day,value:o.change.a,label:targetText(o.change)}]:[]).slice(-8);
+  if(c.b&&rows.length===1)rows.unshift({day:c.priorSource?.d||'Prior guide',value:c.b,label:targetText(c,true)});
   if(rows.length<2)return null;
   const vals=rows.map(o=>mid(o.value)), max=Math.max(...vals),min=Math.min(...vals);
   const x=(i:number)=>10+i*280/(vals.length-1),y=(v:number)=>65-55*(v-min)/(max-min||1);
@@ -37,10 +37,10 @@ function History({r,all}:{r:GbRow;all:readonly GbRow[]}){
     <svg role="img" aria-label="Guidance midpoints in disclosure order" viewBox="0 0 300 75" style={{width:'100%',maxWidth:360}}>
       <path d="M10 65H290 M10 10H290" stroke={R.border} fill="none"/>
       <polyline stroke={R.cyan} fill="none" strokeWidth="2" points={vals.map((v,i)=>x(i)+','+y(v)).join(' ')}/>
-      {vals.map((v,i)=><circle key={i} cx={x(i)} cy={y(v)} r={3.5} fill={R.cyan}><title>{rows[i].day} · {showRange(rows[i].value,c)}</title></circle>)}
+      {vals.map((v,i)=><circle key={i} cx={x(i)} cy={y(v)} r={3.5} fill={R.cyan}><title>{rows[i].day} · {rows[i].label}</title></circle>)}
     </svg>
     <div style={small}>Midpoints in disclosure order · original ranges below</div>
-    {rows.map((o,i)=><div style={{...line,display:'flex',justifyContent:'space-between'}} key={i}>{o.day}<b>{showRange(o.value,c)}</b></div>)}
+    {rows.map((o,i)=><div style={{...line,display:'flex',justifyContent:'space-between'}} key={i}>{o.day}<b>{o.label}</b></div>)}
   </figure>;
 }
 
@@ -62,14 +62,16 @@ export function GbResearchPanel({r,all}:{r:GbRow;all:readonly GbRow[]}){
   const scenario=a.scenarios,peer=a.peer;
   const h=r.delivery?.history;
   const peak=h&&Math.max(...h.rows.map(x=>x.rev));
-  const validLink=r.src.u&&/^https?:\/\//i.test(r.src.u)?r.src.u:null;
+  const validLink=sourceLink(r),prior=priorLink(c),reason=scoreGap(r)??a.reason;
   return <div style={{fontSize:13,lineHeight:1.55,display:'grid',gap:18,overflowWrap:'anywhere'}}>
     <section>
       <div style={{...small,display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
         <span>{r.d} · {KIND_WORD[r.k]}{r.newer?' · Superseded '+r.newer:''}{a.expired?' · Period ended':''}</span>
         {validLink?<a style={{color:R.cyan}} href={validLink} target="_blank" rel="noreferrer">{r.src.n || 'Original disclosure'} ↗</a>:<span>Original document unavailable</span>}
       </div>
-      {c&&<h3 style={{fontSize:18,margin:'5px 0'}}>{c.name} · {c.per} · {c.b&&<>{showRange(c.b,c)} → </>}{showRange(c.a,c)}</h3>}
+      {validLink&&r.src.primary===false&&<div style={small}>Primary source unconfirmed. Verify the figures against the issuer’s disclosure.</div>}
+      {prior&&<a href={prior} target="_blank" rel="noreferrer" style={{color:R.cyan}}>Prior disclosure · {c.priorSource?.d} ↗</a>}
+      {c&&<h3 style={{fontSize:18,margin:'5px 0'}}>{c.name} · {c.per} · {c.b&&<>{targetText(c,true)} → </>}{targetText(c)}</h3>}
       {c&&<div>{c.review?<strong style={{color:R.amber}}>{c.review}</strong>:<>
         <b>{delta(c)}</b>{a.streak>1?' · '+a.streak+' consecutive raises':''}{a.afterCut?' · First raise after a cut':''}
         {!!a.dual&&' · Revenue and margin raised together'}
@@ -81,7 +83,7 @@ export function GbResearchPanel({r,all}:{r:GbRow;all:readonly GbRow[]}){
     <div style={grid}>
       <section>
         <h4 style={title}>Guidance Upgrade Score · {a.score==null?'Unranked':a.score+' of 100'}</h4>
-        {a.reason&&<div>{a.reason}</div>}
+        {reason&&<div>{reason}</div>}
         {r.k==='RAISE'&&!r.newer&&!a.expired&&<>
           <div style={small}>{a.confidence} confidence · {a.known} of 100 points covered. Unmeasured factors earn no points. Compare similar coverage.</div>
           {a.parts.map(v=><div key={v.name} style={line}>
@@ -143,7 +145,7 @@ export function GbResearchPanel({r,all}:{r:GbRow;all:readonly GbRow[]}){
         <h4 style={title}>Guidance by measure</h4>
         {r.ch.map((x,i)=><div style={line} key={i}>
           <b>{x.name} · {x.per}</b> · {x.scope??'Scope unknown'} · {x.basis??'Basis unknown'}
-          <div>{x.b?showRange(x.b,x)+' → ':''}<strong>{showRange(x.a,x)}</strong> · {x.review??delta(x)}</div>
+          <div>{x.b?targetText(x,true)+' → ':''}<strong>{targetText(x)}</strong> · {x.review??delta(x)}</div>
           {!x.review&&x.b&&(x.b[0]!==x.b[1]||x.a[0]!==x.a[1])&&<div style={small}>
             Midpoints {showRange([mid(x.b),mid(x.b)],x)} → {showRange([mid(x.a),mid(x.a)],x)} ·
             {[' Low ',' High '].map((k,j)=><span key={j}>{k}{x.pct?sign(x.a[j]-x.b![j],' pp'):x.b![j]>0?sign(100*(x.a[j]/x.b![j]-1)):'—'}</span>)}
@@ -151,6 +153,7 @@ export function GbResearchPanel({r,all}:{r:GbRow;all:readonly GbRow[]}){
           </div>}
           {isNum(x.est)&&<div style={small}>Analyst estimate at first observation · {showRange([x.est,x.est],x)}</div>}
           {x.quote&&<blockquote style={{margin:'6px 0',paddingLeft:10,borderLeft:'2px solid '+R.border,color:R.dim}}>“{x.quote}”</blockquote>}
+          {i!==r.head&&priorLink(x)&&<a href={priorLink(x)!} target="_blank" rel="noreferrer" style={{color:R.cyan}}>Prior disclosure · {x.priorSource?.d} ↗</a>}
           {x.priorQuote&&x.priorQuote!==x.quote&&<details><summary>Earlier statement</summary>“{x.priorQuote}”</details>}
         </div>)}
         {!r.ch.length&&r.also.map(x=><div key={x}>{x}</div>)}

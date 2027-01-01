@@ -9,7 +9,7 @@ import { GUIDANCE_BEARING_SUBJECT } from './guidance-watch';
 //                    outcome / results subject). Found: attach primarySourceUrl and queue it P0 ('PRIMARY SOURCE FOUND'). Not found:
 //                    'SECONDARY-SOURCE CLAIM' with 'Primary source: not found in the filings read so far'.
 import type { GuCandidate, GuidanceEvent, GuPrimaryState, GuSourceRef } from './guidance-upgrades-types';
-import { extractGuidance, PRIMARY_NOT_FOUND_TEXT, primaryStateFor, withClassification } from './guidance-upgrades';
+import { candidateGuidance, PRIMARY_NOT_FOUND_TEXT, primaryStateFor, withClassification } from './guidance-upgrades';
 import { isRaiseBearingSubject, normCompanyName } from './guidance-upgrades-candidates';
 import { priorityOf, type QueueInput } from './guidance-upgrades-queue';
 
@@ -24,7 +24,7 @@ const sameCompany = (a: { ticker?: string; company?: string }, b: { ticker?: str
 };
 const afterKeys = (c: GuCandidate): Set<string> => {
   const out = new Set<string>();
-  for (const ch of extractGuidance(`${c.title}. ${c.text}`)) {
+  for (const ch of candidateGuidance(c)) {
     if (ch.after.low == null && ch.after.high == null) continue;
     out.add(`${ch.metric}|${ch.after.period}|${ch.after.low}|${ch.after.high}`);
   }

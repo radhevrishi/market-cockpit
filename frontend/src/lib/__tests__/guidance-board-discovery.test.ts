@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  boardCsv, boardQuery, boardSummary, columns, filterRows, GB_DEFAULT, parseBoard, SCREENS, sortBoard,
+  boardCoverage, scoreGap, primaryCheck, recordKey, reviewReasons, targetText, sourceLink, priorLink, boardCsv, boardQuery, boardSummary, columns, filterRows, GB_DEFAULT, parseBoard, SCREENS, sortBoard,
   startView, type GbFilter, type Screen,
 } from '../guidance-board/view';
 import type { GbRow } from '../guidance-board/types';
@@ -82,4 +82,58 @@ test('The muted-reaction screen uses a revenue amount and current closes with st
   for(const c of [{d:10},{pct:true},{review:'Unmatched period'}]){
     assert.equal(select([row('A',{ch:[{...a.ch[0],...c}]})],{screens:['overlooked']}).length,0);
   }
+});
+
+test('all disclosures reconcile to disjoint kinds while each company is counted once per market',()=>{
+  const a=row('A');
+  const list=select([a,a,{...a,m:'US'},row('A',{id:'older',newer:'2026-12-31'}),patch('B',{expired:true}),
+    row('C',{k:'UNSURE',review:['One-sided target has no comparable midpoint']}),
+    row('D',{k:'REAFFIRM'}),row('E',{k:'INITIATE'}),row('F',{k:'CUT'}),row('G',{k:'MIXED'})],{kind:'ALL'});
+  const c=boardCoverage(list);
+  assert.deepEqual(c.counts,{ALL:9,RAISE:2,PAST:2,CHECK:1,REST:2,CUT:2});
+  assert.equal(c.companies,8);
+  assert.equal(c.raises,4);
+  assert.equal(c.evidence.expired,1);
+  assert.equal(c.evidence.superseded,1);
+  assert.equal(c.evidence.range,1);
+  assert.equal(c.evidence.repeated,1);
+  assert.equal(new Set(list.map(recordKey)).size,list.length);
+  assert.equal(select(list,{kind:'PAST'}).length,2);
+});
+test('single primary review reason even when several checks are needed, retained by the shared URL',()=>{
+  const list=['Different measures','Conflicting targets in one disclosure','One-sided target has no comparable midpoint',
+    'Long-term outlook or CAGR','The source does not establish a revision','Manual check'].map((reason,i)=>
+      row('A'+i,{k:'UNSURE',review:[reason,'Additional check']}));
+  const c=boardCoverage(list);
+  for(const key of reviewReasons){
+    assert.equal(c.evidence[key],1);
+    const v={...startView,f:{...GB_DEFAULT,kind:'CHECK' as const,evidence:key}};
+    const f=parseBoard(new URLSearchParams(boardQuery(v))).f;
+    const picked=select(list,f);
+    assert.equal(picked.length,1);
+    assert.equal(primaryCheck(picked[0]),key);
+    assert.equal(select(list,{...f,sector:'Retail'}).length,0);
+  }
+  assert.equal(parseBoard(new URLSearchParams('evidence=constructor')).f.evidence,undefined);
+});
+test('absent pre-event comparison and missing price or document are different from unscored',()=>{
+  const a=patch('A',{known:45,score:null}),b=row('B',{px:null}),c=row('C',{k:'INITIATE',px:null});
+  const metrics=boardCoverage([a,b,c]).evidence;
+  assert.equal(metrics.price,1);assert.equal(metrics.partial,1);assert.equal(metrics.unscored,1);
+  assert.match(scoreGap(a)??'',/45 of 100 points covered · 50 required/);
+  assert.equal(scoreGap(b),null);
+  assert.equal(sourceLink({...a,src:{...a.src,u:'javascript:alert(1)'}}),null);
+  assert.equal(sourceLink({...a,src:{...a.src,u:'https://x:y@example.test/filing'}}),null);
+});
+test('a rounded current target preserves its earlier range and dated source without qualifying unrelated values',()=>{
+  const c={...row('A').ch[0],pct:true,cur:'',u:'%',b:[26,30] as [number,number],a:[30,30] as [number,number],
+    quote:'We are raising our FY27 revenue growth guidance to around 30%, from 26 to 30% earlier.',
+    priorSource:{d:'2026-09-11',u:'https://example.test/earlier'}};
+  assert.equal(targetText(c),'≈30%');assert.equal(targetText(c,true),'26–30%');
+  assert.equal(targetText({...c,quote:'Around 28% margin. Our growth target is 30%.'}),'30%');
+  assert.equal(targetText({...c,quote:'Around ₹30 crore in bank, sales grew 30%.'}),'30%');
+  assert.equal(priorLink(c),'https://example.test/earlier');
+  const csv=boardCsv([row('A',{ch:[c]})],{usdInr:null,eurUsd:null});
+  assert.match(csv,/26–30% → ≈30%/);
+  assert.ok(csv.includes('2026-09-11,https://example.test/earlier'));
 });

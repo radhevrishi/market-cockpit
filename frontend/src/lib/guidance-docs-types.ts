@@ -28,6 +28,8 @@ export type GuidanceDocKind =
 
 export interface GuidanceDoc {
   releaseBrief?:import('./us-release-brief').ReleaseBrief;
+  /** Short, verbatim annual revision passages retained even after successful text extraction. */
+  revisionQuotes?:string[];
   timing?:import('./call-window').CallTiming;
   forwarded?:true;
   callBrief?:import("./call-auto-generate").AutoBrief;
@@ -62,6 +64,8 @@ export interface GuidanceDoc {
 }
 
 export interface GuidanceDocIndexRow {
+  /** Short, verbatim annual revision passages retained even after successful text extraction. */
+  revisionQuotes?:string[];
   timing?:import('./call-window').CallTiming;
   forwarded?:true;
   docId: string; market: 'IN' | 'US'; ticker: string | null; company: string;
