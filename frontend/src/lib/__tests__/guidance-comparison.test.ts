@@ -182,3 +182,29 @@ test('a stated 70–100 bp expansion is never printed as 70–100% margin',()=>{
   const booking=toChange(extractGuidance('FY27 booking guidance raised from ₹39,000 Cr to at least ₹40,000 Cr.')[0])!;
   assert.equal(booking.name,'Booking value');assert.match(booking.review??'',/One-sided/);assert.equal(booking.d,null);
 });
+
+test('ICICIGI FY29 insurance metrics are separate even in cached first statements',()=>{
+  const base=record([up()]);
+  const measure=(quote:string,n:number)=>({...base.ch[0],m:'OTHER' as const,name:'Other measure',per:'FY29',quote,
+    b:null,a:[n,n] as [number,number],pct:true,u:'%',cur:'',d:null});
+  const first=(id:string,quote:string,n:number)=>({...base,id,k:'INITIATE' as const,ch:[measure(quote,n),measure('RoE sustained at 17% - 20%',17)]});
+  const a=first('a','5% Outperformance maintained in Large-Cat Loss Share',5);
+  const b=first('b','CoR advantage sustained 10+pp over industry',10);
+  const rows=tidy([a,b]).rows;
+  assert.deepEqual(rows.map(x=>x.k),['INITIATE','INITIATE']);
+  assert.deepEqual(rows.map(x=>x.ch[0].name),['Large catastrophe loss share','Combined ratio advantage']);
+  assert.equal(rows[1].ch[0].u,'+pp');assert.equal(rows[1].ch[0].pct,false);
+  assert.equal(rows[0].ch[1].name,'Return on equity');
+  assert.equal(a.ch[0].name,'Other measure');
+  assert.equal(sameGuide(measure('Rate of A',10),measure('Rate of B',12)),false);
+  assert.equal(sameGuide(measure('Rate of A',10),measure('Rate of A',10)),true);
+});
+test('CUB cost-to-income disclosures conflict but industry-relative credit growth is a separate metric',()=>{
+  const item=(raw:string,n:number)=>fromFirst({status:'first_guidance',figures:[raw],firstPoints:[
+    point(n,{raw,metric:'OTHER',unit:'%',currency:undefined,isGrowthRate:true})],market:'IN',announcement_date:'2026-10-28',ticker:'TEST'} as GuReviewItem,'2027-01-03')!;
+  const a=item('We expect CIR in the range of 48% to 50% for the current financial year.',48);
+  const b=item('Our cost-to-income will largely be in the range of 45% to 47% for FY27.',45);
+  assert.equal(a.ch[0].name,'Cost-to-income ratio');
+  assert.deepEqual(tidy([{...a,id:'a'},{...b,id:'b'}]).rows.map(x=>x.k),['UNSURE','UNSURE']);
+  assert.equal(sameGuide(item('Credit growth of 2%, 3% above the industry',2).ch[0],item('Credit growth of 15%',15).ch[0]),false);
+});

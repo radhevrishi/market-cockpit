@@ -3,7 +3,7 @@ import { compactFiscalYears } from '../guidance-fiscal';
 // zzz1429 — turns the engine's events into board records: the kind is decided by the numbers, never by the headline; the same raise told
 // twice is kept once; an old figure that is not the newest one we hold is replaced by the newest. Pure.
 import type { GuChange, GuGuidancePoint, GuidanceEvent, GuMetric, GuReviewItem } from '../guidance-upgrades-types';
-import { eventSource, filingStamp, adjacentGrowthRange, groupRevision, OUTCOME, comparisonIssue, currencyOf, evidence, isRangeEqual, lineBasis, metricName, periodLabel, previousInCurrentUnits, repeated, sameGuide, scopeOf, statedYoy, unitOf } from './comparison';
+import { sectorMeasure, eventSource, filingStamp, adjacentGrowthRange, groupRevision, OUTCOME, comparisonIssue, currencyOf, evidence, isRangeEqual, lineBasis, metricName, periodLabel, previousInCurrentUnits, repeated, sameGuide, scopeOf, statedYoy, unitOf } from './comparison';
 export { sameGuide } from './comparison';
 import { REPEAT_DAYS } from './config';
 import type { GbChange, GbFlag, GbKind, GbMarket, GbRecord } from './types';
@@ -267,12 +267,25 @@ function linkTarget(r:GbRecord,c:GbChange,last:{guide:GbChange;prev:GbRecord}|un
   return held||moved(linked)?linked:c;
 }
 
+// The persisted extraction queue also contains pre-normalised first
+// statements. Refresh their labels without re-reading the underlying PDFs.
+function identifyFirst(c:GbChange):GbChange {
+  if(c.m!=='OTHER'||c.b||!c.quote)return c;
+  const name=sectorMeasure(c.quote);
+  if(!name||(c.name!==name&&c.name!=='Other measure'&&c.name!=='Credit growth'))return c;
+  const points=c.quote.match(/\b(\d+(?:\.\d+)?)\s*(\+?)\s*(?:pp|percentage points?)\b/i);
+  if(points&&Number(points[1])===c.a[0]&&c.a[0]===c.a[1]){
+    return {...c,name,pct:false,u:points[2]?'+pp':'pp'};
+  }
+  return name===c.name?c:{...c,name};
+}
 /** Process each issuer in time order. Matching midpoints alone do not identify
  * a repeat, and an intervening cut breaks the previous upgrade sequence. */
 export function tidy(list: readonly GbRecord[]): { rows: GbRecord[]; repeats: number; fixed: number } {
   let repeats=0,fixed=0;
   const by = new Map<string,GbRecord[]>(),rows:GbRecord[]=[];
-  for(const r of list){
+  for(const item of list){
+    const r=item.k==='INITIATE'?{...item,ch:item.ch.map(identifyFirst)}:item;
     const key=r.m+':'+r.t.toUpperCase();
     if(!by.has(key)) by.set(key,[]);
     by.get(key)!.push(r);
@@ -354,7 +367,7 @@ function shown(v: number, c: Shape): string {
   const perShare = !c.pct && !c.u && Math.abs(v) < 100;
   return `${v < 0 ? '−' : ''}${c.cur}${perShare ? Math.abs(v).toFixed(2) : num(v)}`;
 }
-const tail = (c: Shape) => (c.pct ? '%' : !c.u ? '' : c.u.length > 1 ? ` ${c.u}` : c.u);
+const tail = (c: Shape) => (c.pct ? '%' : c.u==='+pp' ? '+ pp' : !c.u ? '' : c.u.length > 1 ? ` ${c.u}` : c.u);
 /** '$5.2–5.3B' · '20–25%' · '$2.45' */
 export function showRange(r: readonly [number, number], c: Shape): string {
   return r[0]===r[1] ? shown(r[0], c) + tail(c) : `${shown(r[0], c)}–${r[1] < 0 ? shown(r[1], c) : shown(r[1], { ...c, cur: '' })}${tail(c)}`;
