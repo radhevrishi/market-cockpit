@@ -39,7 +39,7 @@ import {readVoice} from './call-evidence';
 // so tests never load the network client.
 // ═══════════════════════════════════════════════════════════════════════════
 
-import {exchangeCallTiming,forwardedTranscript} from './exchange-call-proof';
+import {exchangeCallTiming,forwardedTranscript,forwardedFiling} from './exchange-call-proof';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import type { GuidanceDoc, GuidanceDocIndex, GuidanceDocIndexRow, GuidanceDocKind } from './guidance-docs-types';
 
@@ -273,9 +273,11 @@ export function validateDoc(raw: any, collector: string): { ok: true; doc: Guida
   const callScan=kind==='TRANSCRIPT'?scanCall(raw.text):undefined;
   const filedAt=new Date(raw.filedAt).toISOString();
   const exchangeCall=callScan&&raw.market==='IN';
+  const forwarded=raw.market==='IN'&&(kind==='TRANSCRIPT'||kind==='PRESENTATION')&&
+    (forwardedFiling(raw.url,raw.ticker,filedAt,kind)||forwardedTranscript(raw.text));
   const timing=exchangeCall&&raw.ticker?exchangeCallTiming(raw.ticker,filedAt.slice(0,10),raw.url,raw.text):undefined;
   const doc: GuidanceDoc = {
-    ...(exchangeCall&&forwardedTranscript(raw.text)?{forwarded:true}:{}),
+    ...(forwarded?{forwarded:true}:{}),
     ...(timing?{timing}:{}),
     docId: raw.docId,
     market: raw.market,

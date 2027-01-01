@@ -1,4 +1,4 @@
-import {forwardedUrls} from './exchange-call-proof';
+import {forwardedFiling} from './exchange-call-proof';
 import index from './india-call-index.json';
 import extracts from './india-call-evidence.json';
 import reviews from './reviewed-call-notes.json';
@@ -14,10 +14,10 @@ import {compareTarget,type Ledger,type PendingTarget} from './delivery-checks';
 // Server-only filing inventory. Only use an extract on the same listing, day and
 // source URL. The digest keys the local, reproducible extraction for that PDF.
 
-const primary=index.sources.filter(d=>!forwardedUrls.has(d.url));
+const primary=index.sources.filter(d=>!forwardedFiling(d.url,d.ticker,d.day,'TRANSCRIPT'));
 export const verifiedCallSources=[...primary,...secondaryCalls];
-const notices=new Set([...index.notices,...forwardedUrls]);
-export const isCallNotice=(url:string)=>notices.has(url);
+const notices=new Set(index.notices);
+export const isCallNotice=(url:string)=>notices.has(url)||forwardedFiling(url);
 const byReview=new Map(reviews.map(r=>[r.pdfSha256,r]));
 const bySource=new Map(primary.map(d=>[JSON.stringify([d.ticker,d.day,d.url]),d.pdfSha256]));
 const data=extracts as unknown as Record<string,{scanTextSha256?:string;scan:CallScan;voice?:Voice}>;

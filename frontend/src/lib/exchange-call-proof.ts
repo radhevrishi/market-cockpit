@@ -7,8 +7,10 @@ function cover(text:string){
 // on the submitting company's ticker alone does not establish ownership.
 export function forwardedTranscript(text:string){
  const header=cover(text);
- return /\b(?:information|intimation|communication|disclosure) received from [\w .&'-]{2,90}(?:ltd\.?|limited)\b/i.test(header)&&
-   /\btranscript of (?:the )?[\w .&/-]{2,90}(?:ltd\.?|limited)\b/i.test(header);
+ // Exchange PDF extraction may put the end of one line ahead of its
+ // beginning. Require both the attribution and the named outside document.
+ return /\b(?:information|intimation|communication|disclosure) received from\b/i.test(header)&&
+   /\b(?:transcript|investor presentation|earnings? (?:conference )?call) of (?:the )?[\w .&/-]{2,90}(?:ltd\.?|limited)\b/i.test(header);
 }
 const months=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
 function asDay(month:string,day:string,year:string){
@@ -57,7 +59,36 @@ export function manifestTiming(row:{url:string;day:string;ticker:string;pdfSha25
   return exchangeCallTiming(row.ticker,row.day,row.url,lateCover.text);
  return undefined;
 }
-export const forwardedUrls=new Set([
- // Cover page explicitly forwards Tieramet Limited's call under another issuer.
- 'https://nsearchives.nseindia.in/corporate/BHAGYANGR_25112026131852_BIL_SE_Tieramet_Transcript_Investors_Meeting_Q2FY27.pdf',
-]);
+// BSE and NSE distribute the same filing under unrelated attachment IDs.
+// The exchange cover identifies the investor presentation (18 Nov) and
+// the transcript (25 Nov) as Tieramet Limited's disclosures. Suppress the
+// exact paper under any alias, and unattributed copies of that filing on
+// the same issuer, day and document type. Keep other dates and results.
+const forwarded=[
+ {ticker:'BHAGYANGR',day:'2026-11-18',kind:'PRESENTATION',ids:[
+  'bhagyangr_18112026162542_tieramet_ppt_q2fy27.pdf',
+  '9d98d6c7-b068-4967-b2d4-4faa2f3bd5ed.pdf','m2twaswmdgwlswtjzkvhdiei.pdf',
+ ]},
+ {ticker:'BHAGYANGR',day:'2026-11-25',kind:'TRANSCRIPT',ids:[
+  'bhagyangr_25112026131852_bil_se_tieramet_transcript_investors_meeting_q2fy27.pdf',
+  '204f5ec0-8062-40c8-9838-f80fc6cc0845.pdf','60x0as328est6cqye3doq2zg.pdf',
+ ]},
+];
+export function disclosureId(url:string){
+ // Match only the basename of a PDF, never an arbitrary query parameter.
+ const raw=url.split(/[?#]/,1)[0];
+ if(/\/AnnPdfOpen\.aspx$/i.test(raw)){
+  try{
+   const name=new URL(url).searchParams.get('Pname');
+   if(name&&/^[a-f0-9-]{36}\.pdf$/i.test(name))return name.toLowerCase();
+  }catch{}
+ }
+ const name=raw.slice(raw.lastIndexOf('/')+1).toLowerCase();
+ // Do not collapse shared names such as transcript.pdf across issuers.
+ return /^(?:[a-f0-9-]{36}|[a-z0-9&._-]+_\d{14}_.+|[a-z0-9]{24})\.pdf$/.test(name)?name:raw;
+}
+const forwardedIds=new Set(forwarded.flatMap(d=>d.ids));
+export function forwardedFiling(url:string,ticker?:string|null,day?:string,kind?:string){
+ return forwardedIds.has(disclosureId(url))||
+  !!ticker&&!!day&&forwarded.some(d=>d.ticker===ticker&&d.day===day.slice(0,10)&&d.kind===kind);
+}

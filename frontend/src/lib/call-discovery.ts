@@ -1,5 +1,5 @@
 import {inCallWindow,type CallTiming} from './call-window';
-import {manifestTiming,forwardedTranscript,forwardedUrls,exchangeCallTiming} from './exchange-call-proof';
+import {manifestTiming,forwardedTranscript,forwardedFiling,exchangeCallTiming} from './exchange-call-proof';
 import {createHash} from 'node:crypto';
 import type {ExpectedSource} from './call-source';
 import type {BookMarket} from './results-book';
@@ -66,7 +66,7 @@ export function archivedCall(m:BookMarket,x:ArchiveInput,today:string):CallSourc
  if(!day||day>today)return null;
  const filedAt=x.monthOnly?day.slice(0,7):day;
  const label=[x.title,x.detail].filter(Boolean).join(' ');
- if(m==='IN'&&(forwardedUrls.has(url)||forwardedTranscript(label)))return null;
+ if(m==='IN'&&(forwardedFiling(url,ticker,filedAt,'TRANSCRIPT')||forwardedTranscript(label)))return null;
  const pointer=archivePointer(ticker,filedAt,url,label);
  const timing=m==='IN'&&!x.monthOnly?exchangeCallTiming(ticker,filedAt,url,label):undefined;
  if(timing)pointer.timing=timing;
@@ -81,7 +81,7 @@ function archivePointer(ticker:string,filedAt:string,url:string,label:string):Ca
 // For the server-bundled manifest only. A link to an issuer website does not
 // authorize server-side fetching. POST still requires an exchange PDF.
 export function manifestCall(row:{ticker:string;url:string;day:string;pdfSha256?:string},today:string){
- if(forwardedUrls.has(row.url))return;
+ if(forwardedFiling(row.url,row.ticker,row.day,'TRANSCRIPT'))return;
  const ticker=callIssuer('IN',row.ticker);
  const date=row.day.length===7?row.day+'-01':row.day;
  if(!ticker||!validDay(date)||date>today||!/^https:\/\//i.test(row.url))return;
