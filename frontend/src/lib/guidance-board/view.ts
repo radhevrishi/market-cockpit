@@ -1,5 +1,6 @@
 // The same scope supplies the board, counters, pagination and CSV. Dates are
 // inclusive calendar dates, never rolling 24-hour intervals.
+import { guidedRate, displayGrowth, growthEvidence } from './growth-display';
 import { marketDate } from '../exchange-calendar';
 import { BENCH } from './config';
 import { isNum, mid, showRange } from './normalise';
@@ -13,9 +14,17 @@ export const SCREENS = {
 } as const;
 export type Screen = keyof typeof SCREENS;
 export const KINDS = { RAISE:'Upgrades', CUT:'Cuts & mixed', REST:'First & repeated', CHECK:'Needs review', PAST:'Past upgrades', ALL:'All guidance' };
+export const SCORE_FLOORS=[10,20,30,35,40,45,55,65,75] as const;
+export const RATE_FLOORS={
+  growth1:{margin:false,pp:1},growth2:{margin:false,pp:2},growth5:{margin:false,pp:5},
+  margin25:{margin:true,pp:0.25},margin50:{margin:true,pp:0.5},margin100:{margin:true,pp:1},
+} as const;
+export type RateFloor=keyof typeof RATE_FLOORS;
+export const rateKeys=Object.keys(RATE_FLOORS) as RateFloor[];
+export const rateLabel=(k:RateFloor)=>RATE_FLOORS[k].margin?'Margin up ≥ '+RATE_FLOORS[k].pp*100+' bp':'Growth up ≥ '+RATE_FLOORS[k].pp+' pp';
 export interface GbFilter {
   market:'ALL'|GbMarket; kind:keyof typeof KINDS; cap:'SMALL'|'ALL'; sector:string;
-  size:0|5|10; days:7|30|90|120; mine:boolean; fresh:boolean; q:string;
+  rate?:RateFloor; size:0|5|10; days:7|30|90|120; mine:boolean; fresh:boolean; q:string;
   levels?:boolean; evidence?:Evidence; watch:boolean; safe:boolean; min:number; screens:Screen[];
 }
 export const GB_DEFAULT: GbFilter = {market:'ALL',kind:'RAISE',cap:'ALL',sector:'',size:0,days:120,mine:false,fresh:false,q:'',watch:false,safe:false,min:0,screens:[]};
@@ -33,6 +42,18 @@ export const amountRevision=(r:GbRow)=>{
   const c=r.ch[r.head];
   return !c?.b||c.pct||c.review||r.k==='UNSURE'||r.k==='INITIATE'?null:r.research?r.research.revision:c.d;
 };
+// The selected threshold applies to an increase in the rate, never to the
+// target itself. A separate margin line can qualify a multi-measure release.
+export function rateMatch(r:GbRow,k:RateFloor):GbChange|undefined {
+  if(!currentRaise(r))return;
+  const {margin,pp}=RATE_FLOORS[k];
+  return r.ch.find(c=>{
+    if(!c.pct||!c.b||c.review||!isNum(c.d)||c.d<=0||mid(c.a)-mid(c.b)+1e-9<pp)return false;
+    if(margin)return c.m==='OP_MARGIN';
+    if(c.m==='OP_MARGIN'||c.m==='CAPACITY_UTIL'||c.m==='FCF_CONVERSION')return false;
+    return c.m==='REVENUE_GROWTH'||c.m==='ORGANIC_GROWTH'||c.yoy===true||/\bgrowth\b/i.test(c.name);
+  });
+}
 function screenMatch(r:GbRow,k:Screen){
   const a=r.research;
   if(!currentRaise(r))return false;
@@ -157,6 +178,7 @@ export function filterRows(rows:readonly GbRow[],f:GbFilter,x:Scope):GbRow[]{
     if(q&&!(r.t+' '+r.n).toUpperCase().includes(q))return false;
     if(f.cap==='SMALL' && !(isNum(r.mc)&&r.mc>0&&r.mc<=BENCH[r.m].line))return false;
     if(f.sector && r.sec!==f.sector)return false;
+    if(f.rate&&!rateMatch(r,f.rate))return false;
     if(f.size && Math.abs(amountRevision(r)??0)<f.size)return false;
     if(f.mine && !x.held.has(keyOf(r)))return false;
     if(f.watch && !x.watch?.has(keyOf(r)))return false;
@@ -186,8 +208,12 @@ export function boardSummary(rows:readonly GbRow[],now:string){
   };
 }
 
+export function growthLabel(r:GbRow){
+  const method=growthEvidence(r)?.method;
+  return method==='annual'?'Annual target':method==='stated'?'Stated YoY':method==='calculated'?'Calculated YoY':'';
+}
 export const COLUMNS = {
-  company:'Company', before:'Previous', after:'Revised', revision:'Revision', growth:'Guided YoY',
+  company:'Company', before:'Previous', after:'Revised', revision:'Revision', growth:'Guided growth',
   margin:'Margin Δ', delivery:'Credibility', reaction:'Reaction', pe:'P/E', score:'Score', date:'Date',
   required:'Required YoY',streak:'Streak',eps:'EPS YoY',since:'Since news',warnings:'Risk flags',
   sector:'Sector', overall:'Overall',sky:'Sky Gold',mb:'Multibagger',opp:'Opportunity',peer:'Price vs peers',decision:'Decision',
@@ -212,7 +238,7 @@ function sortValue(r:GbRow,by:Column,scores:ScoreMap){
     case 'before':return c?.b?mid(c.b):null;
     case 'after':return c?mid(c.a):null;
     case 'revision':return c?.pct?(r.k==='UNSURE'?null:c.d):amountRevision(r);
-    case 'growth':return a?.growth;
+    case 'growth':return guidedRate(r);
     case 'margin':return a?.marginBps;
     case 'delivery':return r.delivery?.score;
     case 'reaction':return a?.reaction;
@@ -259,8 +285,9 @@ export function parseBoard(p:URLSearchParams):BoardView {
   for(const field of ['mine','safe','fresh','watch'] as const) f[field]=get(field)==='true';
   f.sector=get('sector').slice(0,180);f.q=get('q').slice(0,120);
   if([7,30,90,120].includes(+get('days')))f.days=+get('days') as GbFilter['days'];
-  if([5,10].includes(+get('size')))f.size=+get('size') as GbFilter['size'];
-  if([45,55,65,75].includes(+get('min')))f.min=+get('min');
+  if(rateKeys.some(k=>k===get('rate'))) f.rate=get('rate') as RateFloor;
+  else if([5,10].includes(+get('size')))f.size=+get('size') as GbFilter['size'];
+  if(SCORE_FLOORS.some(n=>n===+get('min')))f.min=+get('min');
   f.screens=(Object.keys(SCREENS) as Screen[]).filter(k=>get('screens').split(',').includes(k));
   const visible=p.has('cols')?columns.filter(k=>k==='company'||get('cols').split(',').includes(k)):defaults;
   const by=Object.prototype.hasOwnProperty.call(COLUMNS,get('by'))?get('by') as Column:'score';
@@ -273,9 +300,9 @@ const cellOf=(v:unknown)=>{
   return /[",\r\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;
 };
 export function boardCsv(rows:readonly GbRow[],fx:GbPayload['fx'],more?:{head:string[];cells:(r:GbRow)=>unknown[]}):string {
-  const head=['Market','Ticker','Company','Date','Type','Change','Previous','Revised','Revision %','Rate change pp','Guided YoY %','Margin change bps','Credibility','Delivery sample','Upgrade score','Score coverage','Confidence','P/E','Reaction %','Against beat','Against analysts %','EPS estimate since %','Two-day move %','Two-day move without index %','After 5 sessions %','After 20 sessions %','After 60 sessions %','Market value EUR M','Sector','Superseded on','Required remaining YoY %','Consecutive raises','Latest EPS YoY %','Return from announcement close %','Checks','Source URL'];
+  const head=['Market','Ticker','Company','Date','Type','Change','Previous','Revised','Revision %','Rate change pp','Guided YoY %','Margin change bps','Credibility','Delivery sample','Upgrade score','Score coverage','Confidence','P/E','Reaction %','Against beat','Against analysts %','EPS estimate since %','Two-day move %','Two-day move without index %','After 5 sessions %','After 20 sessions %','After 60 sessions %','Market value EUR M','Sector','Superseded on','Required remaining YoY %','Consecutive raises','Latest EPS YoY %','Return from announcement close %','Checks','Source URL','Primary source confirmed','Prior source date','Prior source URL','Review reason','Score withheld','Guided growth','Growth basis'];
   return [[...head,...(more?.head??[])],...rows.map(r=>{
     const c=r.ch[r.head],e=eurM(r,fx),a=r.research;
-    return [r.m,r.t,r.n,r.d,KIND_WORD[r.k],changeText(r),c?.b?targetText(c,true):null,c?targetText(c):null,amountRevision(r),c?.pct&&r.k!=='UNSURE'?c.d:null,a?.growth,a?.marginBps,r.delivery?.score,r.delivery?.n,upgradeScore(r),a?.known,a?.confidence,a?.pe,a?.reaction,r.bc?.v,r.gap?.pct,r.est?.chg,r.px?.react,r.px?.reactA,r.px?.f?.[1],r.px?.f?.[2],r.px?.f?.[3],e==null?null:Math.round(e),r.sec,r.newer,r.delivery?.hurdles?.[r.id]?.requiredGrowth,a?.streak,a?.eps,a?.stalePrice?null:r.px?.returnSince,a?.risks?.join(' | '),sourceLink(r),r.src?.primary,c?.priorSource?.d,priorLink(c),r.k==='UNSURE'?checkText(r):null,scoreGap(r),...(more?.cells(r)??[])];
+    return [r.m,r.t,r.n,r.d,KIND_WORD[r.k],changeText(r),c?.b?targetText(c,true):null,c?targetText(c):null,amountRevision(r),c?.pct&&r.k!=='UNSURE'?c.d:null,a?.growth,a?.marginBps,r.delivery?.score,r.delivery?.n,upgradeScore(r),a?.known,a?.confidence,a?.pe,a?.reaction,r.bc?.v,r.gap?.pct,r.est?.chg,r.px?.react,r.px?.reactA,r.px?.f?.[1],r.px?.f?.[2],r.px?.f?.[3],e==null?null:Math.round(e),r.sec,r.newer,r.delivery?.hurdles?.[r.id]?.requiredGrowth,a?.streak,a?.eps,a?.stalePrice?null:r.px?.returnSince,a?.risks?.join(' | '),sourceLink(r),r.src?.primary,c?.priorSource?.d,priorLink(c),r.k==='UNSURE'?checkText(r):null,scoreGap(r),displayGrowth(r),growthLabel(r),...(more?.cells(r)??[])];
   })].map(l=>l.map(cellOf).join(',')).join('\n');
 }

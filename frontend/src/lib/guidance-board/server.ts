@@ -1,3 +1,5 @@
+import { readIndiaResults } from './india-results';
+import { linkContext } from './filing-context';
 import { periodResult } from '../guidance-upgrades-validate';
 // zzz1429 — Guidance board: the server builder, one run per market. Reads the engine's own 120-day answer (never extracts again), adds what
 // the site already holds (graded US results, screener snapshot, daily prices, estimate history) and keeps its own record, so the history
@@ -180,8 +182,9 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   const queued=new Set(firsts.map(r=>r.id));
   // One bounded index read per existing India refresh. Never reload or
   // re-extract full PDFs here. A failed index read preserves the last board.
+  const docs=m==='IN'?(await readIndexStrict(realDocsKv()))?.rows??[]:[];
   const inputs=m==='IN' ? withReviewedRates(reconcileAnnual([...automatic,...firsts],
-    annualRecords((await readIndexStrict(realDocsKv()))?.rows??[],today,first)),today,first) : automatic;
+    annualRecords(docs,today,first)),today,first) : automatic;
   const td=tidy(inputs);
   const extraOnly=(r:GbRecord)=>queued.has(r.id)&&r.k==='INITIATE';
   const starts=(m==='IN'?td.rows.filter(extraOnly):tidy(firsts).rows).sort((a,b)=>b.d.localeCompare(a.d));
@@ -266,9 +269,20 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   const [eurUsd, inr] = await Promise.all([getEurUsd().catch(() => null), getUsdInr().catch(() => null)]);
   const seen = new Set<string>(), asked = recs.filter((r) => (r.k === 'RAISE' || r.k === 'CUT' || r.k === 'MIXED') && daysBetween(r.d, today) < 90);
   const visible=[...a.rows.filter(r=>r.d>=cutoff),...extra];
+  let resultReadFailed=false;
+  if(m==='IN'){
+    linkContext(visible,docs,today);
+    const results=await readIndiaResults(visible,today,deliveries??undefined).catch(()=>null);
+    if(!results)resultReadFailed=true;
+    else for(const row of visible){
+      const data=results.get(row.id);
+      if(data)row.reportedResult=data;
+    }
+  }
   const missing=visible.filter(r=>r.k!=='INITIATE'&&!r.px);
   const affected=new Set(missing.map(r=>r.t)).size;
   const notes=missing.length?[`${missing.length} non-initial ${missing.length===1?'record':'records'} across ${affected} ${affected===1?'company':'companies'} ${missing.length===1?'lacks':'lack'} usable prices.`]:[];
+  if(resultReadFailed)notes.push('Reported results could not be refreshed.');
   if(!bench)notes.push('Benchmark prices unavailable. Price comparisons were not refreshed.');
   else if(failed.size)notes.push('Some price refreshes were deferred or failed. Check the last price date.');
   const out: GbPayload = {

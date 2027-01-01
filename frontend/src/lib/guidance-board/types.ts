@@ -43,6 +43,8 @@ export type BeatCheck = 'MORE' | 'SAME' | 'LESS' | 'NO_BEAT';
 export interface GbCred { p: number; lo: number; hi: number; raised: number; cut: number; repeated: number; label: 'Thin record' | 'Reliable' | 'Mixed' | 'Unreliable'; guidesLow: boolean }
 export interface GbScore { s: number; /** the score today: pulled toward 40 (ordinary) with age */ now: number; lo: number; hi: number; known: number; parts: GbPart[]; /** event-time parts only, 0–100: what the test uses */ ev: number }
 export interface GbRow extends GbRecord {
+  reportedResult?:import('./india-results').IndiaResult;
+  context?:import('./filing-context').FilingNote[];
   delivery?:import('./delivery').GbDelivery;
   research?:import('./research').GbResearch;
   sec: string | null; ind: string | null; mc: number | null; stage: number | null; rs: number | null; ext50: number | null; fsc: number | null;

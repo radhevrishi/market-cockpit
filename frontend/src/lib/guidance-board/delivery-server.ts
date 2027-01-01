@@ -2,7 +2,8 @@
 // batches, without starting an earnings scan or contacting a data vendor.
 import { dbQuery } from '../db';
 import { kvGet, kvGetStrict, kvMGet, kvSet } from '../kv';
-import { compareTarget } from '../delivery-checks';
+import { isSecondary } from '../call-secondary';
+import { compareTarget, type Citation, type PendingTarget } from '../delivery-checks';
 import reviewed from '../reviewed-call-targets.json';
 import { US_BENCH_KEY_UPSERT, type BenchDoc } from '../server-bench-upsert';
 import { US_DELIVERY_VERSION, type UsDeliverySeries } from '../gu-us-quarters';
@@ -87,6 +88,40 @@ async function usHistory(prints:readonly unknown[],today:string){
     await kvSet(key,saved,1097*86400).catch(()=>{});
   return saved;
 }
+type EarlierCall = Pick<PendingTarget,'period'|'text'|'day'|'url'|'page'|'anchor'|'pdfSha256'|'status'|'progress'|'update'> &
+  {ticker:string;fd:string};
+const original = (u:string)=>u.split('#')[0];
+const dated = (s:string)=>/^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+function cited(c:Citation) {
+  return /^https:\/\/[^/\s]+\//i.test(c.url)&&!isSecondary(original(c.url))&&Number.isInteger(c.page)&&c.page>0&&
+    !!c.anchor?.trim()&&/^[a-f0-9]{64}$/.test(c.pdfSha256)&&dated(c.day);
+}
+// A prior call can explain a revision even before the target period
+// closes. Join the reviewed update on its exact primary document. Do not
+// assert that a different commitment in that document is the headline.
+export function priorCallNotes(records:readonly GbRecord[],today:string,open:readonly EarlierCall[]=reviewed.open){
+  const byRecord:NonNullable<GbDelivery['priorCalls']>={};
+  for(const r of records){
+    // Older reviewed transcripts have no primary flag. A matching URL
+    // must still belong to the independently reviewed and cited update.
+    if(r.m!=='IN'||r.src.primary===false||r.src.ty!=='TRANSCRIPT'||!r.src.u||
+      r.k==='UNSURE'||!dated(r.d)||!dated(today)||r.d>today)continue;
+    for(const p of open){
+      const u=p.update;
+      if(p.ticker!==r.t||!u||!dated(p.fd)||!p.progress?.trim()||!p.text?.trim()||p.status!=='future'||!/^FY\d\d$/.test(p.period)||
+        !r.ch.some(c=>c.per===p.period&&!c.review)||!cited(p)||!cited(u)||original(u.url)!==original(r.src.u)||
+        original(p.url)===original(u.url)||p.pdfSha256===u.pdfSha256||p.day>=r.d||p.day>=p.fd||p.fd>u.day||
+        today<u.day||r.d>u.day||Date.parse(u.day)-Date.parse(r.d)>30*86400000||today>'20'+p.period.slice(-2)+'-03-31')continue;
+      const list=byRecord[r.id]??=[];
+      const prior=original(p.url)+'#page='+p.page,update=original(u.url)+'#page='+u.page;
+      if(!list.some(x=>x.prior===prior&&x.text===p.text))list.push({
+        period:p.period,text:p.text,day:p.day,prior,progress:p.progress,filed:u.day,update,
+      });
+    }
+  }
+  return Object.keys(byRecord).length?byRecord:undefined;
+}
+
 export async function readDeliveries(m:GbMarket,tickers:readonly string[],now:Date,recs:readonly GbRecord[]=[],usPrints:readonly unknown[]=[]){
   const wanted=new Set(tickers),today=now.toISOString().slice(0,10);
   const out=new Map<string,GbDelivery>(),pairs=new Map<string,DeliveryLine[]>(),records=new Map<string,GbRecord[]>();
@@ -110,7 +145,9 @@ export async function readDeliveries(m:GbMarket,tickers:readonly string[],now:Da
     const info=summarizeDelivery([...(pairs.get(t)??[]),...(d?.lines??[])],today,d?.bases);
     if(f)info.history=operatingHistory(f,today);
     if(d?.hurdles)info.hurdles=d.hurdles;
-    if(info.timeline.length||info.hurdles||info.history||Object.keys(info.bases).length)out.set(t,info);
+    if(d?.scenarios)info.scenarios=d.scenarios;
+    if(m==='IN')info.priorCalls=priorCallNotes(records.get(t)??[],today);
+    if(info.timeline.length||info.priorCalls||info.scenarios||info.hurdles||info.history||Object.keys(info.bases).length)out.set(t,info);
   }
   return out;
 }

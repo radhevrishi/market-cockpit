@@ -6,6 +6,8 @@ import { isNum, mid, showRange } from '@/lib/guidance-board/normalise';
 import { KIND_WORD, sourceLink, priorLink, scoreGap, targetText } from '@/lib/guidance-board/view';
 import type { GbRow, GbChange } from '@/lib/guidance-board/types';
 import { R,tint } from './gu-tokens';
+import { displayGrowth,growthEvidence } from '@/lib/guidance-board/growth-display';
+import { GbOperatingContext } from './GbOperatingContext';
 import { GbDeliveryPanel } from './GbDelivery';
 
 const sign=(n:number|null|undefined,u='%')=>isNum(n)?(n>0?'+':'')+Number(n.toFixed(2))+u:'—';
@@ -58,6 +60,7 @@ function ScenarioPrice({currency,eps,price,label}:{currency:string;eps:number;pr
 export function GbResearchPanel({r,all}:{r:GbRow;all:readonly GbRow[]}){
   const a=r.research,c=r.ch[r.head],p=r.px;
   if(!a)return null;
+  const growth=growthEvidence(r);
   const base=r.delivery?.bases?.[r.id+':'+r.head];
   const scenario=a.scenarios,peer=a.peer;
   const h=r.delivery?.history;
@@ -76,10 +79,12 @@ export function GbResearchPanel({r,all}:{r:GbRow;all:readonly GbRow[]}){
         <b>{delta(c)}</b>{a.streak>1?' · '+a.streak+' consecutive raises':''}{a.afterCut?' · First raise after a cut':''}
         {!!a.dual&&' · Revenue and margin raised together'}
       </>}<div style={small}>{c.basis?.replace(/_/g,' ')||'Basis unspecified'} · {c.scope??'Scope unspecified'} · {c.pct?'Rate changes in percentage points':'Amounts compared at the midpoint'}</div></div>}
-      {a.growth!=null&&c&&<p style={{margin:'6px 0'}}>Guided growth <b>{sign(a.growth)} YoY</b> {base?<>against {showRange([base.value,base.value],c)} reported in {base.period} · {base.url&&/^https?:/.test(base.url)?<a href={base.url} target="_blank" rel="noreferrer">{base.source} ↗</a>:base.source}</>:'from management’s stated rate'}.</p>}
-      <p style={{margin:'6px 0'}}>{r.why||'No separate management explanation was captured.'}</p>
+      {growth&&c&&<p style={{margin:'6px 0'}}>Guided growth <b>{displayGrowth(r)}</b> {growth.method==='calculated'&&base?<>against {showRange([base.value,base.value],c)} reported in {base.period} · {base.url&&/^https?:/.test(base.url)?<a href={base.url} target="_blank" rel="noreferrer">{base.source} ↗</a>:base.source}</>:growth.constant?'at constant currency':growth.method==='annual'?'annual target stated by management':'YoY stated by management'}.</p>}
+      {r.why?<p style={{margin:'6px 0'}}>{r.why}</p>:!r.context?.length&&<div style={small}>No separate management explanation was captured.</div>}
       {r.k==='RAISE'&&!a.reason&&<div style={{color:R.cyan,fontWeight:700}}>{a.limited?'Limited price reaction. Check execution and the starting valuation.':a.stalePrice?'Price response cannot be assessed.':'Compare the announcement return with the change in guidance and sector valuation.'}</div>}
     </section>
+    <GbOperatingContext r={r}/>
+    <GbDeliveryPanel delivery={r.delivery} recordId={r.id} part="execution"/>
     <div style={grid}>
       <section>
         <h4 style={title}>Guidance Upgrade Score · {a.score==null?'Unranked':a.score+' of 100'}</h4>
@@ -138,7 +143,7 @@ export function GbResearchPanel({r,all}:{r:GbRow;all:readonly GbRow[]}){
       <div style={small}>Bars show sales. Operating margin equals operating profit divided by sales. Only quarters with reported sales are shown.</div>
     </details>}
     {r.m==='IN'&&<GbFilings query={r.t} exact/>}
-    <GbDeliveryPanel delivery={r.delivery} recordId={r.id}/>
+    <GbDeliveryPanel delivery={r.delivery} recordId={r.id} part="history"/>
     <div style={grid}>
       <History r={r} all={all}/>
       <section>

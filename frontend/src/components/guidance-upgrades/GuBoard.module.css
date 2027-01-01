@@ -130,3 +130,4 @@
   .table .reason{max-width:none}
   .coverage .toggle,.coverage summary{min-height:34px}
 }
+.rateControls{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;font-size:12px;color:var(--mc-text-2)}

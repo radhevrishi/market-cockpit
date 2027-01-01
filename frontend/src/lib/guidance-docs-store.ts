@@ -1,3 +1,4 @@
+import { retainContext } from './guidance-board/filing-context';
 import {usReleaseBrief} from './us-release-brief';
 import {usCallKind} from './us-call-kind';
 import {generateBrief} from './call-auto-generate';
@@ -391,7 +392,8 @@ export function validIntimation(x: any): IntimationEntry | null {
 // ── pure merges ─────────────────────────────────────────────────────────────
 
 export function toIndexRow(d: GuidanceDoc, extracted?: boolean, textBytes?: number): GuidanceDocIndexRow {
-  return { ...(d.revisionQuotes?.length?{revisionQuotes:d.revisionQuotes}:{}), ...(d.timing?{timing:d.timing}:{}), ...(d.forwarded?{forwarded:true}:{}), docId: d.docId, market: d.market, ticker: d.ticker, company: d.company, kind: d.kind, filedAt: d.filedAt, url: d.url, textChars: d.textChars, ...(textBytes != null ? { textBytes } : {}), ...(extracted ? { extracted: true } : {}) };
+  const context=d.revisionQuotes?.length&&d.market==='IN'&&d.kind==='TRANSCRIPT'&&!d.forwarded?retainContext(d.callBrief):[];
+  return { ...(context.length?{revisionContext:context}:{}), ...(d.revisionQuotes?.length?{revisionQuotes:d.revisionQuotes}:{}), ...(d.timing?{timing:d.timing}:{}), ...(d.forwarded?{forwarded:true}:{}), docId: d.docId, market: d.market, ticker: d.ticker, company: d.company, kind: d.kind, filedAt: d.filedAt, url: d.url, textChars: d.textChars, ...(textBytes != null ? { textBytes } : {}), ...(extracted ? { extracted: true } : {}) };
 }
 
 /** Merge new rows into the index: dedupe by docId (new data wins, the
