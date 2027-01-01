@@ -2,6 +2,7 @@
 // India's stored screener.in pages (one query for every India company on the board — no live screener.in request) and
 // guidance raises / cuts from the guidance archive (one query). Each lookup has its own time limit; a missing source leaves
 // those tests NOT KNOWN. No AI. Server-only.
+import { companyChanges, holdingChanges, ratingChange, type CompanyChanges, type CreditChange } from './company-changes';
 import type { TgItem, TgMarket } from './core';
 import { pgelForBoard, pgelInputFrom, promHistoryFromInRaw, yearsFromInRaw, type NextPgel, type PgelInput, type PgelSnap, type PgelYear } from './next-pgel';
 import { nextCupidOf, quartersFromInRaw, type CupidCapex, type CupidGuide, type CupidQuarter, type NextCupid } from './next-cupid';
@@ -26,14 +27,14 @@ async function snapRows(m: TgMarket): Promise<Map<string, PgelSnap>> {
   return out;
 }
 
-async function indiaPages(tickers: string[]): Promise<Map<string, { years: PgelYear[]; prom: number[]; quarters: CupidQuarter[] }>> {
-  const out = new Map<string, { years: PgelYear[]; prom: number[]; quarters: CupidQuarter[] }>();
+async function indiaPages(tickers: string[]): Promise<Map<string, { years: PgelYear[]; prom: number[]; quarters: CupidQuarter[]; holdings:CompanyChanges['holdings'] }>> {
+  const out = new Map<string, { years: PgelYear[]; prom: number[]; quarters: CupidQuarter[]; holdings:CompanyChanges['holdings'] }>();
   if (!tickers.length) return out;
   try {
     const { dbAvailable, dbQuery } = await import('../db');
     if (!dbAvailable()) return out;
     const rows = await race(dbQuery<{ ticker: string; payload: any }>(`SELECT ticker, payload FROM screener_store WHERE market = 'IN' AND kind = 'fund' AND ticker = ANY($1)`, [tickers]), tickers.length > 1500 ? 30_000 : 6_000, [] as Array<{ ticker: string; payload: any }>);
-    for (const r of rows) { const raw = r?.payload?.raw; if (raw) out.set(String(r.ticker).toUpperCase(), { years: yearsFromInRaw(raw), prom: promHistoryFromInRaw(raw), quarters: quartersFromInRaw(raw) }); }
+    for (const r of rows) { const raw = r?.payload?.raw; if (raw) out.set(String(r.ticker).toUpperCase(), { years: yearsFromInRaw(raw), prom: promHistoryFromInRaw(raw), quarters: quartersFromInRaw(raw), holdings:holdingChanges(raw.shpQ) }); }
   } catch { /* figures not known */ }
   return out;
 }
@@ -69,7 +70,7 @@ async function guidesFor(m: TgMarket, tickers: string[]): Promise<Map<string, Cu
     const since = new Date(Date.now() - 550 * 86_400_000).toISOString().slice(0, 10);
     for (let i = 0; i < tickers.length; i += 300) {
       const got = await race(readGgLedgers(tickers.slice(i, i + 300), m), 8_000, new Map());
-      for (const [t, es] of got as Map<string, any[]>) out.set(t, es.filter((e) => String(e?.date || '') >= since).map((e) => ({ date: String(e.date).slice(0, 10), metric: String(e.metric || ''), period: String(e.period || ''), low: e.low ?? null, high: e.high ?? null, absLow: e.absLow ?? null, revision: e.revision ?? null, outcome: e.outcome ?? null, withdrawn: !!e.withdrawn, statement: e.statement || '' })));
+      for (const [t, es] of got as Map<string, any[]>) out.set(t, es.filter((e) => String(e?.date || '') >= since).map((e) => ({ date: String(e.date).slice(0, 10), metric: String(e.metric || ''), period: String(e.period || ''), low: e.low ?? null, high: e.high ?? null, absLow: e.absLow ?? null, revision: e.revision ?? null, outcome: e.outcome ?? null, withdrawn: !!e.withdrawn, statement: e.statement || '', url:e.sourceUrl })));
     }
   } catch { /* not known */ }
   return out;
@@ -82,7 +83,7 @@ async function capexFor(m: TgMarket, tickers: Set<string>): Promise<Map<string, 
     for (const e of evs) {
       const t = String(e?.ticker || '').toUpperCase(); if (!tickers.has(t)) continue;
       const list = out.get(t) || []; if (list.length >= 12) continue;
-      list.push({ date: e.date, headline: String(e.headline || ''), text: String(e.text || '').slice(0, 500), capRatio: e.facts?.planned ? null : (e.facts?.capRatio ?? null), stage: e.facts?.stage ?? null });
+      list.push({ date: e.date, url:e.url, headline: String(e.headline || ''), text: String(e.text || '').slice(0, 500), capRatio: e.facts?.planned ? null : (e.facts?.capRatio ?? null), stage: e.facts?.stage ?? null });
       out.set(t, list);
     }
   } catch { /* not known */ }
@@ -106,19 +107,20 @@ async function officialHeadlines(tickers: string[]): Promise<Map<string, string[
 // subject + the exchange's summary line, 365 days) and the Transformation Radar's management lines (concall transcripts /
 // presentations). Without these the text traits (exports, orders, new engine, approvals, distribution) were blind for 9 in 10.
 const ORDER_FILING_RE = /bagging\s*\/\s*receiving|receiving\s+of\s+orders|receipt\s+of\s+orders?|letter\s+of\s+(?:award|intent)|\bwork\s+orders?|\borders?\s+(?:received|win|worth|from|for)|bagged|awarded/i;
-async function filingTexts(tickers: string[]): Promise<Map<string, { texts: string[]; orders: number }>> {
-  const out = new Map<string, { texts: string[]; orders: number }>();
+async function filingTexts(tickers: string[]): Promise<Map<string, { texts: string[]; orders: number; rating?:CreditChange }>> {
+  const out = new Map<string, { texts: string[]; orders: number; rating?:CreditChange }>();
   if (!tickers.length) return out;
   try {
     const { dbAvailable, dbQuery } = await import('../db');
     if (!dbAvailable()) return out;
-    const rows = await race(dbQuery<{ symbol: string; title: string | null; text: string | null; kind: string | null }>(
-      `SELECT symbol, title, text, kind FROM filing_archive WHERE market = 'IN' AND symbol = ANY($1) AND d >= (current_date - 365) AND importance >= 1 ORDER BY at DESC LIMIT 60000`, [tickers]), 12_000, [] as any[]);
+    const rows = await race(dbQuery<{ symbol: string; title: string | null; text: string | null; kind: string | null; day:string; url:string|null }>(
+      `SELECT symbol, title, text, kind, d::text AS day, url FROM filing_archive WHERE market = 'IN' AND symbol = ANY($1) AND d >= (current_date - 365) AND d <= current_date AND importance >= 1 ORDER BY at DESC LIMIT 60000`, [tickers]), 12_000, [] as any[]);
     for (const r of rows) {
       const t = String(r.symbol).toUpperCase();
-      const o = out.get(t) || { texts: [], orders: 0 };
+      const o = out.get(t) || { texts: [] as string[], orders: 0, rating:undefined };
       const line = [r.title, r.text].filter(Boolean).join(': ').replace(/\s+/g, ' ').trim();
       if (!line) continue;
+      if (!o.rating && /rating/i.test(line)) o.rating=ratingChange(r.day,line,r.url)??undefined;
       if (ORDER_FILING_RE.test(line)) o.orders++;
       if (o.texts.length < 30) o.texts.push(line.slice(0, 320));
       out.set(t, o);
@@ -231,7 +233,7 @@ async function radarLines(): Promise<Map<string, string[]>> {
   return out;
 }
 
-export interface PatternReads { pgel: Record<string, NextPgel>; cupid: Record<string, NextCupid>; hist: Record<string, PatternHist> }
+export interface PatternReads { changes?: Record<string,CompanyChanges>; pgel: Record<string, NextPgel>; cupid: Record<string, NextCupid>; hist: Record<string, PatternHist> }
 export interface PatternPoint { q: string; s: number; at: string }
 export interface PatternHist { p: PatternPoint[]; c: PatternPoint[] }
 
@@ -259,17 +261,20 @@ export async function patternReadsForItems(items: TgItem[]): Promise<PatternRead
     const by = new Map<string, TgItem[]>();
     for (const x of items) { const k = `${x.market}:${x.ticker}`; by.set(k, [...(by.get(k) || []), x]); }
     const cupid: Record<string, NextCupid> = {};
+    const changes:Record<string,CompanyChanges>={}, today=new Date().toISOString().slice(0,10);
     for (const [k, arr] of by) {
       arr.sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
       const m = arr[0].market, t = arr[0].ticker;
       try {
+        changes[k]=companyChanges(today,m==='IN'?pages.get(t)?.holdings??null:null,m==='IN'?fIN.get(t)?.rating??null:null,
+          (m==='IN'?gIN:gUS).get(t)??[],(m==='IN'?cIN:cUS).get(t)??[]);
         const base = pgelInputFrom(arr, extra(m, t));
         cupid[k] = nextCupidOf({ base, quarters: m === 'IN' ? pages.get(t)?.quarters ?? [] : [], guides: (m === 'IN' ? gIN : gUS).get(t) ?? [], capex: (m === 'IN' ? cIN : cUS).get(t) ?? [], extraTexts: [...(heads.get(k) ?? []), ...(m === 'IN' ? [...(fIN.get(t)?.texts ?? []), ...(radar.get(t) ?? [])] : [])], rewarded: rewardedOf(snaps.get(m)?.get(t)), labels: arr.flatMap((i) => (i.signals || []) as string[]) });
         if (m === 'IN') { const fo = fIN.get(t)?.orders ?? 0; if (fo > base.orderEvents) base.orderEvents = fo; }
       } catch { /* shown without a read */ }
     }
     const hist = await recordHistory(pgel, cupid);
-    return { pgel, cupid, hist };
+    return { pgel, cupid, hist, changes };
   } catch { return empty; }
 }
 /** Kept for older callers. */

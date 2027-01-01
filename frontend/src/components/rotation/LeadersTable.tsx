@@ -12,7 +12,7 @@ import { T } from '@/components/dashboard/theme-rotation/tokens';
 import type { Market } from '@/lib/theme-rotation/types';
 import { PART_LABEL, SCORE_BANDS, WEIGHTS, type PartKey } from '@/lib/rotation-engine/config';
 import type { RotationPayload, StockRow } from '@/lib/rotation-engine/types';
-import { csvText, filterStocks, pivotGap, sortStocks, tvText, windowOf, type SortKey } from '@/lib/rotation-engine/view';
+import { csvText, filterStocks, pivotGap, sortStocks, tvText, windowOf, WINDOWS, type MomentumWindow, type SortKey } from '@/lib/rotation-engine/view';
 import { HeldDot, useHeld } from '@/components/market-leadership/PerfTabs';
 import { Chip, copyText, n1, pct, saveFile, toneOf } from './bits';
 
@@ -20,8 +20,8 @@ const ROW = 44, PARTS = Object.keys(WEIGHTS) as PartKey[];
 const money = (v: number, m: Market) => (m === 'india' ? `₹${v.toLocaleString('en-IN')} Cr` : v >= 1000 ? `$${(v / 1000).toFixed(1)}B` : `$${v}M`);
 const scoreTone = (s: number | null) => (s == null ? T.faint : s >= SCORE_BANDS.leader ? T.up : s >= SCORE_BANDS.strong ? T.info : T.dim);
 
-export interface LeadersProps { p: RotationPayload; market: Market; group: string | null; onGroup: (id: string | null) => void; list: string | null; onList: (id: string | null) => void }
-export const LeadersTable = React.memo(function LeadersTable({ p, market, group, onGroup, list, onList }: LeadersProps) {
+export interface LeadersProps { period: MomentumWindow; p: RotationPayload; market: Market; group: string | null; onGroup: (id: string | null) => void; list: string | null; onList: (id: string | null) => void }
+export const LeadersTable = React.memo(function LeadersTable({ period, p, market, group, onGroup, list, onList }: LeadersProps) {
   const m = p.market, held = useHeld(market);
   const [smallMid, setSmallMid] = useState(true), [stage2, setStage2] = useState(false), [good, setGood] = useState(false), [clean, setClean] = useState(true);
   const [q, setQ] = useState(''), dq = useDeferredValue(q);
@@ -30,11 +30,15 @@ export const LeadersTable = React.memo(function LeadersTable({ p, market, group,
   const chosen = useMemo(() => (list ? p.lists.find((l) => l.id === list) ?? null : null), [p, list]);
   const listSet = useMemo(() => (chosen ? new Set(chosen.t) : null), [chosen]);
   const names = useMemo(() => new Map(p.groups.map((g) => [g.id, g.name])), [p]);
-  const nameOf = useCallback((id: string | null) => (id ? names.get(id) ?? id.replace(/^ind:/, '') : ''), [names]);
+  const nameOf = useCallback((id: string | null) => (id ? names.get(id) ?? id.replace(/^(ind|sec):/, '') : ''), [names]);
   const gate = useTrendGate(m);
   const eligible = useMemo(() => sortStocks(filterStocks(p.stocks, { group, list: listSet, smallMid, stage2, minScore: good ? SCORE_BANDS.strong : 0, hideFlags: clean, q: dq }, m).map(row=>alignedReturns(row,p.session,p.indexClose)), ...sort), [p, group, listSet, smallMid, stage2, good, clean, dq, sort, m]);
 
   const rows = useMemo(() => eligible.filter(r => gate.pass(r.t)), [eligible, gate.pass]);
+  const momentum = useMemo(() => sortStocks(rows.filter(r => r[period] != null), period, -1), [rows, period]);
+  useEffect(() => {
+    setSort(prev => prev[0] in WINDOWS ? [period, prev[1]] : prev);
+  }, [period]);
   const read = useMemo(() => leadershipRead(rows), [rows]);
   const [days,setDays]=useState(60);
   const [marks,setMarks]=useState<ReturnType<typeof readDecisions>>({});
@@ -98,6 +102,13 @@ export const LeadersTable = React.memo(function LeadersTable({ p, market, group,
           </select></label>
           <Chip onClick={() => openSelection('/business-change?view=industry&eventDays='+days)}>Check Business Change →</Chip>
         </div>
+        <div className="rot-tools" role="group" aria-label="Stock momentum">
+          <span>{WINDOWS[period]} vs {p.benchName} · {momentum.length}/{rows.length} measured</span>
+          {[momentum[0], momentum.length > 1 && momentum.at(-1)].map((r, i) => r &&
+            <Chip key={r.t} on={open === r.t} onClick={() => setOpen(open === r.t ? null : r.t)}>
+              {i ? 'Lowest' : 'Highest'} · {r.t} {n1(r[period])} pp
+            </Chip>)}
+        </div>
         <div className="rot-note" aria-live="polite">
           <b>{read.count ? `${read.ahead}/${read.count} beat ${p.benchName}` : 'Relative returns unavailable'}</b> · 1M equal weight {n1(read.average)} pp
           {read.top && <> · without {read.top} {n1(read.without)} pp</>}
@@ -117,7 +128,7 @@ export const LeadersTable = React.memo(function LeadersTable({ p, market, group,
           <H k="t" first={1} title="Company">Company</H>
           <H k="s" title="Composite leadership score, 0 to 100. Click a row for its parts.">Score</H>
           <H k="rs" title="Relative strength rank among all liquid stocks, 1 to 99; small figure = change in 4 weeks">RS</H>
-          <H k="x3" title={`Return against the ${p.benchName}, points, 3 months; small figure = 1 month`}>vs index</H>
+          <H k={period} title={'Excess return over ' + p.benchName + ' in percentage points'}>{WINDOWS[period]} vs index</H>
           <span>Stage</span>
           <H k="udv" title={m === 'IN' ? 'Accumulation grade and up / down volume; small figure = delivery share' : 'Accumulation grade and up / down volume'}>Footprint</H>
           <H k="ct" title="Tightness of the base, 0 to 100">Base</H>
@@ -126,7 +137,7 @@ export const LeadersTable = React.memo(function LeadersTable({ p, market, group,
           <H k="chg" title={`Session of ${p.session}`}>Session</H>
         </div>
         <div style={{ height: rows.length * ROW, position: 'relative' }}>
-          {rows.slice(from, to).map((s, i) => <Row key={s.t} session={p.session} s={s} top={(from + i) * ROW} on={open === s.t} watched={watched.has(s.t)} held={held.has(s.t.toUpperCase())} sub={nameOf(group && s.th !== group ? s.ind : s.th ?? s.ind)} onOpen={setOpen} />)}
+          {rows.slice(from, to).map((s, i) => <Row key={s.t} period={period} session={p.session} s={s} top={(from + i) * ROW} on={open === s.t} watched={watched.has(s.t)} held={held.has(s.t.toUpperCase())} sub={nameOf(group && s.th !== group ? s.ind : s.th ?? s.ind)} onOpen={setOpen} />)}
         </div>
         {!rows.length ? <p className="rot-empty">No stock passes these filters. {smallMid ? 'Try switching “Small + mid only” off.' : ''}</p> : null}
       </div>
@@ -135,14 +146,14 @@ export const LeadersTable = React.memo(function LeadersTable({ p, market, group,
   );
 });
 
-const Row = React.memo(function Row({ s, session, top, on, held, watched, sub, onOpen }: { s: StockRow; session:string; top: number; on: boolean; held: boolean; watched:boolean; sub: string; onOpen: (t: string | null) => void }) {
+const Row = React.memo(function Row({ s, period, session, top, on, held, watched, sub, onOpen }: { s: StockRow; period: MomentumWindow; session:string; top: number; on: boolean; held: boolean; watched:boolean; sub: string; onOpen: (t: string | null) => void }) {
   const d4 = s.rs != null && s.rs4 != null ? s.rs - s.rs4 : null;
   return (
     <div role="row" tabIndex={0} aria-expanded={on} className={`rot-lr rot-abs${on ? ' on' : ''}`} style={{ top, height: ROW }} onClick={() => onOpen(on ? null : s.t)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(on ? null : s.t); } }}>
       <span className="rot-co"><b>{s.t}</b><HeldDot on={held} />{watched && <em>Watch</em>}{s.fl.includes('circuit') ? <em title="Closed locked at a circuit limit: not a free market price">locked</em> : null}{s.fl.includes('danger') ? <em title="Forensic score 40 or less">accounts</em> : null}<small title={s.n}>{s.n}{sub ? ` · ${sub}` : ''}</small></span>
       <span className="rot-score" title={s.s == null ? `Only ${s.cov} of 100 points could be judged` : s.cap ? `Held down: ${s.cap}` : undefined}><b style={{ color: scoreTone(s.s) }}>{s.s ?? '—'}{s.cap ? '*' : ''}</b><i><u style={{ width: `${s.s ?? 0}%`, background: scoreTone(s.s) }} /></i></span>
       <span>{s.rs ?? '—'}<small style={{ color: toneOf(d4) }}>{d4 == null ? '' : n1(d4, 0)}</small></span>
-      <span style={{ color: toneOf(s.x3) }}>{n1(s.x3, 0)}<small style={{ color: toneOf(s.x1) }}>{s.x1 == null ? '' : `1M ${n1(s.x1, 0)}`}</small></span>
+      <span style={{ color: toneOf(s[period]) }}>{n1(s[period])}<small>{period === 'x1' ? '3M ' + n1(s.x3) : '1M ' + n1(s.x1)}</small></span>
       <span>{s.st == null ? '—' : <>{s.st}{s.st === 2 && s.h === 0 ? ' ▾' : ''}<small>{s.wk != null ? `${s.wk} wk` : ''}</small></>}</span>
       <span>{s.acc ?? '—'} {s.udv != null ? `${s.udv.toFixed(1)}×` : ''}<small>{s.dl != null ? `dlv ${Math.round(s.dl)}%` : s.vb != null && s.vb <= 10 ? 'vol. breakout' : s.vq === 1 ? 'quiet pullback' : ''}</small></span>
       <span>{s.ct ?? '—'}<small>{s.ctp != null && s.bo == null ? pivotGap(s.ctp) : s.bo != null ? `out ${s.bo}d` : ''}</small></span>

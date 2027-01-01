@@ -7,9 +7,9 @@ import { cleanTicker, fmtPrice, validTicker, type Market } from '@/lib/chart-mat
 import {
   CHART_WATCHLISTS_KEY, FLAGS, FLAG_COLORS, activeList, addItem, addList, addSection, findItem, flatRows, importParsed, importTvBundle, parseTvBundle, itemKey,
   listCount, moveItem, nextFlag, nextSort, parseTradingView, patchItem, patchSection, removeItem, removeList, removeSection,
-  renameList, sanitizeStore, seedStore, serializeTradingView, stepRow, updateList, viewRows, visibleSections,
+  renameList, sanitizeStore, seedStore, serializeTradingView, stepRow, updateList, viewRows, visibleSections, watchlistWindow,
   copyItemToNewList, copySymbolText, moveItemToNewSection, removedFrom, restoreItem, type RemovedItem,
-  type Flag, type Quote, type SortState, type WlItem, type WlList, type WlStore,
+  type Flag, type Quote, type WlItem, type WlList, type WlStore,
 } from '@/lib/chart-watchlist';
 import { pollWhenVisible } from '@/lib/client-fetch';
 import { refreshedQuotes } from '@/lib/chart-refresh';
@@ -79,7 +79,9 @@ export function useWatchlistStore(): [WlStore | null, (fn: (s: WlStore) => WlSto
 }
 
 // ── quotes ────────────────────────────────────────────────────────────────────
-function useQuotes(keys: string[]): Record<string, Quote> {
+function useQuotes(keys: string[]) {
+  const [finished, setFinished] = useState('');
+  const [retry, request] = useState(0);
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const sig = keys.join(',');
   useEffect(() => {
@@ -92,10 +94,19 @@ function useQuotes(keys: string[]): Record<string, Quote> {
       const chunks: string[][] = [];
       for (let i = 0; i < all.length; i += 300) chunks.push(all.slice(i, i + 300));
       const signal = ctrl.signal;
+      const timer = setTimeout(() => {
+        if (signal.aborted) return;
+        ctrl?.abort();
+        setQuotes(prev => refreshedQuotes(prev, {}, all));
+        setFinished(sig);
+      }, 20_000);
+      signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
       // zzz969 — shared with the other open tabs (one request per URL for all of them)
-      Promise.all(chunks.map((c) => sharedFetchJson<any>(`/api/v1/chart-quotes?s=${encodeURIComponent(c.join(','))}`, 50_000, signal).catch(() => null)))
+      Promise.all(chunks.map((c) => sharedFetchJson<any>(`/api/v1/chart-quotes?s=${encodeURIComponent(c.join(','))}`, retry ? 0 : 50_000, signal).catch(() => null)))
         .then((res) => {
+          clearTimeout(timer);
           if (signal.aborted) return;
+          setFinished(sig);
           const next: Record<string, Quote> = {};
           for (const j of res) if (j?.quotes) Object.assign(next, j.quotes);
           setQuotes((prev) => refreshedQuotes(prev, next, all));
@@ -109,8 +120,8 @@ function useQuotes(keys: string[]): Record<string, Quote> {
       stop = pollWhenVisible(load, 60_000, { runImmediately: true });
     });
     return () => { stopped = true; stop(); ctrl?.abort(); };
-  }, [sig]);
-  return quotes;
+  }, [sig, retry]);
+  return { quotes, settled: finished === sig, retryQuotes: () => { setFinished(''); request(v => v + 1); } };
 }
 
 /** zzz1013 — the newest quote is over 3 minutes old (refreshes run every minute while the page is visible). */
@@ -278,7 +289,7 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
   /** zzz1010 — fetch these symbols' charts in the background (the rows next to the open one, most likely next first) */
   prefetch?: (items: Array<{ m: Market; t: string; x?: string }>) => void;
 }) {
-  const [sort, setSort] = useState<SortState>(null);
+  const [editing, setEditing] = useState<{ list: string; key: string; symbol: string; text: string } | null>(null);
   const [flagFilter, setFlagFilter] = useState<Flag | null>(null);
   const [search, setSearch] = useState('');
   const [marketFilter, setMarketFilter] = useState<Market | 'ALL'>('ALL');
@@ -308,6 +319,7 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
   // zzz1013 — drag feedback only (the drop itself still goes through moveItem exactly as before)
   const [drag, setDrag] = useState<{ from: string; over: string | null; after: boolean } | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [viewport, setViewport] = useState({ top: 0, height: 900 });
   const panelRef = useRef<HTMLDivElement | null>(null);
 
   const list: WlList | null = store ? activeList(store) : null;
@@ -320,23 +332,40 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
     return () => clearTimeout(t);
   }, [store]);
   const keys = useMemo(() => (list ? list.sections.flatMap((s) => s.items.map(itemKey)) : []), [list]);
-  const quotes = useQuotes(keys);
+  const sort = list?.sort ?? null;
+  const { quotes, settled, retryQuotes } = useQuotes(keys);
   const view = useMemo(() => ({ query: search, market: marketFilter }), [search, marketFilter]);
   // zzz969 — sorted by price / change: rows keep their order while quotes tick (so a click never lands on the wrong ticker);
   // "Re-sort" applies the newest quotes. The values shown are always live.
   const liveSort = sort?.key === 'last' || sort?.key === 'chg';
-  const sortCtx = `${list?.id || ''}|${keys.length}|${sort?.key || ''}|${sort?.dir || ''}|${flagFilter || ''}|${search}|${marketFilter}`;
+  const sortCtx = `${list?.id || ''}|${keys.join(',')}|${sort?.key || ''}|${sort?.dir || ''}|${flagFilter || ''}|${search}|${marketFilter}`;
   const [frozenQ, setFrozenQ] = useState<{ ctx: string; tick: number; q: typeof quotes } | null>(null);
   const [resort, setResort] = useState(0);
-  if (liveSort && Object.keys(quotes).length && (!frozenQ || frozenQ.ctx !== sortCtx || frozenQ.tick !== resort)) setFrozenQ({ ctx: sortCtx, tick: resort, q: quotes });
-  const orderQuotes = liveSort && frozenQ ? frozenQ.q : quotes;
+  if (liveSort && settled && (!frozenQ || frozenQ.ctx !== sortCtx || frozenQ.tick !== resort)) setFrozenQ({ ctx: sortCtx, tick: resort, q: quotes });
+  const orderQuotes = liveSort && frozenQ?.ctx === sortCtx ? frozenQ.q : quotes;
   const groups = useMemo(() => (list ? viewRows(list, sort, orderQuotes, flagFilter, view) : []), [list, sort, orderQuotes, flagFilter, view]);
-  const rows = useMemo(() => (list ? flatRows(list, sort, orderQuotes, flagFilter, view) : []), [list, sort, orderQuotes, flagFilter, view]);
+  const rows = useMemo(() => groups.flatMap(g => g.rows.map(item => ({ sectionId: g.section.id, item }))), [groups]);
   const orderStale = useMemo(() => {
-    if (!liveSort || !list) return false;
+    if (!liveSort || !list || quotes === orderQuotes) return false;
     const live = flatRows(list, sort, quotes, flagFilter, view);
     return live.some((r, i) => itemKey(r.item) !== itemKey(rows[i]?.item || r.item));
-  }, [liveSort, list, sort, quotes, flagFilter, view, rows]);
+  }, [liveSort, list, sort, quotes, orderQuotes, flagFilter, view, rows]);
+  const windowed = rows.length > 100 && typeof ResizeObserver !== 'undefined';
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!windowed || !body) return;
+    const measure = () => {
+      // Read one scroll bucket at a time. Overscan covers the intervening pixels.
+      const top = Math.floor(body.scrollTop / 240) * 240;
+      const height = body.clientHeight || 900;
+      setViewport(prev => prev.top === top && prev.height === height ? prev : { top, height });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    body.addEventListener('scroll', measure, { passive: true });
+    measure();
+    return () => { observer.disconnect(); body.removeEventListener('scroll', measure); };
+  }, [windowed, compact, list?.id]);
   // zzz1010 — the next / previous two rows are fetched ahead, so ↓ / a click on the next row draws from memory
   useEffect(() => {
     if (!prefetch || navOverride || !rows.length) return;
@@ -488,6 +517,16 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
   const totalMatches = groups.reduce((n, g) => n + g.matches, 0);
   const emptyHidden = filtered ? groups.filter((g) => g.matches === 0 && g.section.name).length : 0;
   const tabKey = rows.some((r) => itemKey(r.item) === currentKey) ? currentKey : (rows[0] ? itemKey(rows[0].item) : '');
+  const rowHeight = compact ? 31 : windowed && window.matchMedia?.('(hover: none)').matches ? 44 : 40;
+  const anchors = new Set([tabKey, currentKey, focusedKeyRef.current, drag?.from, rowMenu?.key].filter((k): k is string => !!k));
+  let offset = 0;
+  const displayGroups = shownGroups.map(g => {
+    if (g.section.name) offset += 28;
+    const first = windowed ? Math.floor((viewport.top - offset - 480) / rowHeight) : 0;
+    const last = windowed ? Math.ceil((viewport.top + viewport.height - offset + 720) / rowHeight) : g.rows.length;
+    offset += g.rows.length * rowHeight;
+    return { ...g, cells: watchlistWindow(g.rows, first, last, anchors) };
+  });
   const rowKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, it: WlItem) => {
     if (e.target !== e.currentTarget) return;
     const k = itemKey(it);
@@ -710,7 +749,7 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
 
       {/* row 2 — search */}
       <div className="mcwl-bar" style={{ paddingBottom: 6 }}>
-        <input type="search" className="mcwl-input" aria-label="Search watchlist" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search symbol or company" style={{ flex: 1 }} />
+        <input type="search" className="mcwl-input" aria-label="Search watchlist" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Symbol, company or note" style={{ flex: 1 }} />
       </div>
 
       {/* row 3 — market, filter, density, step */}
@@ -757,11 +796,29 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
         {filtered && <button type="button" className="mcwl-ib" style={{ color: 'var(--mc-accent)' }} onClick={() => { setSearch(''); setFlagFilter(null); setMarketFilter('ALL'); }}>Clear filters</button>}
         <span style={{ flex: 1 }} />
         {fresh.stale > 0
-          ? <span className="mcwl-stale" title="The last refresh failed for these symbols; their rows are marked ⚠ and show the last value received.">⚠ {fresh.stale} stale · last known quotes</span>
-          : fresh.newest != null ? <span title={`Newest quote received ${new Date(fresh.newest).toLocaleString()}. Quotes refresh every minute while this page is visible.`}><span className={`mcwl-dot${quotesOld(fresh.newest) ? ' warn' : ''}`} aria-hidden />Quotes {agoLabel(fresh.newest)}</span>
+          ? <span className="mcwl-stale" title="The last refresh failed for these symbols; their rows are marked ⚠ and show the last value received.">⚠ {fresh.stale} stale · last known quotes{fresh.newest != null && ' · Yahoo ' + agoLabel(fresh.newest)}</span>
+          : fresh.newest != null ? <span title={`Newest quote received ${new Date(fresh.newest).toLocaleString()}. Quotes refresh every minute while this page is visible.`}><span className={`mcwl-dot${quotesOld(fresh.newest) ? ' warn' : ''}`} aria-hidden />Yahoo · Quotes {agoLabel(fresh.newest)}</span>
+          : keys.length && settled ? <span role="status">Quotes unavailable · <button type="button" className="mcwl-ib" onClick={retryQuotes}>Retry</button></span>
           : keys.length ? <span><span className="mcwl-dot wait" aria-hidden />Loading quotes…</span> : null}
       </div>
 
+      {editing && editing.list === list.id && findItem(list, editing.key) && (
+        <form style={{ padding: 8 }} onSubmit={e => {
+          e.preventDefault();
+          setList(l => l.id === editing.list ? patchItem(l, editing.key, { note: editing.text }) : l);
+          setEditing(null);
+        }}>
+          <label>Note for {editing.symbol}
+            <textarea autoFocus maxLength={500} rows={3} className="mcwl-input"
+              style={{ display: 'block', width: '100%', minHeight: 66, resize: 'vertical' }}
+              value={editing.text} onChange={e => setEditing({ ...editing, text: e.target.value })}
+              onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') setEditing(null); }} />
+          </label>
+          <button type="submit" className="mcwl-ib">Save note</button>
+          <button type="button" className="mcwl-ib" onClick={() => setEditing(null)}>Cancel</button>
+          <small>{editing.text.length}/500 · Save blank to clear</small>
+        </form>
+      )}
       {adding && (
         <form onSubmit={submitAdd} className="mcwl-bar" style={{ padding: 8, borderBottom: '1px solid var(--mc-border-3)', flexWrap: 'wrap' }}>
           <select aria-label="Market for new symbol" value={addMarket} onChange={(e) => setAddMarket(e.target.value as Market)} className="mcwl-input">
@@ -789,9 +846,9 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
       {/* column headers (click to sort) */}
       <div className="mcwl-grid mcwl-colhead">
         <span />
-        <button type="button" className="mcwl-ib" style={{ textAlign: 'left', fontWeight: 650, fontSize: 11, padding: 0 }} onClick={() => setSort((s) => nextSort(s, 'symbol'))}>Symbol{sortArrow('symbol')}</button>
-        <button type="button" className="mcwl-ib" style={{ textAlign: 'right', fontWeight: 650, fontSize: 11, padding: 0 }} onClick={() => setSort((s) => nextSort(s, 'last'))}>Last{sortArrow('last')}</button>
-        <button type="button" className="mcwl-ib" style={{ textAlign: 'right', fontWeight: 650, fontSize: 11, padding: 0 }} onClick={() => setSort((s) => nextSort(s, 'chg'))}>Chg%{sortArrow('chg')}</button>
+        <button type="button" className="mcwl-ib" style={{ textAlign: 'left', fontWeight: 650, fontSize: 11, padding: 0 }} onClick={() => setList(l => ({ ...l, sort: nextSort(l.sort ?? null, 'symbol') }))}>Symbol{sortArrow('symbol')}</button>
+        <button type="button" className="mcwl-ib" style={{ textAlign: 'right', fontWeight: 650, fontSize: 11, padding: 0 }} onClick={() => setList(l => ({ ...l, sort: nextSort(l.sort ?? null, 'last') }))}>Last{sortArrow('last')}</button>
+        <button type="button" className="mcwl-ib" style={{ textAlign: 'right', fontWeight: 650, fontSize: 11, padding: 0 }} onClick={() => setList(l => ({ ...l, sort: nextSort(l.sort ?? null, 'chg') }))}>Chg%{sortArrow('chg')}</button>
         {showExt && <span style={{ textAlign: 'right' }} title="Pre-market / after-hours change (US only, while that session is open) — separate from the regular-session Chg%">{extSession === 'pre' ? 'Pre-mkt' : extSession === 'post' ? 'After-hrs' : 'Ext hrs'}</span>}
         {orderStale ? <button type="button" className="mcwl-ib" onClick={() => setResort((v) => v + 1)} aria-label="Re-sort with the latest prices" title="Prices moved; rows were kept in place so a click does not land on the wrong ticker. Click to re-sort." style={{ fontSize: 12, fontWeight: 800, color: 'var(--mc-accent)', padding: 0 }}>↻</button> : <span />}
       </div>
@@ -801,7 +858,7 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
         onBlur={(e) => { const to = e.relatedTarget as Node | null; if (to && !bodyRef.current?.contains(to)) listFocusRef.current = false; }}>
         <div className="mcwl-sr" aria-live="polite" aria-atomic="true">{curRow ? `${curRow.t} selected${loading ? ', loading chart' : ''}` : ''}</div>
         <div role="grid" aria-label={`Symbols in ${list.name}`} aria-rowcount={rows.length} title="↑ / ↓ flips through the list (Home / End in the list) · drag rows to reorder">
-        {shownGroups.map(({ section, rows: secRows, matches }) => (
+        {displayGroups.map(({ section, cells, matches }) => (
           <div key={section.id} role="rowgroup">
             {section.name && (
               <div className={`mcwl-sec${drag && drag.over === `sec:${section.id}` ? ' drop-into' : ''}`} role="row" data-sec={section.id} onClick={() => { if (swallowLongPressClick()) return; setList((l) => patchSection(l, section.id, { collapsed: !section.collapsed })); }}
@@ -822,14 +879,16 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
                 </span>
               </div>
             )}
-            {secRows.map((it, idx) => {
+            {cells.map(cell => {
+              if ('gap' in cell) return <div key={'gap-' + cell.index} aria-hidden style={{ height: cell.gap * rowHeight }} />;
+              const { item: it, index: idx } = cell;
               const k = itemKey(it);
               const q = quotes[k];
               const chg = q?.chgPct;
               const active = k === currentKey;
               const ex = exchangeLabel(it), cur = currencyOf(it);
               return (
-                <div key={k} data-key={k} className={`mcwl-row mcwl-grid${active ? ' active' : ''}${drag?.from === k ? ' dragging' : ''}${drag && drag.over === k && drag.from !== k ? (drag.after ? ' drop-after' : ' drop-before') : ''}`} role="row" tabIndex={k === tabKey ? 0 : -1} aria-selected={active}
+                <div key={k} data-key={k} style={windowed ? { height: rowHeight } : undefined} className={`mcwl-row mcwl-grid${active ? ' active' : ''}${drag?.from === k ? ' dragging' : ''}${drag && drag.over === k && drag.from !== k ? (drag.after ? ' drop-after' : ' drop-before') : ''}`} role="row" tabIndex={k === tabKey ? 0 : -1} aria-selected={active}
                   aria-label={`${it.t} on ${it.x || (it.m === 'IN' ? 'NSE' : 'US')}${q?.name ? `, ${q.name}` : ''}; Enter opens chart`} aria-current={active ? 'true' : undefined}
                   title={`${q?.name || it.t} · ${ex} · prices in ${cur}${it.m === 'IN' && /^\d{6}$/.test(it.t) ? ' — BSE code: price and chart may not load' : ''}`}
                   onClick={() => { if (swallowLongPressClick()) return; onPick(it.m, it.t, it.x); }}
@@ -860,6 +919,8 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
                   <span role="gridcell" className="mcwl-sym">
                     <span className="mcwl-tk">{it.t}</span>
                     <span className={`mcwl-exb${it.m === 'US' ? ' us' : ''}`} title={`${ex} · prices in ${cur}`}>{ex}</span>
+                    {it.note && <button type="button" className="mcwl-ib" title={it.note} tabIndex={k === tabKey ? 0 : -1} aria-label={'Edit note for ' + it.t}
+                      onClick={e => { e.stopPropagation(); setEditing({ list: list.id, key: k, text: it.note || '', symbol: it.t }); }}>✎</button>}
                     {q?.name && <span className="mcwl-company" title={q.name}>{q.name}</span>}
                   </span>
                   <span role="gridcell" className="mcwl-num" title={q ? `${cur} ${q.stale ? '— refresh failed, last known value. ' : ''}${q.marketTime ? `Market quote: ${new Date(q.marketTime).toLocaleString()}. ` : ''}${q.at ? `Received: ${new Date(q.at).toLocaleString()}` : ''}` : 'No quote received'}
@@ -917,6 +978,7 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
             ref={(el) => { if (el && !el.contains(document.activeElement)) el.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true }); }}
             style={{ position: 'fixed', top: rowMenu.top, bottom: rowMenu.bottom, right: rowMenu.right, left: 'auto', minWidth: 200, zIndex: 70 }}>
             <button type="button" role="menuitem" onClick={() => { close(); onPick(it.m, it.t, it.x); }}>Open chart</button>
+            <button type="button" role="menuitem" onClick={() => { close(); setEditing({ list: list.id, key: k, text: it.note || '', symbol: it.t }); }}>{it.note ? 'Edit note' : 'Add note'}</button>
             {sectionsForMove ? (<>
               <div className="sep" role="separator" /><div className="hd">Move to section</div>
               {list.sections.filter((s) => s.id !== menuRow.section.id).map((s) => (

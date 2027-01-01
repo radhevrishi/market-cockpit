@@ -14,7 +14,7 @@ import '@/components/market-leadership/market-leadership.css';
 import './rotation.css';
 import { useRotation } from './useRotation';
 import RotationCommand from './RotationCommand';
-import { Chip, day } from './bits';
+import { Chip } from './bits';
 
 const wait = () => <div className="rot-bones" role="status" aria-label="Loading"><i style={{ height: 320 }} /></div>;
 const MarketLeadership = dynamic(() => import('@/components/market-leadership/MarketLeadership'), { ssr: false, loading: wait });
@@ -53,7 +53,7 @@ function Inner({ market, setMarket, tab, setTab, group, setGroup, list, setList,
     <div className="mlr-workspace rot">
       <div className="mlr-toolbar">
         <div><h1>Rotation &amp; Leadership</h1>
-          <div className="rot-asof">{p ? <>Session of {day(p.session)} · against the {p.benchName} · built {new Date(p.builtAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</> : 'Loading the last completed session'}</div></div>
+          <div className="rot-asof">{p ? <>Screener · {p.session} · {p.indexClose ? p.benchName : 'index data unavailable'} · built {new Date(p.builtAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</> : loading ? 'Loading the last completed session' : 'Data unavailable'}</div></div>
         <div className="rot-switch" role="group" aria-label="Market">
           <Chip on={market === 'india'} onClick={() => setMarket('india')}>🇮🇳 India</Chip><Chip on={market === 'us'} onClick={() => setMarket('us')}>🇺🇸 USA</Chip>
           <Chip onClick={refresh} title="Rebuild from the newest stored prices">↻ Refresh</Chip></div>
@@ -61,7 +61,7 @@ function Inner({ market, setMarket, tab, setTab, group, setGroup, list, setList,
       <nav className="mlr-nav" aria-label="Sections">{TABS.map(([k, l]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}</nav>
       {tab !== 'command' && <p className="rot-note">Check historical membership before comparing periods. Current constituents can differ from earlier ones.</p>}
       {group && p && !known && <p role="alert">Group unavailable in this market. Showing market-wide leaders.</p>}
-      {tab === 'command' ? <RotationCommand {...{ market, p, err, loading, list }} group={known} onGroup={setGroup} onList={setList} />
+      {tab === 'command' ? <RotationCommand onRetry={refresh} {...{ market, p, err, loading, list }} group={known} onGroup={setGroup} onList={setList} />
         : tab === 'evidence' ? <ThemeRotationTab market={market} onMarket={setMarket} />
         : <MarketLeadership market={market} onMarket={setMarket} tab={tab as OldTab} onTab={setTab} reload={reload} />}
     </div>

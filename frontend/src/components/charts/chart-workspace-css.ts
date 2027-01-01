@@ -101,7 +101,7 @@ kbd, .ct-kbd { display: inline-grid; place-items: center; min-width: 18px; heigh
 .ct-inst-end { display: flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap; }
 .ct-inst-end select { height: 28px; font-size: 12px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--mc-border-1); background: var(--mc-bg-0); color: var(--mc-text-1); max-width: 128px; }
 .ct-inst-end .mcwl-btn { height: 28px; }
-.ct-fresh { display: grid; font-size: 11px; line-height: 14px; color: var(--mc-text-3); white-space: nowrap; font-variant-numeric: tabular-nums; cursor: help; }
+.ct-fresh { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11px; line-height: 14px; color: var(--mc-text-3); white-space: nowrap; font-variant-numeric: tabular-nums; cursor: help; }
 .ct-fresh b { font-weight: 600; color: var(--mc-text-2); }
 .ct-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; }
 .ct-status:empty { display: none; }
@@ -176,7 +176,6 @@ kbd, .ct-kbd { display: inline-grid; place-items: center; min-width: 18px; heigh
   .ct-search input { width: 136px; }
 }
 @media (max-width: 1400px) {
-  .ct-fresh { display: none; }
   .ct-stats > div { padding: 3px 8px; }
   .ct-name { display: none; }
   .ct-seg-label { display: none; }

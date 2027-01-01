@@ -82,7 +82,7 @@ function mergeList(b: WlList | undefined, l: WlList, s: WlList, hasBase: boolean
   const final = new Map<string, Placed>();
   for (const k of keys) {
     const pb = PB.get(k), pl = PL.get(k), ps = PS.get(k);
-    if (!keep(pb, pl, ps, hasBase, (x, y) => x.section !== y.section || (x.item.flag || '') !== (y.item.flag || ''))) continue;
+    if (!keep(pb, pl, ps, hasBase, (x, y) => x.section !== y.section || x.item.note !== y.item.note || (x.item.flag || '') !== (y.item.flag || ''))) continue;
     let section: string; let flag: WlItem['flag']; let x: string | undefined; let src: WlItem;
     if (pl && ps) {
       section = pick(pb?.section, pl.section, ps.section, hasBase);
@@ -97,6 +97,8 @@ function mergeList(b: WlList | undefined, l: WlList, s: WlList, hasBase: boolean
     if (!section) continue;
     const item: WlItem = { m: src.m, t: src.t };
     if (flag) item.flag = flag;
+    const note = pl && ps && hasBase ? pick(pb?.item.note, pl.item.note, ps.item.note, true) : pl?.item.note ?? ps?.item.note;
+    if (note) item.note = note;
     if (x) item.x = x;
     final.set(k, { key: k, item, section });
   }
@@ -139,7 +141,8 @@ function mergeList(b: WlList | undefined, l: WlList, s: WlList, hasBase: boolean
   if (sections.length > MAX_SECTIONS) {
     for (const sec of sections.splice(MAX_SECTIONS)) lost.push({ kind: 'section', list: l.name || s.name, section: sec.name || sec.id, from: Ls.has(sec.id) ? 'this device' : 'other device' });
   }
-  return { id: l.id, name: pick(b?.name, l.name, s.name, hasBase), sections };
+  const sort = hasBase ? pick(b?.sort, l.sort, s.sort, true) : l.sort ?? s.sort;
+  return { id: l.id, name: pick(b?.name, l.name, s.name, hasBase), sections, ...(sort ? { sort } : {}) };
 }
 
 /** The merged watchlists and anything that did not fit (`lost`). `baseRaw` = the copy this device last synced

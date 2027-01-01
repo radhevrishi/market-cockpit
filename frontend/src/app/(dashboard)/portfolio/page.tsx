@@ -22,6 +22,8 @@ import { isPricedRow, bookTotals, unpricedNote, neutralSignalLabel, positionDayP
 import { openPassport } from '@/lib/engines';
 import { PortfolioAnalytics, capBadge } from './PortfolioAnalytics';
 import { PortfolioRegimeExposure } from './PortfolioRegimeExposure';
+import { PortfolioBenchmarks } from './PortfolioBenchmarks';
+import { openReturns, type ComparisonData } from '@/lib/portfolio-performance';
 import { PortfolioSummary } from './PortfolioSummary';
 import { CAP_COLORS } from './constants';
 import { cardRow, HoldingCards, NeedsALook, sizeFor, TONE, useHoldingsHealth, usePhone } from './HoldingsHealth';
@@ -215,11 +217,33 @@ export default function PortfolioPage() {
     refetchInterval: 60_000,
     retry: 1,
   });
+  const comparison = useQuery<ComparisonData>({
+    queryKey: ['portfolio', 'open-comparisons', tradebookPortfolioOpen],
+    enabled: wantsQuotes && portfolioLoaded && quoteSymbols.length > 0,
+    staleTime: 300_000,
+    retry: 1,
+    queryFn: async ({ signal }) => {
+      const response = await fetch('/api/v1/portfolio/comparisons', {
+        cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+      });
+      if (!response.ok) throw new Error('Comparison unavailable');
+      const data = await response.json() as ComparisonData;
+      if (!Array.isArray(data?.positions) || !Array.isArray(data.daily) || !Number.isFinite(Date.parse(data.checked)) ||
+          data.positions.some(p => !Array.isArray(p?.lots) || p.lots.some(l => !Array.isArray(l?.indices)))) {
+        throw new Error('Invalid comparison data');
+      }
+      return data;
+    },
+  });
+  const lotReturns = useMemo(() => openReturns(comparison.data, holdings), [comparison.data, holdings]);
   const quotes = prices.data ?? NO_QUOTES;
   const isRefreshing = prices.isFetching;
   const lastRefresh = prices.dataUpdatedAt ? new Date(prices.dataUpdatedAt) : null;
   const fetchError = prices.isError ? (prices.error.name === 'QuotesShapeError' ? 'The price feed returned an unreadable response.' : 'Current prices could not be refreshed.') : null;
-  const fetchData = () => { void prices.refetch({ cancelRefetch: false }); };
+  const fetchData = () => {
+    void prices.refetch({ cancelRefetch: false });
+    if (holdings.length) void comparison.refetch({ cancelRefetch: false });
+  };
 
   const enrichmentEnabled = wantsQuotes && portfolioLoaded && quoteSymbols.length > 0 && prices.isFetched;
   const { data: intelligence = NO_SIGNALS } = useQuery({
@@ -324,13 +348,21 @@ export default function PortfolioPage() {
     }finally{brokerLock.current=false}
   };
 
-  // PATCH 0446 BUG-021 v2 — Predicate used inside the row mapper to gate
-  // the intraday-tone fallback for the TREND column. Lives above the
-  // memoization block so we don't re-declare it 43 times per render.
-  const hasQuoteFor = (cp: number) => typeof cp === 'number' && Number.isFinite(cp) && cp !== 0;
-
   // Build portfolio rows with P&L and intelligence
   const rows = useMemo((): PortfolioRow[] => {
+    const lookup = new Map<string, StockQuote>();
+    for (const q of quotes) {
+      const key = q.ticker.toUpperCase();
+      if (!lookup.has(key) || q.price > 0) lookup.set(key, q);
+    }
+    const localScores = new Map<string, { score: number; grade?: string }>();
+    try {
+      const cached = JSON.parse(window.localStorage.getItem('mb_excel_scored_v2') || '[]');
+      if (Array.isArray(cached)) for (const r of cached) {
+        const score = r?.composite ?? r?.score;
+        if (typeof r?.symbol === 'string' && Number.isFinite(score)) localScores.set(r.symbol.toUpperCase(), { score, grade: r.grade });
+      }
+    } catch { /* Missing or damaged optional local ranking */ }
     // First pass: compute currentValue for each holding
     const rawRows = holdings.map(h => {
       // PATCH 0690 — case-insensitive ticker lookup. h.symbol stored as
@@ -341,11 +373,8 @@ export default function PortfolioPage() {
       const upperNorm = String(normalized || '').toUpperCase();
       // zzz296 — also try base ticker (strip NSE trading-segment suffix)
       const upperNoSuffix = upperSym.replace(/-(BE|BZ|BL|EQ|SM|T)$/i, '');
-      const matches = (q: StockQuote) => {
-        const qt = String(q.ticker || '').toUpperCase();
-        return qt === upperSym || qt === upperNorm || (upperNoSuffix !== upperSym && qt === upperNoSuffix);
-      };
-      const quote = quotes.find(q => matches(q) && isPricedRow({ cmp: q.price })) ?? quotes.find(matches);
+      const matches = [upperSym, upperNorm, upperNoSuffix].map(key => lookup.get(key));
+      const quote = matches.find(q => q && q.price > 0) ?? matches.find(Boolean);
       const rawPrice = Number(quote?.price ?? 0);
       const cmp = isPricedRow({ cmp: rawPrice }) ? rawPrice : 0;
       const change = quote?.change || 0;
@@ -356,29 +385,18 @@ export default function PortfolioPage() {
       const pnlPercent = investedValue > 0 ? (pnl / investedValue) * 100 : 0;
       const dayPnl = positionDayPnl(h.quantity, cmp, change, changePercent);
       const signal = intelligence.get(h.symbol) || intelligence.get(normalized);
-      // PATCH 0437 BUG-021 — fallback Score from Multibagger localStorage when
-      // intelligence signal is missing. Reads mb_excel_scored_v2 (India) and
-      // mb_usa_scored_v1 (USA) caches. Same wire-up logic as Conviction Beats.
-      let fallbackScore: number | undefined = undefined;
-      let fallbackDecision: string | undefined = undefined;
-      if (signal?.weightedScore === undefined && typeof window !== 'undefined') {
-        try {
-          const ind = JSON.parse(window.localStorage.getItem('mb_excel_scored_v2') || '[]');
-          const usa = JSON.parse(window.localStorage.getItem('mb_usa_scored_v1') || '[]');
-          const found = [...ind, ...usa].find((r: any) => (r.symbol || '').toUpperCase() === (h.symbol || '').toUpperCase());
-          if (found) {
-            fallbackScore = found.composite ?? found.score;
-            fallbackDecision = found.grade === 'A+' || found.grade === 'A' ? 'BUY'
-                            : found.grade === 'B+' || found.grade === 'B' ? 'WATCH'
-                            : found.grade === 'C+' || found.grade === 'C' ? 'NEUTRAL'
-                            : found.grade === 'D' ? 'AVOID' : undefined;
-          }
-        } catch {}
-      }
+      const found = localScores.get(upperSym) ?? localScores.get(upperNorm);
+      const grade = found?.grade;
+      const fallbackDecision = grade === 'A+' || grade === 'A' ? 'BUY'
+          : grade === 'B+' || grade === 'B' ? 'WATCH'
+          : grade === 'C+' || grade === 'C' ? 'NEUTRAL'
+          : grade === 'D' ? 'AVOID' : undefined;
       return { symbol: h.symbol, company: quote?.company || h.symbol, sector: quote?.sector || '—',
         entryPrice: h.entryPrice, quantity: h.quantity, cmp, change, changePercent,
-        investedValue, currentValue, pnl, pnlPercent, dayPnl, dayKnown: !!quote && ((Number.isFinite(quote.change) && cmp > quote.change && quote.change !== 0) || (Number.isFinite(quote.changePercent) && quote.changePercent > -100)), notes: h.notes, weight: 0,
-        score: signal?.weightedScore ?? fallbackScore,
+        investedValue, currentValue, pnl, pnlPercent, dayPnl, dayKnown: quote?.dayKnown === true, notes: h.notes, weight: 0,
+        quoteTime: quote?.quoteTime, priceSource: quote?.priceSource, staleEOD: quote?.staleEOD,
+        xirr: lotReturns.returns.get(h.symbol) ?? null,
+        score: Number.isFinite(signal?.weightedScore) ? signal?.weightedScore : found?.score,
         decision: signal?.action ?? fallbackDecision,
         cap: quote?.indexGroup || capMap[upperSym] || capMap[upperNorm] || '', marketCap: quote?.marketCap || 0 }; // PATCH 1100/1101
     });
@@ -387,12 +405,15 @@ export default function PortfolioPage() {
     // was diluting every real weight and could trip false over/under-weight flags.
     const totalCurrent = rawRows.reduce((s, r) => s + ((r.cmp || 0) > 0 ? r.currentValue : 0), 0);
     return rawRows.map(r => ({ ...r, weight: (totalCurrent > 0 && (r.cmp || 0) > 0) ? (r.currentValue / totalCurrent) * 100 : 0 }));
-  }, [holdings, quotes, intelligence, capMap]);
+  }, [holdings, quotes, intelligence, capMap, lotReturns]);
 
   // Sorted rows
   const sortedRows = useMemo(() => {
     const sorted = [...rows];
+    const requiresPrice = ['cmp', 'currentValue', 'weight', 'changePercent', 'pnlPercent'].includes(sortField);
+    const unavailable = (r: PortfolioRow) => requiresPrice && (!isPricedRow(r) || (sortField === 'changePercent' && !r.dayKnown));
     sorted.sort((a, b) => {
+      if (unavailable(a) !== unavailable(b)) return unavailable(a) ? 1 : -1;
       const aVal = a[sortField];
       const bVal = b[sortField];
       if (typeof aVal === 'string' && typeof bVal === 'string') {
@@ -425,6 +446,15 @@ export default function PortfolioPage() {
     return out.filter(r=>r.symbol===editSymbol||isCashFund(r.symbol)||gate.pass(holdingKey(r.symbol)));
   }, [sortedRows, capFilter, tierFilter, tickerToTier, health,editSymbol,gate.pass]);
 
+  const [limit, setLimit] = useState(100);
+  useEffect(() => setLimit(100), [sortField, sortOrder, capFilter, tierFilter, gate.enabled]);
+  // Limit DOM work only. Retain the full filtered export and keep an
+  // open editor attached to its holding across quote refreshes and sorting.
+  const visibleRows = displayRows.slice(0, Math.max(limit, editSymbol
+    ? displayRows.findIndex(r => r.symbol === editSymbol) + 1 : 0));
+  const benchmarks = !loading && holdings.length > 0 && <PortfolioBenchmarks rows={rows} pricesLoading={prices.isLoading}
+    summary={lotReturns} data={comparison.data} loading={comparison.isLoading} error={comparison.isError}
+    retry={() => void comparison.refetch()} />;
   useAskScope('IN',displayRows.map(r=>({t:holdingKey(r.symbol)})),undefined,
     !loading && viewTab==='holdings' ? {label:['Portfolio Book',gate.enabled?'Above EMA 200':null,capFilter!=='all'?capFilter:null,tierFilter].filter(Boolean).join(' · '),asOf:lastRefresh?.toISOString()} : null);
 
@@ -604,14 +634,16 @@ export default function PortfolioPage() {
       'Sector': r.sector,
       'Entry Price': r.entryPrice,
       'Qty': r.quantity,
-      'Weight %': parseFloat(r.weight.toFixed(1)),
+      'Weight %': isPricedRow(r) ? parseFloat(r.weight.toFixed(1)) : '',
       'CMP': r.cmp > 0 ? r.cmp : '',   // zzz883: no quote = blank, never 0
       // zzz898: no price = blank cells, never 0
-      'Day Change %': isPricedRow(r) && Number.isFinite(r.changePercent) && r.changePercent !== 0 ? parseFloat(r.changePercent.toFixed(2)) : '' as any,
+      'Day Change %': isPricedRow(r) && Number.isFinite(r.changePercent) && r.dayKnown ? parseFloat(r.changePercent.toFixed(2)) : '' as any,
       'Invested': Math.round(r.investedValue),
       'Current Value': isPricedRow(r) ? Math.round(r.currentValue) : '' as any,
       'P&L': isPricedRow(r) ? Math.round(r.pnl) : '' as any,
       'P&L %': isPricedRow(r) ? parseFloat(r.pnlPercent.toFixed(2)) : '' as any,
+      'Open XIRR %': r.xirr == null ? '' : parseFloat(r.xirr.toFixed(2)),
+      'XIRR valued': r.xirr == null ? '' : comparison.data?.date ?? '',
       'Score': r.score !== undefined ? parseFloat(r.score.toFixed(0)) : '',
       'Weekly stage': stageText(readOf(health.reads, r.symbol)).text,
       'Sell rule line': lineText(readOf(health.reads, r.symbol)?.exit).text,
@@ -624,13 +656,13 @@ export default function PortfolioPage() {
     const bt = bookTotals(sortedRows);
     data.push({
       '#': 0, 'Symbol': '', 'Company': bt.unpricedCount > 0 ? `TOTAL (priced only — ${unpricedNote(bt.unpricedCount)})` : 'TOTAL', 'Sector': '',
-      'Entry Price': '' as any, 'Qty': '' as any, 'Weight %': 100,
+      'Entry Price': '' as any, 'Qty': '' as any, 'Weight %': bt.pricedCount ? 100 : '',
       'CMP': '', 'Day Change %': '' as any,
       'Invested': Math.round(bt.pricedInvested),
       'Current Value': bt.pricedCount > 0 ? Math.round(bt.current) : '' as any,
       'P&L': bt.pnl !== null ? Math.round(bt.pnl) : '' as any,
       'P&L %': bt.pnlPct !== null ? parseFloat(bt.pnlPct.toFixed(2)) : '' as any,
-      'Score': '', 'Weekly stage': '', 'Sell rule line': '', 'Signal': '',
+      'Open XIRR %': '', 'XIRR valued': '', 'Score': '', 'Weekly stage': '', 'Sell rule line': '', 'Signal': '',
     });
 
     const ws = XLSX.utils.json_to_sheet(data);
@@ -730,12 +762,11 @@ export default function PortfolioPage() {
       {/* ── Add Form ────────────────────────────────────────────────── */}
       {showAdd && <AddHoldingForm onAdd={handleAdd} onCancel={closeAdd} quotes={quotes} />}
 
-      {/* zzz1437: the two cards that counted the book a second time (without the names missing from the NSE list) are gone:
-          one page showed ₹16.9 L +102.6% and ₹17.1 L +87.2%. The return against an index lives in the Tradebook tab. */}
       {showHoldingContext && portfolioLoaded && <>
         {!loading && viewTab === 'holdings' && <NeedsALook rows={sortedRows} health={health} />}
         <PortfolioSummary rows={sortedRows} />
-        <p style={{ fontSize: 13, color: 'var(--mc-text-3)', margin: '10px 0 0' }}>Yearly return and return against an index need your buy dates: <button type="button" onClick={() => setViewTab('tradebook')} style={{ border: 0, background: 'transparent', padding: 0, minHeight: 0, color: 'var(--mc-cyan)', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>open the Tradebook tab</button>.</p>
+        {benchmarks}
+        <p style={{ fontSize: 13, color: 'var(--mc-text-3)', margin: '10px 0 0' }}>For realised gains and yearly returns, <button type="button" onClick={() => setViewTab('tradebook')} style={{ border: 0, background: 'transparent', padding: 0, minHeight: 0, color: 'var(--mc-cyan)', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>open the Tradebook tab</button>.</p>
       </>}
 
       {/* PATCH 1100 — view tabs + market-cap filter */}
@@ -779,6 +810,7 @@ export default function PortfolioPage() {
           return await syncToAPI(next as PortfolioHolding[], expectedVersion) ? revisionRef.current : null;
         }}
           portfolioAnalytics={holdings.length > 0 ? (<>{/* zzz1249 — the portfolio's own analytics, also inside the tradebook */}
+            {benchmarks}
             <PortfolioAnalytics rows={sizedRows} onSelectCap={(c) => { setCapFilter(c as any); setViewTab('holdings'); }} onSelectTier={(t) => { setTierFilter(t as any); setViewTab('holdings'); }} selectedTier={tierFilter} />
             <div style={{ marginTop: 16 }}><PortfolioRegimeExposure rows={sizedRows} /></div></>) : undefined} />
       )}
@@ -837,7 +869,7 @@ export default function PortfolioPage() {
           </div>
           <TrendControl gate={gate} symbols={holdingsSymbols}/>
           {gate.enabled&&<p style={{fontSize:12,color:'var(--mc-text-3)'}}>Only the equity list is filtered. Cash funds and active edits stay visible. Totals and risk checks cover every holding. Clear Above 200 EMA to see all positions.</p>}
-          {phone ? <HoldingCards rows={displayRows.map((r) => cardRow(r, health))} editing={editSymbol} onEdit={(k) => setEditSymbol(editSymbol === k ? null : k)} onRemove={handleRemove} busy={savingHolding}
+          {phone ? <HoldingCards rows={visibleRows.map((r) => cardRow(r, health))} editing={editSymbol} onEdit={(k) => setEditSymbol(editSymbol === k ? null : k)} onRemove={handleRemove} busy={savingHolding}
             form={(k) => { const x = displayRows.find((r) => r.symbol === k); return x ? <EditHoldingRow row={x} colSpan={1} onSave={(patch) => handleSaveRow(x.symbol, patch)} onCancel={() => closeEdit(x.symbol)} /> : null; }} /> :
           <div style={{ overflowX: 'auto', border: '1px solid var(--mc-border-2)', borderRadius: '12px' }}>
             <table className="mc-sticky-first" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
@@ -849,20 +881,30 @@ export default function PortfolioPage() {
                     { key: 'sector' as SortField, label: 'SECTOR', align: 'left' },
                     { key: 'symbol' as SortField, label: 'SIZE', align: 'left', noSort: true },
                     { key: 'cmp' as SortField, label: 'CMP (₹)', align: 'right' },
-                    { key: 'entryPrice' as SortField, label: 'ENTRY (₹)', align: 'right' },
+                    { key: 'entryPrice' as SortField, label: 'AVG COST (₹)', align: 'right' },
                     { key: 'quantity' as SortField, label: 'QTY', align: 'right' },
                     { key: 'weight' as SortField, label: 'WEIGHT%', align: 'right' },
                     { key: 'investedValue' as SortField, label: 'INVESTED', align: 'right' },
                     { key: 'currentValue' as SortField, label: 'CURRENT', align: 'right' },
                     { key: 'pnlPercent' as SortField, label: 'P&L', align: 'right' },
+                    { key: 'xirr' as SortField, label: 'OPEN XIRR', align: 'right' },
                     ...(scored ? [{ key: 'score' as SortField, label: 'SCORE', align: 'right' }] : []),
                     { key: 'symbol' as SortField, label: 'WEEKLY STAGE', align: 'left', noSort: true },
                     { key: 'symbol' as SortField, label: 'SELL RULE LINE', align: 'left', noSort: true },
-                    { key: 'changePercent' as SortField, label: 'DAY%', align: 'right' },
+                    { key: 'changePercent' as SortField, label: 'DAY P&L', align: 'right' },
                     { key: 'symbol' as SortField, label: 'EDIT', align: 'right', noSort: true },
                   ].map((col: { key: SortField; label: string; align: string; noSort?: boolean }, i) => (
                     // AUDIT_100 #8 — stable composite key on table headers.
-                    <th key={`${col.key}|${col.label}|${i}`} onClick={() => !col.noSort && handleSort(col.key)} style={{
+                    <th key={`${col.key}|${col.label}|${i}`} scope="col"
+                      tabIndex={col.noSort ? undefined : 0}
+                      aria-sort={col.noSort ? undefined : sortField !== col.key ? 'none' : sortOrder === 'asc' ? 'ascending' : 'descending'}
+                      onKeyDown={e => {
+                        if (!col.noSort && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault();
+                          handleSort(col.key);
+                        }
+                      }}
+                      onClick={() => !col.noSort && handleSort(col.key)} style={{
                       padding: '10px 12px', textAlign: col.align as any, fontSize: '10px', fontWeight: '700',
                       color: 'var(--mc-text-3)', letterSpacing: '0.5px', cursor: col.noSort ? 'default' : 'pointer', whiteSpace: 'nowrap',
                       ...(col.label === 'EDIT' ? { position: 'sticky' as const, right: 0, zIndex: 2, backgroundColor: 'var(--mc-bg-1)' } : {}),
@@ -875,11 +917,11 @@ export default function PortfolioPage() {
                 </tr>
               </thead>
               <tbody>
-                {displayRows.map((r, idx) => {
+                {visibleRows.map((r, idx) => {
                   const read = readOf(health.reads, r.symbol), st = stageText(read), ln = isCashFund(r.symbol) ? { text: 'Cash fund', tone: 'none' as const } : lineText(read?.exit);
                   const pnlColor = r.pnl >= 0 ? '#10B981' : '#EF4444';
                   // BUG-03 fix: null/undefined changePercent should be neutral grey, not green/red
-                  const hasQuote = r.cmp > 0 && r.changePercent != null;
+                  const hasQuote = r.cmp > 0 && r.dayKnown === true;
                   const dayColor = hasQuote ? (r.changePercent >= 0 ? '#10B981' : '#EF4444') : '#64748B';
                   /*
                    * PATCH 0965 BUG #1 — per-row STALE indicator.
@@ -890,9 +932,7 @@ export default function PortfolioPage() {
                    * CMP cell with a small "STALE" badge. Rows without a
                    * quote keep their existing "N/A" treatment.
                    */
-                  const isStale = hasQuote && lastRefresh
-                    ? (Date.now() - lastRefresh.getTime()) > 5 * 60_000
-                    : false;
+                  const isStale = r.staleEOD || (r.cmp > 0 && lastRefresh && (Date.now() - lastRefresh.getTime()) > 5 * 60_000);
                   const row = (
                     <tr key={r.symbol} data-ticker={r.symbol} data-market="IN" style={{ borderBottom: idx < displayRows.length - 1 ? '1px solid var(--mc-bg-2)' : 'none', backgroundColor: idx % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)' }}>
                       <td onClick={() => openPassport(r.symbol)} title="Open Stock Passport" style={{ padding: '10px 12px', color: 'var(--mc-info)', fontWeight: '700', cursor: 'pointer' }}>{r.symbol}</td>
@@ -901,12 +941,12 @@ export default function PortfolioPage() {
                       <td title={read?.mc ? `Market value ₹${Math.round(read.mc).toLocaleString('en-IN')} Cr` : 'Market value not known; label from the exchange list'} style={{ padding: '10px 12px' }}>{capBadge(sizeFor(r, health))}</td>
                       <td style={{ padding: '10px 12px', textAlign: 'right', color: 'var(--mc-text-0)', fontVariantNumeric: 'tabular-nums' }}>
                         {r.cmp > 0 ? (
-                          <span>
+                          <span title={[r.priceSource || 'India quote feed', r.quoteTime || 'Timestamp unavailable'].join(' · ')}>
                             ₹{r.cmp.toFixed(2)}
                             {/* PATCH 0965 BUG #1 — per-row STALE badge when last refresh > 5min ago. */}
                             {isStale && (
                               <span
-                                title={`Price last refreshed ${lastRefresh?.toLocaleTimeString()} (> 5 min ago)`}
+                                title={r.staleEOD ? 'Last available close' : 'Last refresh over five minutes ago'}
                                 style={{ marginLeft: 6, display: 'inline-block', padding: '1px 5px', borderRadius: 3, fontSize: 9, fontWeight: 700, backgroundColor: 'rgba(251,191,36,0.15)', color: 'var(--mc-warn)', letterSpacing: 0.4 }}
                               >STALE</span>
                             )}
@@ -968,6 +1008,10 @@ export default function PortfolioPage() {
                           </div>
                         ) : <span title="not available — no live price">—</span>}
                       </td>
+                      <td title={r.xirr == null ? 'Requires matching tradebook purchases held for at least 30 days' : 'Open FIFO lots through ' + comparison.data?.date}
+                        style={{padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums'}}>
+                        {r.xirr == null ? '—' : fmtPct(r.xirr)}
+                      </td>
                       {/* Score */}
                       {scored && <td style={{ padding: '10px 12px', textAlign: 'right' }}>
                         {r.score !== undefined ? (
@@ -991,9 +1035,10 @@ export default function PortfolioPage() {
                             : 'rgba(100,116,139,0.1)',
                           color: dayColor, fontVariantNumeric: 'tabular-nums',
                         }}
-                        title={!hasQuote ? 'not available — no live quote' : undefined}>
+                        title={!hasQuote ? 'Day move unavailable' : undefined}>
                           {hasQuote ? fmtPct(r.changePercent) : '—'}
                         </span>
+                        {hasQuote && <div style={{color: dayColor}}>{r.dayPnl < 0 ? '−' : '+'}{fmt(Math.abs(r.dayPnl))}</div>}
                       </td>
                       <td data-testid={`edit-cell-${r.symbol}`} style={{ padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap', position: 'sticky', right: 0, zIndex: 1, backgroundColor: 'var(--mc-bg-0, var(--mc-bg-1))', boxShadow: '-6px 0 8px -6px rgba(0,0,0,0.25)' }}>
                         {/* zzz838: a visible, labelled Edit button on EVERY holding (was a dim icon-only button that sat off-screen on a wide table). Sticky at the right edge so it is always reachable. */}
@@ -1011,11 +1056,14 @@ export default function PortfolioPage() {
                     </tr>
                   );
                   return editSymbol === r.symbol
-                    ? (<React.Fragment key={r.symbol}>{row}<EditHoldingRow row={r} colSpan={scored ? 16 : 15} onSave={(patch) => handleSaveRow(r.symbol, patch)} onCancel={() => closeEdit(r.symbol)} /></React.Fragment>)
+                    ? (<React.Fragment key={r.symbol}>{row}<EditHoldingRow row={r} colSpan={scored ? 17 : 16} onSave={(patch) => handleSaveRow(r.symbol, patch)} onCancel={() => closeEdit(r.symbol)} /></React.Fragment>)
                     : row;
                 })}
               </tbody>
             </table>
+          </div>}
+          {visibleRows.length < displayRows.length && <div style={{margin: '12px 0'}}>
+            Showing {visibleRows.length} of {displayRows.length} · <button type="button" onClick={() => setLimit(n => n + 100)}>Show next {Math.min(100, displayRows.length - visibleRows.length)}</button>
           </div>}
           <details style={{ marginTop: 10 }}><summary style={{ cursor: 'pointer', fontSize: 13, color: 'var(--mc-text-3)' }}>Copy or download the tickers</summary>
             <div style={{ marginTop: 8 }}><TickerExportToolbar tickers={displayRows.map((r) => r.symbol)} /></div></details>

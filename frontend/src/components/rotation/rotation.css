@@ -29,7 +29,9 @@
 .rot-matrix{max-height:560px}
 .rot-list{height:clamp(480px,calc(100vh - 250px),1010px)}
 .rot-gr,.rot-lr{display:grid;gap:6px;align-items:center;font-size:12.5px;padding:0 6px;border-bottom:1px solid color-mix(in srgb,var(--mc-border-1) 60%,transparent)}
-.rot-gr{min-width:640px;min-height:32px;cursor:pointer}
+.rot-gr{min-width:690px;min-height:40px;cursor:pointer}
+.rot-panel details.rot-note summary{cursor:pointer;color:var(--tc-accent)}
+.rot-panel .rot-tools .rot-chip{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .rot-lr{grid-template-columns:minmax(150px,1.9fr) 74px 52px 68px 50px 74px 60px 60px 76px 60px;min-width:800px;cursor:pointer}
 .rot-abs{position:absolute;left:0;right:0}
 .rot-gr>*:nth-child(n+3),.rot-lr>*:nth-child(n+2){text-align:right}

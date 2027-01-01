@@ -6,7 +6,7 @@ export type Quad = 'Leading' | 'Improving' | 'Weakening' | 'Lagging';
 export interface StockRow {
   t: string; n: string; priceDate?: string; ex: string | null;
   /** curated theme id, and industry group id ("ind:<industry>") */
-  th: string | null; ind: string | null;
+  th: string | null; ind: string | null; sec?: string | null;
   /** further themes this company is a main name of (Cybersecurity inside Software); only for themes the classifier leaves empty */
   also?: string[];
   mc: number; adv: number; px: number; chg: number | null;
@@ -24,7 +24,7 @@ export interface StockRow {
   fl: string[];
 }
 export interface GroupRow {
-  id: string; name: string; emoji: string; kind: 'theme' | 'industry'; group: string;
+  id: string; name: string; emoji: string; kind: 'theme' | 'industry' | 'sector'; group: string;
   n: number;
   /** true = the theme lists its main names only, not every company in it */
   main?: boolean;
@@ -33,7 +33,8 @@ export interface GroupRow {
   /** rotation read from all liquid members in our own data: 3-month lead over the index, and whether the last month ran faster */
   est: { x: number; y: number; quad: Quad } | null;
   rs: number | null; rs1: number | null; rs4: number | null;
-  x1: number | null; x3: number | null;
+  x1: number | null; x3: number | null; x6?: number | null; x12?: number | null;
+  coverage?: Record<'x1' | 'x3' | 'x6' | 'x12' | 'st2' | 'a50', number>;
   st2: number | null; a50: number | null; a50p: number | null; nh: number;
   /** simple average and cap-weighted average return, 1 and 3 months */
   e1: number | null; c1: number | null; e3: number | null; c3: number | null;
@@ -61,7 +62,7 @@ export interface TrackBand { band: string; n: number; excess: number | null; bea
 export interface Track { days: number; from: string | null; to: string | null; bands: TrackBand[] }
 export interface FeedDay { d: string; sig: Signal[]; more: Partial<Record<Signal['kind'], number>> }
 export interface RotationPayload {
-  v: number; market: Mkt; session: string; builtAt: string; snapshotAt: string; boardAt: string | null; benchName: string; indexClose?: string; bench: BenchRet;
+  v: number; market: Mkt; session: string; builtAt: string; snapshotAt: string; boardAt: string | null; boardBenchmark?: string; benchName: string; indexClose?: string; bench: BenchRet;
   bar: MarketBar; stocks: StockRow[]; groups: GroupRow[]; feed: FeedDay[]; lists: SmartList[]; track: Track;
   left: { illiquid: number; stale: number; conflict: number; noScore: number; circuit: number };
   notes: string[];

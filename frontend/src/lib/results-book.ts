@@ -272,21 +272,25 @@ export function phaseOf(l: Live | null, sb: number | null): Phase {
  * follow-through carries most because it is the only part that was tested (EVIDENCE). A figure that is not known earns half.
  */
 export function convictionParts(r: BookRow, l: Live | null, m: BookMarket): ConvPart[] {
-  const base = r.fc != null ? Math.max(0, Math.min(100, r.fc)) : r.tier === 'BLOCKBUSTER' ? 85 : r.tier === 'STRONG' ? 65 : r.tier === 'MIXED' ? 40 : 15;
-  const f = r.fs?.score ?? null;
-  const result: ConvPart = { id: 'result', label: 'Result', max: 25, pts: r1(base * 0.25), lines: [`Fundamentals of the quarter ${Math.round(base)} of 100`] };
+  const rating=(v:unknown)=>fin(v)&&v>=0&&v<=100?v:null;
+  const base = rating(r.fc) ?? ( r.tier === 'BLOCKBUSTER' ? 85 : r.tier === 'STRONG' ? 65 : r.tier === 'MIXED' ? 40 : 15);
+  const f = rating(r.fs?.score),rs=rating(l?.rs);
+  const result: ConvPart = { id: 'result', label: 'Result', max: 25, pts: r1(base * 0.25), lines: [`${rating(r.fc)==null?"Grade proxy · "+r.tier:"Fundamentals of the quarter"} ${Math.round(base)} of 100`] };
   const follow: ConvPart = { id: 'follow', label: 'Follow-through', max: 35, pts: r1((f ?? 50) * 0.35), lines: [f == null ? 'Not enough figures: half the points' : `Better than ${f}% of past results`] };
   const tl: string[] = []; let tp = 0;
   const up = l?.st === 2; tp += l?.st == null ? 4 : up ? 8 : l.st === 1 ? 3 : 0; tl.push(l?.st == null ? 'Weekly stage not known' : `Weekly Stage ${l.st}`);
-  const above = l?.px != null && l.s200 != null ? l.px > l.s200 : null; tp += above == null ? 2 : above ? 4 : 0; tl.push(above == null ? '200-day average not known' : above ? 'Above the 200-day average' : 'Below the 200-day average');
-  tp += l?.rs == null ? 4 : (l.rs / 100) * 8; tl.push(l?.rs == null ? 'Price strength not known' : `Price stronger than ${Math.round(l.rs)}% of shares`);
+  const above = fin(l?.px)&&l.px>0&&fin(l.s200)&&l.s200>0 ? l.px > l.s200 : null; tp += above == null ? 2 : above ? 4 : 0; tl.push(above == null ? '200-day average not known' : above ? 'Above the 200-day average' : 'Below the 200-day average');
+  tp += rs == null ? 4 : (rs / 100) * 8; tl.push(rs == null ? 'Price strength not known' : `Price stronger than ${Math.round(rs)}% of shares`);
   const trend: ConvPart = { id: 'trend', label: 'Trend now', max: 20, pts: r1(tp), lines: tl };
   const sl: string[] = []; let sp = 0;
-  const cash = r.fin ? null : r.cash; sp += cash == null ? 3 : cash >= 0.8 ? 6 : cash >= 0.5 ? 3 : 0;
+  const cash = r.fin || !fin(r.cash) ? null : r.cash; sp += cash == null ? 3 : cash >= 0.8 ? 6 : cash >= 0.5 ? 3 : 0;
   sl.push(r.fin ? 'Lender: cash and debt tests do not apply' : cash == null ? 'Cash conversion not known' : `Cash from operations ${Math.round(cash * 100) / 100}× profit`);
-  const de = r.fin ? null : l?.de ?? null; sp += de == null ? 2.5 : de <= 0.5 ? 5 : de <= 1 ? 3 : 0; if (!r.fin) sl.push(de == null ? 'Debt not known' : `Debt ${de}× equity`);
-  const fs = l?.fsc ?? null; sp += fs == null ? 2.5 : fs >= 70 ? 5 : fs >= 50 ? 3 : 0; sl.push(fs == null ? 'Forensic score not known' : `Forensic score ${Math.round(fs)}`);
-  if (m === 'IN') { const pl = l?.pl ?? null; sp += pl == null || pl <= 0 ? 4 : pl <= 10 ? 2 : 0; sl.push(pl == null || pl <= 0 ? 'No promoter pledge reported' : `Promoter pledge ${r1(pl)}%`); }
+  const de = r.fin || !fin(l?.de) ? null : l.de;
+  const invalidDebt = de != null && (de < 0 || (m === 'IN' && de === 99));
+  sp += de == null ? 2.5 : invalidDebt ? 0 : de <= 0.5 ? 5 : de <= 1 ? 3 : 0;
+  if (!r.fin) sl.push(de == null ? 'Debt not known' : invalidDebt ? 'Debt ratio unavailable · check equity' : `Debt ${de}× equity`);
+  const fs = rating(l?.fsc); sp += fs == null ? 2.5 : fs >= 70 ? 5 : fs >= 50 ? 3 : 0; sl.push(fs == null ? 'Forensic score not known' : `Forensic score ${Math.round(fs)}`);
+  if (m === 'IN') { const pl=rating(l?.pl); sp += pl==null ? 2 : pl===0 ? 4 : pl<=10 ? 2 : 0; sl.push(pl==null ? 'Promoter pledge unavailable · 2 of 4 neutral points' : pl===0 ? 'No promoter pledge reported' : `Promoter pledge ${r1(pl)}%`); }
   else { const c = l?.fcfm ?? null; sp += c == null ? 2 : c > 0 ? 4 : 0; sl.push(c == null ? 'Free cash flow not known' : c > 0 ? 'Free cash flow positive' : 'Free cash flow negative'); }
   return [result, follow, trend, { id: 'safety', label: 'Safety', max: 20, pts: r1(sp), lines: sl }];
 }
@@ -382,16 +386,18 @@ export function storyOf(x: BookItem, m: BookMarket): Story {
   if (x.turn === 'profit') good.push('Turned a loss into a profit against last year.');
   else if (x.pg != null && x.sg != null && x.pg >= 20 && x.sg >= 10) good.push(`Sales ${growthText(x.sg)} and profit ${growthText(x.pg)} on last year.`);
   if (x.om != null && x.omp != null && !x.fin) { const d = r1(x.om - x.omp); if (d >= 1) good.push(`Operating margin up ${d} ${d === 1 ? 'point' : 'points'} to ${x.om}%.`); if (d <= -1) bad.push(`Operating margin down ${Math.abs(d)} ${d === -1 ? 'point' : 'points'} to ${x.om}%.`); }
-  const max = x.pq.length >= 6 ? Math.max(...x.pq.slice(0, -1).map((v) => v ?? -Infinity)) : null, last = x.pq[x.pq.length - 1];
+  const max = x.pq.length >= 6 && x.pq.every(fin) ? Math.max(...x.pq.slice(0, -1)) : null, last = x.pq[x.pq.length - 1];
   if (max != null && last != null && last > 0 && last > max) good.push(`Highest quarterly profit of the last ${x.pq.length} quarters.`);
   if (x.gd === 'raised') good.push('Guidance raised.'); if (x.gd === 'lowered') bad.push('Guidance lowered.');
   if (x.a?.x != null && x.a.x >= 3) good.push(`The market liked it: ${sgn(x.a.x)} against the index on the first day.`);
   if (x.a?.x != null && x.a.x <= -3) bad.push(`The market sold it: ${sgn(x.a.x)} against the index on the first day.`);
   if (x.cash != null && !x.fin) { if (x.cash >= 0.8) good.push(`Profit is backed by cash (${Math.round(x.cash * 100) / 100}×).`); else if (x.cash < 0.5) bad.push(`Little cash behind the profit (${Math.round(x.cash * 100) / 100}×).`); }
-  if (x.turn === 'loss' || x.turn === 'toloss') bad.push('Still loss-making this quarter.');
-  if (x.sg != null && x.sg < 5) bad.push(`Sales barely grew (${growthText(x.sg)}).`);
-  if (l?.de != null && l.de > 1 && !x.fin) bad.push(`Debt is ${l.de}× equity.`);
-  if (l?.pl != null && l.pl > 0) bad.push(`Promoters pledged ${r1(l.pl)}% of their shares.`);
+  if (x.turn === 'loss') bad.push('Still loss-making this quarter.');
+  if (x.turn === 'toloss') bad.push('Moved from profit to loss year on year.');
+  if (fin(x.sg) && x.sg < 5) bad.push(x.sg === 0 ? 'Sales were flat.' : x.sg < 0 ? `Sales fell ${Math.abs(x.sg)}% year on year.` : `Sales barely grew (${x.sg}%).`);
+  if (!x.fin && fin(l?.de) && (l.de < 0 || (m === 'IN' && l.de === 99))) bad.push('Debt ratio unavailable. Check equity before assessing leverage.');
+  else if (fin(l?.de) && l.de > 1 && !x.fin) bad.push(`Debt is ${l.de}× equity.`);
+  if (fin(l?.pl) && l.pl > 0 && l.pl <= 100) bad.push(`Promoters pledged ${r1(l.pl)}% of their shares.`);
   if (l?.fsc != null && l.fsc < 50) bad.push(`Low forensic score (${Math.round(l.fsc)}).`);
   if (x.ph === 'EXT' && l) bad.push(`Extended: ${l.enn}.`);
   if (x.ph === 'FADE') bad.push(x.sb != null && x.sb < -3 ? `The price is ${Math.abs(x.sb)}% below where it stood before the result.` : 'The price trend is down.');
@@ -402,13 +408,13 @@ export function storyOf(x: BookItem, m: BookMarket): Story {
   let line: Story['line'] = null;
   if (l?.px) {
     const c = [{ px: l.s50, label: 'the 50-day average' }, { px: x.a?.b ?? null, label: 'the price before the result' }, { px: l.s200, label: 'the 200-day average' }]
-      .filter((y): y is { px: number; label: string } => y.px != null && y.px < (l.px as number) * 0.985).sort((p, q) => q.px - p.px)[0];
+      .filter((y): y is { px: number; label: string } => fin(y.px) && y.px > 0 && y.px < (l.px as number) * 0.985).sort((p, q) => q.px - p.px)[0];
     if (c) { const risk = r1((1 - c.px / l.px) * 100); line = { ...c, risk, size: Math.min(10, r1(100 / risk)) }; }
   }
   if (line) exit.push(`A daily close below ${cur}${line.px >= 100 ? Math.round(line.px).toLocaleString(m === 'IN' ? 'en-IN' : 'en-US') : r1(line.px)} (${line.label}).`);
   if (x.sg != null && x.sg >= 10) exit.push(`Next quarter's sales growth below ${Math.round(x.sg / 2)}% (half of today's).`);
   if (x.om != null && x.omp != null && !x.fin && x.om > x.omp) exit.push(`Operating margin back at ${x.omp}% or lower.`);
-  if (m === 'IN' && !(l?.pl != null && l.pl > 0)) exit.push('A new promoter pledge.');
+  if (m === 'IN' && l?.pl===0) exit.push('A new promoter pledge.');
   if (x.gd === 'raised') exit.push('The raised guidance is cut or not repeated.');
   return { good: good.slice(0, 5), bad: bad.slice(0, 5), exit: exit.slice(0, 4), line };
 }

@@ -1,5 +1,7 @@
 // zzz1472 — the entry prices of a company's newest result or raised guidance (lib/entry-timing). Reads what the results book and the
 // Raise board have stored; only the daily prices of the asked companies are read (the shared, cached series). No AI.
+import {entryPrice} from './entry-scenario';
+import {marketDate} from './exchange-calendar';
 import { getBook, dailyBars, bookIndex } from './results-book-server';
 import { LARGE } from './results-book-compose';
 import { getSnapshot } from './screener/snapshot-cache';
@@ -42,17 +44,18 @@ export async function entryPlans(m: BookMarket, tickers: readonly string[]): Pro
     if (!news) return { t, plan: null, why: why.none };
     const bars = await dailyBars(m, t).catch(() => null);
     if (!bars?.length || !ix) return { t, plan: null, why: why.px };
-    const today = new Date(Date.now() + (m === 'IN' ? 330 : -300) * 60_000).toISOString().slice(0, 10);
+    const today = marketDate(m,new Date());
     const a = anchorOf(bars, (mc ?? 0) >= LARGE[m] ? ix.big : ix.small, { fd: news.date, tm: news.tm }, m), l = levelsOf(a);
     if (!a) return { t, plan: null, why: Date.parse(today) - Date.parse(news.date) < 6 * 86_400_000 ? why.wait : why.px };
     if (!l) return { t, plan: null, why: why.px };
-    const last = bars[bars.length - 1], px = s?.px > 0 && Math.abs(s.px / last.c - 1) < 0.35 ? s.px : last.c;
+    const last = bars[bars.length - 1];
+    const {px,pxOn}=entryPrice(m,s,snap?.builtAt,last,today);
     const n = sessionsSince(days.length ? days : bars.map((b) => b.d), l.d), group = news.group(a.x), step = stepOf(l, px, n);
     const fits = group !== 'OTHER' && group !== 'RAISE_IN' && (step === 'PULL' || step === 'FIRST' || step === 'ABOVE'), down = trendDown(s?.twSt, px, s?.sma200);
     return { t, plan: {
       t, c: news.c, market: m, on: news.on, date: news.date, tier: news.tier, group, step, label: STEP[step].label, tone: (group === 'OTHER' || (fits && down)) && STEP[step].tone === 'good' ? 'dim' : STEP[step].tone, note: STEP[step].note, head: fits && down ? DOWN_HEAD : entryHeadline(group, m, step),
       open: fits && !down, down: fits && down,
-      px: Math.round(px * 100) / 100, pxOn: px === last.c ? last.d : snap?.builtAt ?? null, sessions: n, left: n == null ? null : Math.max(0, ENTRY_WINDOW - n), x: a.x, levels: l, path: pathOf(bars, l), words: entryWords(group, m),
+      px: Math.round(px * 100) / 100, pxOn, sessions: n, left: n == null ? null : Math.max(0, ENTRY_WINDOW - n), x: a.x, levels: l, path: pathOf(bars, l), words: entryWords(group, m),
     } };
   };
   const out: EntryAnswer[] = new Array(ask.length); let i = 0;

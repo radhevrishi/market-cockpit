@@ -178,6 +178,6 @@ export function HoldingCards({ rows, editing, onOpen = openPassport, onEdit, onR
 export const cardRow = (r: PortfolioRow, h: Health): CardRow => {
   const priced = r.cmp > 0;
   return { key: r.symbol, symbol: r.symbol, name: r.company, value: priced ? fmt(r.currentValue) : 'no price', pnl: priced ? `${r.pnl >= 0 ? '+' : '-'}${fmt(Math.abs(r.pnl))} (${fmtPct(r.pnlPercent)})` : null, up: r.pnl >= 0,
-    price: priced ? `₹${r.cmp.toFixed(r.cmp < 1000 ? 2 : 0)}` : '—', day: priced && r.changePercent != null ? r.changePercent : null, weight: priced ? `${r.weight.toFixed(1)}%` : '—',
-    size: sizeFor(r, h) ?? '', read: readOf(h.reads, r.symbol), lineNote: isCashFund(r.symbol) ? 'Cash fund' : undefined, foot: `${r.quantity} at ₹${r.entryPrice}` };
+    price: priced ? `₹${r.cmp.toFixed(r.cmp < 1000 ? 2 : 0)}` : '—', day: priced && r.dayKnown !== false && r.changePercent != null ? r.changePercent : null, weight: priced ? `${r.weight.toFixed(1)}%` : '—',
+    size: sizeFor(r, h) ?? '', read: readOf(h.reads, r.symbol), lineNote: isCashFund(r.symbol) ? 'Cash fund' : undefined, foot: `${r.quantity} at ₹${r.entryPrice} avg · XIRR ${r.xirr == null ? "—" : r.xirr.toFixed(1) + "%"}${priced && r.dayKnown ? " · Day ₹" + Math.round(r.dayPnl).toLocaleString("en-IN") : ""}` };
 };

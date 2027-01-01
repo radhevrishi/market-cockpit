@@ -29,7 +29,7 @@ export interface CupidTrait { id: CupidTraitId; name: string; weight: number; st
 export interface CupidQuarter { label: string; sales: number | null; op: number | null; np: number | null }
 /** A guidance point (growth-guidance ledger). low / high = growth %; abs = an amount target. */
 export interface CupidGuide { date: string; metric: string; period: string; low: number | null; high: number | null; absLow?: number | null; revision?: string | null; outcome?: string | null; withdrawn?: boolean; statement?: string }
-export interface CupidCapex { date: string; headline: string; text: string; capRatio: number | null; stage: string | null }
+export interface CupidCapex { url?:string; date: string; headline: string; text: string; capRatio: number | null; stage: string | null }
 export interface CupidInput {
   base: PgelInput;                 // the same company facts the Next PGEL read uses (texts, kinds, snapshot, years, promoter …)
   quarters: CupidQuarter[];        // oldest first (India: screener.in quarterly table); [] when not known

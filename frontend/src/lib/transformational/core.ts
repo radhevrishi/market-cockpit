@@ -403,12 +403,13 @@ export function bestHeadline(x: Pick<TgItem, 'headline' | 'whatChanged' | 'quote
 export function orderValue(text: string, market: TgMarket): number | null {
   const t = String(text || '').replace(/,/g, '');
   if (market === 'IN') {
-    const m = /(?:rs\.?|inr|₹)\s*([\d.]+)\s*(crores?|cr\b|lakhs?|lacs?|million|mn|billion|bn)?/i.exec(t);
+    const m = /(?:rs\.?|inr|₹)\s*([\d.]+)\s*((?:lakhs?|lacs?)[ -]+(?:crores?|crs?)|crores?|crs?|lakhs?|lacs?|million|mn|billion|bn)?\b/i.exec(t);
     if (!m) return null;
     const v = Number(m[1]); const u = String(m[2] || 'cr').toLowerCase();
     if (!Number.isFinite(v) || v <= 0) return null;
     // zzz1190 — no unit and a long figure is rupees written out ("Rs. 91,77,77,777" = ₹91.78 Cr), not crore
-    if (!m[2] && v >= 100_000) return v / 1e7;
+    if (!m[2]) return v >= 100_000 ? v / 1e7 : null;
+    if (/^(?:lakh|lac).*cr/.test(u)) return v * 100_000;
     return /lakh|lac/.test(u) ? v / 100 : /million|mn/.test(u) ? v / 10 : /billion|bn/.test(u) ? v * 100 : v;
   }
   const m = /\$\s*([\d.]+)\s*(billion|bn|million|mn|m\b)/i.exec(t);
@@ -418,10 +419,24 @@ export function orderValue(text: string, market: TgMarket): number | null {
 }
 
 const TARGET_RE = /\b(?:voting and support agreement|to be acquired by|agreed to be acquired|will be acquired|acquired by an? (?:affiliate|entity|fund)|go(?:ing)?[- ]private|take[- ]private|takeover bid|definitive agreement to be acquired)\b/i;
-const NOT_ORDER_RE = /\b(?:refund|high court|supreme court|tribunal|nclt order|arbitration|tax (?:demand|relief)|court relief|penalty|summons|show[- ]cause|notice, direction or order|communication from the authority|violation|RERA (?:registration|approval)|date of receipt of communication|order dated \w+ \d{1,2},? \d{4}, received)\b/i;
+const NOT_ORDER_RE = /\b(?:refund|court order|court ruling|high court|supreme court|tribunal|nclt order|arbitration|tax (?:demand|relief)|court relief|penalty|summons|show[- ]cause|notice, direction or order|communication from the authority|violation|RERA (?:registration|approval)|date of receipt of communication|order dated \w+ \d{1,2},? \d{4}, received)\b/i;
 // zzz1190 — a results release is not an order: its first ₹ / $ figure is revenue (Paramount "revenue ₹560 Cr" read as a 28% order)
 const RESULTS_TEXT_RE = /\b(?:results?|quarter(?:ly)?|Q[1-4]\s?FY|net (?:income|profit)|EBITDA|PBT|revenue (?:of|rose|grew|was|up)|news release|financial news)\b/i;
 const ORDER_WORD_RE = /\b(?:orders?|contracts?|LoA|LoI|letter of (?:award|acceptance|intent)|awarded|bagged|won|wins?|purchase orders?)\b/i;
+
+/** A contract update can be worth reviewing without being a new win. Ignore month names and order IDs. */
+function disputedAward(text: string): boolean {
+  const clean=text.replace(/\b(?:order|contract|po) no\.?\s+(?=[a-z0-9/-]*\d)/gi,'order ')
+    .replace(/\bMay\s+\d{1,4}\b|\b\d{1,2}\s+May\b/gi,'')
+    .replace(/\b(?:no|not|without) (?:any |been )?(?:delay\w*|cancel\w*|terminat\w*)\b/gi,'');
+  return NOT_ORDER_RE.test(clean) ||
+    /\b(?:not (?:yet |been )?(?:won|receive\w*|award\w*|bag\w*|win|secure\w*|sign\w*|get|obtain\w*)|never (?:won|received|secured)|no (?:new |such )?(?:orders?|contracts?|awards?)|cancel\w*|terminat\w*|withdrawn|revoked|rescinded|subject to (?:the )?approval|conditional (?:order|award|contract)|(?:expect\w*|hope\w*|plans?|intends?|propos\w*|likely|pending|could|may|might|would|potential) (?:to |be )?(?:win|receiv\w*|secure\w*|award\w*|order\w*|contract\w*|sign\w*|bag\w*|obtain\w*|get))\b/i.test(clean);
+}
+/** Backlog and pipeline commentary provide context, never a stand-alone order amount. */
+export function orderEligible(text: string): boolean {
+  return ORDER_WORD_RE.test(text) && !disputedAward(text) &&
+    !/\b(?:denied|deny|expect\w*|hope\w*|propos\w*|intends?|plans?|likely|pending|subject to|conditional|non[- ]binding|potential|order book|backlog|up to|pilot|bid|tender|letter of intent|loi)\b/i.test(text);
+}
 
 export interface SnapFacts { revQYoY?: number | null; epsQYoY?: number | null; q?: string | null; ind?: string | null; sec?: string | null; ps?: number | null; pe?: number | null; de?: number | null;
   px?: number | null; avgVol10?: number | null; avgVol30?: number | null; exch?: string[] | null; nmTTM?: number | null; revAYoY?: number | null }
@@ -476,8 +491,8 @@ const BUYER_RE = /\b(?:for (?:the )?(?:proposed )?procurement of|to procure|proc
 export const NON_EVENT_RE = /\b(?:board meeting (?:commenced|concluded)|commenced (?:today )?at \d|concluded at \d{1,2}[:.]\d{2}|great place to work|IGBC|green homes? (?:silver|gold|platinum)|sharing information with government|personal data|privacy (?:policy|notice)|payments? to acquire investments|fixed deposits (?:placed|matured)|incorporation of (?:a )?(?:wholly[- ]owned )?subsidiary|approval .{0,60}for (?:the )?listing (?:and trading )?of (?:its )?(?:equity )?shares)\b/i;
 const RATING_RE = /\b(?:ICRA|CRISIL|CARE(?:Edge)?|India Ratings|Acuit[eé]|Brickwork|Infomerics)\b[^.]{0,80}\b(?:ratings?|upgrad\w*|reaffirm\w*|outlook)\b|\bcredit ratings?\b[^.]{0,40}\b(?:upgrad\w*|reaffirm\w*|revised)\b/i;
 const CAPTIVE_SOLAR_RE = /\b\d+(?:\.\d+)?\s?MW[pP]?\s+(?:captive\s+|rooftop\s+|ground[- ]mounted\s+)?solar(?:\s+power)?(?:\s+plant|\s+project)?(?:\s+(?:registration|commissioning))?|captive solar\b/i;
-const PLANNED_CAP_RE = /\b(?:proposed|planned|will be commissioned|to be commissioned|expected to (?:be )?commission\w*|commissioning (?:is )?expected|expected (?:to be )?(?:operational|completed?) (?:by|in)|nears? (?:completion|commissioning)|under (?:construction|implementation)|progressing as planned|(?:expansion|project|work|construction)s? (?:is |are )?(?:progressing|on track|underway|in progress))\b/i;
-const DONE_CAP_RE = /\b(?:(?<!to be |will be )commissioned|commenced (?:commercial )?(?:production|operations)|began (?:commercial )?(?:production|operations)|started (?:commercial )?production|now operational|inaugurat\w+)\b/i;
+const PLANNED_CAP_RE = /\b(?:being commissioned|to commission|under commissioning|commissioning in progress|not (?:yet |been )?commissioned|proposed|planned|will be commissioned|to be commissioned|expected to (?:be )?commission\w*|commissioning (?:is )?expected|expected (?:to be )?(?:operational|completed?) (?:by|in)|nears? (?:completion|commissioning)|under (?:construction|implementation)|progressing as planned|(?:expansion|project|work|construction)s? (?:is |are )?(?:progressing|on track|underway|in progress))\b/i;
+const DONE_CAP_RE = /\b(?:(?<!to be |will be |being |not |not been |not yet )commissioned|commenced (?:commercial )?(?:production|operations)|began (?:commercial )?(?:production|operations)|started (?:commercial )?production|now operational|inaugurat\w+)\b/i;
 const MOU_RE = /\b(?:MoU|memorandum of understanding|to explore|non-binding)\b/i;
 const ORDER_FIRM_RE = /\b(?:awarded|bagged|won|wins|order (?:worth|of|value|for)|orders (?:worth|totalling|totaling|of)|letter of (?:award|acceptance)|LoA|purchase orders?|contract (?:worth|of|for|from))\b/i;
 const RESULTS_LEAD_RE = /\b(?:financial results|results for the (?:quarter|half)|reported Q[1-4]|Q[1-4] ?FY ?\d{2} (?:results|revenue|PAT|consolidated|unaudited)|unaudited (?:standalone|consolidated)? ?(?:financial )?results|(?:revenue|PAT|net profit|total income) (?:rose|rises|up|grew|jumps?|of rs|of inr|of ₹)|H1 ?FY ?\d{2} (?:total )?income)\b/i;
@@ -493,7 +508,7 @@ export function backsKind(t0: string, kind: TgKind): boolean {
   const strict = STRICT[kind];
   if (!strict) return true;
   const hit = strict.test(t) || (kind === 'CAPACITY' && DONE_CAP_RE.test(t));
-  if (!hit) return false;
+  if (!hit || (kind === 'ORDERS' && disputedAward(t))) return false;
   if (kind === 'CAPACITY' && PLANNED_CAP_RE.test(t) && !DONE_CAP_RE.test(t)) return false;
   // a results line backs an order only when the order itself is in it ("… and secured new orders worth ₹1,000 crore")
   if (RESULTS_LEAD_RE.test(t) && !(kind === 'ORDERS' ? ORDER_FIRM_RE.test(t) : kind === 'CAPACITY' ? DONE_CAP_RE.test(t) : /\b(?:received|granted|approval (?:from|for)|issued)\b/i.test(t))) return false;
@@ -538,6 +553,7 @@ export function evidenceGap(x: Pick<TgItem, 'kind' | 'headline' | 'whatChanged' 
   if (/^\s*(?:share buyback|buyback|debt financing|new credit facility|refinanc\w*)\b/i.test(String(x.headline || '')) || /^\s*(?:Share buyback|Debt financing \/ new credit facility):/i.test(String(x.headline || ''))) return 'a buyback or financing, not a business event — what it changes for earnings per share must be shown first';
   if (LEAD_RAISE.test(String(x.headline || '')) || (LEAD_RAISE.test(text) && !x.signals.some((g) => /^Earnings inflection/.test(g)) && x.kind === 'APPROVAL')) return 'a share issue (raising money / dilution), not a business event — establish the use of funds, the dilution and what it buys';
   if (x.kind === 'ORDERS' && BUYER_RE.test(text)) return 'the company is the buyer (a purchase / LOI to procure), not receiving an order — establish whether it is a commitment and which business earns from it';
+  if (x.kind === 'ORDERS' && disputedAward(text)) return 'check the contract status before treating this as a new award';
   if (x.signals.some((g) => /^Earnings inflection/.test(g))) return null;
   if (GENERIC_DOC.test(text)) return 'the quoted text is generic document wording, not an event';
   const ne = nonEventReason(x);
@@ -690,8 +706,11 @@ export function reviewItem(x0: TgItem, snap?: SnapFacts | null): TgItem | null {
   if (x.kind === 'ORDERS') {
     if (!inflect && NOT_ORDER_RE.test(`${x.headline} ${x.quote || ''} ${x.whatChanged || ''}`)) return null;   // a court relief or tax refund is not an order
     const otext = `${x.quote || ''} ${x.headline} ${x.whatChanged || ''}`;
-    let v = ORDER_WORD_RE.test(otext) && !(RESULTS_TEXT_RE.test(`${x.headline} ${x.quote || ''}`) && !ORDER_WORD_RE.test(x.headline)) ? orderValue(otext, x.market) : null;
-    if (v == null && x.market === 'IN') { const u = orderValue(`${x.quote || ''} ${x.headline}`.replace(/(?:US\$|USD)\s*/gi, '$'), 'US'); if (u != null) v = u * 9.6; }   // $M → ₹ Cr (~96/$ ÷ 10; zzz1278 — was 85/$)
+    // A cross-currency comparison needs a filing-date FX quote. No flat exchange rate.
+    const amounts = (x.quote || x.headline || '').match(/(?:₹|\brs\.?|\binr|\$|\busd)\s*\d/gi);
+    const disputedCurrency=x.market==='IN'?/(?:USD|\$)\s*\d/i.test(otext):/(?:INR|₹|\brs\.?)\s*\d/i.test(otext);
+    let v = !disputedCurrency && orderEligible(otext) && (amounts?.length ?? 0) <= 1 &&
+      !(RESULTS_TEXT_RE.test(`${x.headline} ${x.quote || ''}`) && !ORDER_WORD_RE.test(x.headline)) ? orderValue(otext, x.market) : null;
     if (v != null && revenue) x.orderToRevenuePct = Math.round((v / revenue) * 1000) / 10;
     if (x.orderToRevenuePct != null && x.orderToRevenuePct > 500) { x.orderToRevenuePct = null; v = null; }   // units or denominator do not reconcile — not scored
     if (!inflect && v != null) {

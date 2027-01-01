@@ -28,7 +28,7 @@ const RESULT = /\bvs\.?\s+[$₹]|\ba year ago\b|\byear[- ]over[- ]year\b|\b(?:re
 /** a sample for testing brings no sales yet */
 const TRIAL = /\b(?:prototypes?|samples?|trial|pilot|proto) (?:orders?|contracts?|quantit\w+)\b|\bverbal(?:ly)? (?:win|award|order)/i;
 const NEG = /\b(?:not|never|denied|rejected|terminated|revoked|no (?:new )?(?:orders?|contracts?|approval)|no longer|yet to|delay(?:ed|s)?|deferred|cancel\w*|lost|withdr[ae]w\w*|shifted to|revised (?:to|completion)|postponed|unable|fail(?:ed|s)?)\b/i;
-const SOON = /\bproposed\b|\bland\b[^.;]{0,30}\bfor\b|\b(?:almost|nearly) (?:through|done|complete)|\b(?:will|would|should be|taken steps to|steps to|adverse observation|to (?:set up|build|begin|start|commence|be|expand|inaugurate|acquire|invest|add|reach|launch)|plans?|planned|planning|expect\w*|propos\w*|intends?|approves?|approved|by (?:Q[1-4]|H[12]|FY|March|June|September|December|20\d\d|end)|under construction|on track|targets?|aims?|upcoming|subject to)\b/i;
+const SOON = /\bproposed\b|\bland\b[^.;]{0,30}\bfor\b|\b(?:almost|nearly) (?:through|done|complete)|\b(?:being commissioned|to commission|under commissioning|commissioning in progress)\b|\b(?:will|would|should be|taken steps to|steps to|adverse observation|to (?:set up|build|begin|start|commence|be|expand|inaugurate|acquire|invest|add|reach|launch)|plans?|planned|planning|expect\w*|propos\w*|intends?|approves?|approved|by (?:Q[1-4]|H[12]|FY|March|June|September|December|20\d\d|end)|under construction|on track|targets?|aims?|upcoming|subject to)\b/i;
 const HAPPENED = /^(?:increased|expanded)\b|\b(?:commencement of|completion of|booked|totall?ed|crossed|began|begins|begun|started|starts|commenced|commences|selected|adopted|commissioned|commissions|completed?|completes|inaugurated|won|wins|secured|secures|bagged|bags|received|receives|gets|got|awarded|signed|signs|launched|launches|acquired|acquires|granted|obtained|doubled|added|adds|operational|raises?d?|becomes?)\b/i;
 const WIN = String.raw`(?:won|wins?|winning|secur(?:ed|es)|bag(?:ged|s)|receiv(?:ed|es)|gets?|got|awarded|booked|landed)`;
 const RULE: ReadonlyArray<[CatKind, RegExp]> = [
@@ -46,7 +46,7 @@ const messy = (t: string) => (t.match(/\d[\d,.]*/g) ?? []).length > 11 || /\b(\w
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S*$/, '')}…` : s);
 const capX = (t: string): number | null => { const m = /\bcapacity\b[^.;]{0,60}\bfrom ([\d,.]+)[^.;\d]{0,25}\bto ([\d,.]+)/i.exec(t.replace(/\b(?:the )?current(?:ly)? /i, '')); if (!m) return /\b(?:doubl\w+)\b[^.;]{0,30}\bcapacity|capacity[^.;]{0,20}\bdoubled\b/i.test(t) ? 100 : null; const a = +m[1].replace(/,/g, ''), b = +m[2].replace(/,/g, ''); return a > 0 && b > a && b / a < 20 ? Math.round((b / a - 1) * 100) : null; };
 
-const PLANNED = /\bfor (?:our|a|the|its) (?:proposed|planned)\b|\bland\b[^.;]{0,30}\bfor\b|\b(?:almost|nearly) (?:through|done|complete)|\b(?:plan(?:s|ned|ning)? to|will be|should be|steps to|adverse observation|to be (?:commissioned|completed|started|operational)|expected to|proposes? to|in the process of)\b/i;
+const PLANNED = /\bfor (?:our|a|the|its) (?:proposed|planned)\b|\bland\b[^.;]{0,30}\bfor\b|\b(?:almost|nearly) (?:through|done|complete)|\b(?:being commissioned|to commission|under commissioning|commissioning in progress)\b|\b(?:plan(?:s|ned|ning)? to|will be|should be|steps to|adverse observation|to be (?:commissioned|completed|started|operational)|expected to|proposes? to|in the process of)\b/i;
 const FIRM = /\b(?:commencement of|completion of|booked|totall?ed|won|wins|got|secured|secures|bagged|received|gets|becomes?|completed|completes|commissioned|commenced|began|begins|started|signed|signs|operational|inaugurated)\b/i;
 const OPEN_MARKET = /equity shares via open market/i;
 /** The amount that belongs to the order: from the statement that names it, the upper end of a range. */
@@ -55,7 +55,7 @@ function amountOf(t: string, part: string, m: BetMarket, k: CatKind): number | n
   const list = [part, ...t.split(/;\s+/).filter((q) => say.test(q) && !/invests?|guidance/i.test(q))].flatMap((q) => sums(q, m));
   return list.length ? Math.max(...list) : null;
 }
-const UNIT = String.raw`(?:crores?|cores|crs?\b|lakhs?|lacs?|million|mn\b|billion|bn\b)`;
+const UNIT = String.raw`(?:(?:lakhs?|lacs?)[ -]+(?:crores?|crs?\b)|crores?|cores|crs?\b|lakhs?|lacs?|million|mn\b|billion|bn\b)`;
 /** Every sum in a statement, in ₹ Cr or $ million. A price a share, a turnover, a backlog and years are no sums of an order. */
 function sums(q: string, m: BetMarket): number[] {
   const u = q.replace(/([₹$]\s?)[\d.,]+\s?[–-]\s?(?=\d)/g, '$1').replace(/\border ?book[^;]*$/i, '').replace(/\b(?:top ?line|turnover|collections?|backlog|revenues?)\b[^,;]{0,40}?[\d.,]+\s*(?:crores?|crs?\b|million|billion)?/gi, ' ').replace(/[\d.,]+ years?\b/gi, ' ');

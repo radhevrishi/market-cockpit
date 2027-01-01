@@ -62,6 +62,16 @@ async function patiently(url: string): Promise<{ r: { ok: boolean; status: numbe
   }
 }
 
+/** Check the shared network answer before it can reach a chart, indicator or prefetch cache. */
+export function validChartBars(b: Record<string, unknown> | null | undefined): boolean {
+  const times = b?.t;
+  if (!b || !Array.isArray(times) || !times.length) return false;
+  const { o, h, l, c, v } = b;
+  return Array.isArray(h) && Array.isArray(l)
+    && [times, o, h, l, c, v].every(a => Array.isArray(a) && a.length === times.length && a.every(Number.isFinite))
+    && times.every((t, i) => (i === 0 || t > times[i - 1]) && l[i] <= h[i]);
+}
+
 function shared(url: string): Promise<Answer> {
   let p = _inflight.get(url);
   if (p) return p;
@@ -71,6 +81,17 @@ function shared(url: string): Promise<Answer> {
       const ticker = decodeURIComponent(/^\/api\/v1\/chart\/([^?]+)/.exec(url)?.[1] ?? '');
       if (body?.ok && commoditySpec(ticker) && (body.ticker !== ticker || body.symbol !== ticker)) {
         return { ok: false, status: 502, body: { error: `The price feed returned a different contract for ${ticker}.` } };
+      }
+      if (ticker && body?.ok && body.bars != null) {
+        const query = new URLSearchParams(url.split('?')[1]);
+        const mismatch = body.ticker !== ticker || body.market !== (query.get('market') || 'US').toUpperCase() ? 'another symbol or market'
+          : (body.requestedExchange ?? null) !== query.get('exchange') ? 'another exchange'
+          : (body.basis ?? 'price') !== (query.get('basis') ?? 'price') ? 'another price basis'
+          : body.interval && body.interval !== (query.get('interval') || '1d') ? 'another interval' : null;
+        if (mismatch || !validChartBars(body.bars)) {
+          const error = mismatch ? 'Chart data unavailable. The bars were for ' + mismatch + '.' : 'Chart data unavailable. Incomplete or invalid candles.';
+          return { ok: false, status: 502, body: { error } };
+        }
       }
       return { ok: r.ok, status: r.status, body };
     } finally { _inflight.delete(url); }
@@ -88,7 +109,7 @@ export function chartFetch(url: string, init?: { signal?: AbortSignal; cache?: R
   if (signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
   _primary++;
   const p = shared(url).then((a) => {
-    if (a.ok && a.body?.ok) cacheChart(_cache, url, a.body, Date.now(), CHART_CACHE_LIMIT);
+    if (a.ok && a.body?.ok && a.body.bars) cacheChart(_cache, url, a.body, Date.now(), CHART_CACHE_LIMIT);
     return { ok: a.ok, status: a.status, json: async () => a.body };
   });
   const done = () => { _primary = Math.max(0, _primary - 1); pump(); if (_primary === 0) releaseWaiters(); };
@@ -136,7 +157,7 @@ function pump(): void {
     if (freshChart(_cache, url, 300_000) || _inflight.has(url)) continue;
     _prefetching++;
     shared(url)
-      .then((a) => { if (a.ok && a.body?.ok) cacheChart(_cache, url, a.body, Date.now(), CHART_CACHE_LIMIT); })
+      .then((a) => { if (a.ok && a.body?.ok && a.body.bars) cacheChart(_cache, url, a.body, Date.now(), CHART_CACHE_LIMIT); })
       .catch(() => { /* a prefetch failure is silent: the real load reports its own error */ })
       .finally(() => { _prefetching--; pump(); });
   }

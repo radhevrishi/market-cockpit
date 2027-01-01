@@ -41,12 +41,24 @@ class QuotesShapeError extends Error {
 }
 
 // The India book is valued in INR. The US book has its own quote and cost basis.
-const PORTFOLIO_QUOTE_FIELDS = 'ticker,company,sector,industry,price,change,changePercent,dayHigh,dayLow,indexGroup,cap,marketCap';
+const PORTFOLIO_QUOTE_FIELDS = 'ticker,company,sector,industry,price,change,changePercent,dayHigh,dayLow,indexGroup,cap,marketCap,previousClose,priceSource,quoteTime,staleEOD';
 
-function stockQuote(s: StockQuote & { cap?: string }): StockQuote {
+export function stockQuote(s: StockQuote & { cap?: string }): StockQuote {
+  const price = Number.isFinite(s.price) && s.price > 0 ? s.price : 0;
+  // Some feeds fill both change fields with zeros when the prior close is missing.
+  // A positive previous close also distinguishes a genuine flat session.
+  const prior = Number.isFinite(s.previousClose) && (s.previousClose ?? 0) > 0 ? s.previousClose!
+    : Number.isFinite(s.change) && s.change !== 0 && s.change < price ? price - s.change
+    : Number.isFinite(s.changePercent) && s.changePercent !== 0 && s.changePercent > -100 ? price / (1 + s.changePercent / 100)
+    : 0;
+  const dayKnown = price > 0 && prior > 0 && !s.staleEOD;
+  const change = dayKnown ? price - prior : 0;
   return {
     ticker: s.ticker, company: s.company || s.ticker, sector: s.sector || '—', industry: s.industry || '—',
-    price: s.price || 0, change: s.change || 0, changePercent: s.changePercent || 0,
+    price, change, changePercent: dayKnown ? 100 * change / prior : 0, dayKnown,
+    previousClose: prior || null, priceSource: typeof s.priceSource === 'string' ? s.priceSource : undefined,
+    quoteTime: typeof s.quoteTime === 'string' && Number.isFinite(Date.parse(s.quoteTime)) ? s.quoteTime : null,
+    staleEOD: !!s.staleEOD,
     dayHigh: s.dayHigh || s.price || 0, dayLow: s.dayLow || s.price || 0,
     indexGroup: s.indexGroup || s.cap || '', marketCap: s.marketCap || 0,
   };
@@ -60,7 +72,7 @@ async function bulkQuotes(signal: AbortSignal, refresh = false): Promise<StockQu
   if (error === 'parse' || (!error && !Array.isArray(data?.stocks))) throw new QuotesShapeError();
   if (!data?.stocks) throw new Error('India quote feed unavailable');
   if (!data.stocks.length) throw new Error('India quote feed returned no prices');
-  return data.stocks.map(stockQuote);
+  return data.stocks.filter(s => typeof s?.ticker === "string" && s.ticker.trim()).map(stockQuote);
 }
 
 function missingPrices(symbols: readonly string[], quotes: readonly StockQuote[]) {
@@ -83,13 +95,25 @@ export async function fetchPortfolioQuotes(symbols: readonly string[], signal: A
     } catch { signal.throwIfAborted(); }
   }
   const supplemental: StockQuote[] = [];
-  for (let i = 0; i < missing.length; i += 3) {
-    const batch = missing.slice(i, i + 3).map(s => encodeURIComponent(normalizeTicker(s)));
-    const { data } = await fetchJson<{ stocks?: StockQuote[] }>(`/api/market/quote?symbols=${batch.join(',')}`, {
-      signal, timeoutMs: 10_000, ttlMs: 0,
-    });
+  // The quote route accepts twenty symbols. Two parallel requests of ten
+  // bound upstream fan-out to twenty symbols and the whole retry to six calls.
+  const batchSize = 10;
+  const wave = 2 * batchSize;
+  const limit = Math.min(6 * batchSize, missing.length);
+  for (let offset = 0; offset < limit; offset += wave) {
     signal.throwIfAborted();
-    if (Array.isArray(data?.stocks)) supplemental.push(...data.stocks.map(stockQuote));
+    const batches = [];
+    for (let i = offset; i < Math.min(offset + wave, limit); i += batchSize) {
+      const batch = missing.slice(i, i + batchSize).map(s => encodeURIComponent(normalizeTicker(s)));
+      batches.push(fetchJson<{ stocks?: StockQuote[] }>('/api/market/quote?symbols=' + batch.join(','), {
+        signal, timeoutMs: 5_000, ttlMs: 0,
+      }));
+    }
+    const responses = await Promise.all(batches);
+    signal.throwIfAborted();
+    for (const { data } of responses) {
+      if (Array.isArray(data?.stocks)) supplemental.push(...data.stocks.filter(s => typeof s?.ticker === 'string' && s.ticker.trim()).map(stockQuote));
+    }
   }
   if (bulkError && !supplemental.some(q => isPricedRow({ cmp: q.price }))) throw bulkError;
   return [...quotes, ...supplemental];

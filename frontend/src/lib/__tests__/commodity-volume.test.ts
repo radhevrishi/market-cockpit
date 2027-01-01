@@ -102,14 +102,28 @@ test('a provider response with another futures symbol never enters the shared ch
   const url = cellUrl({ t: 'SI=F', m: 'US', tf: 'D' });
   const original = global.fetch;
   try {
-    global.fetch = (async () => Response.json({ ok: true, ticker: 'SI=F', symbol: 'GC=F', bars: {} })) as typeof fetch;
+    const valid = {
+      ok: true, ticker: 'SI=F', symbol: 'SI=F', market: 'US', interval: '1d', basis: 'price',
+      bars: { t: [1735776000000], o: [30], h: [32], l: [29], c: [31], v: [1000] },
+    };
+    global.fetch = (async () => Response.json({ ...valid, symbol: 'GC=F' })) as typeof fetch;
     const rejected = await chartFetch(url);
     assert.equal(rejected.status, 502);
     assert.equal(sharedChartCache().has(url), false);
-    global.fetch = (async () => Response.json({ ok: true, ticker: 'SI=F', symbol: 'SI=F', bars: {} })) as typeof fetch;
+    global.fetch = (async () => Response.json({ ...valid, bars: {} })) as typeof fetch;
+    assert.equal((await chartFetch(url)).status, 502);
+    assert.equal(sharedChartCache().has(url), false);
+    global.fetch = (async () => Response.json(valid)) as typeof fetch;
     const retried = await chartFetch(url);
     assert.equal(retried.ok, true);
     assert.equal((await retried.json()).symbol, 'SI=F');
+    assert.equal(sharedChartCache().has(url), true);
+    const defaults = '/api/v1/chart/SI%3DF';
+    try {
+      assert.equal((await chartFetch(defaults)).ok, true);
+    } finally {
+      sharedChartCache().delete(defaults);
+    }
   } finally {
     global.fetch = original;
     sharedChartCache().delete(url);
