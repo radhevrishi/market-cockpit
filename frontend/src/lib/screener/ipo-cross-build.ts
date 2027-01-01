@@ -1,5 +1,5 @@
-import { addDays } from '../exchange-calendar';
-import { previousIpoSession, ipoWindowStart, type IpoCrossEvidence, type IpoCrossReading } from './ipo-cross';
+import { addDays, isTradingDay } from '../exchange-calendar';
+import { NSE_IPO_SPECIAL, previousIpoSession, ipoWindowStart, type IpoCrossEvidence, type IpoCrossReading } from './ipo-cross';
 import type { DailyBars, NseDay } from './tech';
 import type { ScreenMarket } from './types';
 
@@ -70,20 +70,48 @@ function calendar(market: ScreenMarket, session: string) {
   return value;
 }
 
+// Weekday closures from dated NSE equity files, 21 Aug 2023 to Dec 2025.
+// Later years use the registered market calendar. Missing history must not
+// flip a winner merely because the missing volume predates the 30-day window.
+const closures = new Set(['2023-09-19', '2023-10-02', '2023-10-24', '2023-11-14', '2023-11-27', '2023-12-25', '2024-01-22', '2024-01-26', '2024-03-08', '2024-03-25', '2024-03-29', '2024-04-11', '2024-04-17', '2024-05-01', '2024-05-20', '2024-06-17', '2024-07-17', '2024-08-15', '2024-10-02', '2024-11-15', '2024-11-20', '2024-12-25', '2025-02-26', '2025-03-14', '2025-03-31', '2025-04-10', '2025-04-14', '2025-04-18', '2025-05-01', '2025-08-15', '2025-08-27', '2025-10-02', '2025-10-22', '2025-11-05', '2025-12-25']);
+const knownSessions = new Map<string,string>();
+function priorRequired(market:ScreenMarket, date:string) {
+  const key=market+date;
+  let p=knownSessions.get(key);
+  if (!p) {
+    p=addDays(date,-1);
+    while (!(market==='IN' && NSE_IPO_SPECIAL.some(x=>x===p)) &&
+      !isTradingDay(market,p,market==='IN'&&p<'2026-01-01' ? day=>closures.has(day) : undefined)) p=addDays(p,-1);
+    if(knownSessions.size>50000)knownSessions.clear();
+    knownSessions.set(key,p);
+  }
+  return p;
+}
+
 // Include missing special sessions in the IPO series only. An existing adjusted
 // bar wins. The exchange previous close must agree with the historical price basis.
-export function includeIpoSessions(b: DailyBars, t: string, extra: readonly {date:string; px:Record<string,NseDay>}[]) {
+export function includeIpoSessions(b: DailyBars, t: string, extra: readonly {date:string; px:Record<string,NseDay>; basis?:Record<string,NseDay>}[]) {
   let out = b;
-  for (const {date, px} of extra) {
+  for (const {date, px, basis} of extra) {
     const day = px[t];
     if (!day || date <= out.d[0] || date >= out.d[out.d.length - 1] || out.d.includes(date)) continue;
     const i = out.d.findIndex(d => d > date);
     const [c, prior, v, o, h, l] = day;
     if (i < 1 || out.d[i-1] !== previousIpoSession('IN', date) || !positive(prior) ||
-        Math.abs(prior / out.c[i-1] - 1) > 0.0005 || !o || !h || !l || !positive(v)) return null;
+        !o || !h || !l || !positive(v)) return null;
+    // A later split can put the vendor and raw exchange file on different
+    // bases. Confirm high, low, close AND inverse volume on the prior bar.
+    let scale = 1;
+    if (Math.abs(prior / out.c[i-1] - 1) > 0.0005) {
+      const ref=basis?.[t];
+      scale=prior / out.c[i-1];
+      if (!ref || ref[0]!==prior || !positive(scale) || !ref[4] || !ref[5] ||
+          Math.abs(ref[4]/out.h[i-1]/scale-1)>0.00001 || Math.abs(ref[5]/out.l[i-1]/scale-1)>0.00001 ||
+          !positive(ref[2]) || Math.abs(ref[2]*scale-out.v[i-1])>=1) return null;
+    }
     const insert = <T>(a: T[], x: T) => [...a.slice(0,i), x, ...a.slice(i)];
-    out = { d: insert(out.d,date), o: insert(out.o,o), h: insert(out.h,h), l: insert(out.l,l),
-      c: insert(out.c,c), v: insert(out.v,v) };
+    out = { d: insert(out.d,date), o: insert(out.o,o/scale), h: insert(out.h,h/scale), l: insert(out.l,l/scale),
+      c: insert(out.c,c/scale), v: insert(out.v,v*scale) };
   }
   return out;
 }
@@ -154,6 +182,7 @@ export function buildIpoCross(b: DailyBars, market: ScreenMarket, session: strin
   const { from, prior } = calendar(market, session);
   const saveThrough = addDays(session, -8 * 365);
   let previous = out.ipoPrefix?.through ?? '', previousClose = out.ipoPrefix?.c ?? 0, previousVwap = volume ? pv / volume : 0, crossings = 0;
+  const auditStart = Math.max(0,i-1);
   let observed = previous, noTrades = 0, firstIndication = 0;
   let priorReclaim: string | null = null;
   let priorSession = "";
@@ -214,6 +243,15 @@ export function buildIpoCross(b: DailyBars, market: ScreenMarket, session: strin
     previousVwap = vwap;
   }
   if (previous !== session || anchor === session) return failed('latest');
+  if (hit && previousClose > previousVwap) {
+    // Recheck the entire supplied series for every candidate, including
+    // sessions preceding the entry window. Zero-volume bars remain dated.
+    for(let k=i-1;k>auditStart;k--){
+      const day=b.d[k];
+      if ((market==='IN' && day<='2023-08-21') || (market==='US' && day<'1990-01-01') || day<=anchor) break;
+      if (b.d[k-1] < priorRequired(market,day)) return failed('gap');
+    }
+  }
   if (priorReclaim && previousIpoSession(market, priorReclaim) !== priorSession) priorReclaim = null;
   out.ipoCross = { session, state: 'checked', ...(hit ? { hit: { ...hit, lastClose: previousClose, lastVwap: previousVwap } } : priorReclaim ? { priorReclaim } : {}) };
   return out;

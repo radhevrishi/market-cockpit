@@ -23,7 +23,7 @@ const STOCK_NAMED: Readonly<Record<string, StockFamilyId>> = {
   'us-zachs': 'growth', 'in-zachs': 'growth', 'us-small-cap-crushed': 'growth', 'us-pead': 'growth', 'in-pead': 'growth', 'us-all-growth': 'growth',
   'tv-rule-of-40': 'growth', 'tv-rule-of-40-in': 'growth', 'in-debt-reduction': 'growth', 'in-overall-good': 'growth', 'in-growth-margins': 'growth', 'in-growth-stocks': 'growth',
   'us-future-nvda': 'future', 'us-future-nvda-india2': 'future', 'in-future-nvda-2': 'future', 'us-super-scalers-full': 'future', 'us-super-scalers-main': 'future',
-  'us-super-scalers': 'future', 'us-crash-nvda': 'future', 'in-ipo-winners': 'future',
+  'us-super-scalers': 'future', 'us-crash-nvda': 'future', 'in-recent-listing-growth': 'future',
   'us-minervini': 'leaders', 'in-minervini': 'leaders', 'us-qullamaggie-leaders': 'leaders', 'in-qullamaggie-leaders': 'leaders', 'in-leaders-correction': 'leaders',
   'us-liquidity-leaders': 'leaders', 'in-liquidity-leaders': 'leaders',
   'us-daily-gainers': 'momentum', 'in-daily-gainers': 'momentum', 'us-weekly-gainer-usa': 'momentum', 'in-weekly-gainers': 'momentum', 'in-weekly-gainer-usa': 'momentum',

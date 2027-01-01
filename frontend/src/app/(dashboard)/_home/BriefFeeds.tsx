@@ -1,4 +1,5 @@
 'use client';
+import { useSince } from './useSince';
 // zzz1368 — two Home cards that replace the legacy "In play" list and the "🚀 Transform" lane:
 //   • 📰 In play: last 36 h of news, owned / bench / watchlist names first, same story merged, market switch, Berlin time.
 //   • 🚀 Business changing: the Transformation Radar's strict read (tier / proof state / mechanism / gates / scale), not the
@@ -396,7 +397,6 @@ export function TgBestCard({ show, mineOf }: { show: (m: NewsMk) => boolean; min
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   useEffect(() => { const load = () => setDecisions(readDecisions()); load(); return subscribeDecisions(load); }, []);
   const [all, setAll] = useState(false);
-  const [since, setSince] = useState<Record<string, any>>({});
   const { rows, rejected } = useMemo(() => {
     let rej = 0;
     const out = (j?.rows || []).filter((r: any) => show(r.market as NewsMk)).filter((r: any) => {
@@ -407,16 +407,7 @@ export function TgBestCard({ show, mineOf }: { show: (m: NewsMk) => boolean; min
     return { rows: out as any[], rejected: rej };
   }, [j, show, decisions]);
   const shown = all ? rows : rows.slice(0, 6);
-  const keys = useMemo(() => shown.map((r) => `${r.key}:${r.firstSession}`), [shown]);
-  useEffect(() => {
-    const want = keys.filter((k) => !(k in since));
-    if (!want.length) return;
-    let alive = true;
-    fetch('/api/v1/transformational/since', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: want }), signal: AbortSignal.timeout(30_000) })
-      .then((r) => (r.ok ? r.json() : null)).catch(() => null)
-      .then((x) => { if (alive) setSince((p) => { const n = { ...p }; for (const k of want) n[k] = x?.moves?.[k] ?? null; return n; }); });
-    return () => { alive = false; };
-  }, [keys]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const since = useSince(shown.map(r => `${r.key}:${r.firstSession}`));
   if (!on) return null;
   return (
     <Card title="🧬 Best transformational gainers" link="/transformational-gainers" linkLabel="Transformational Gainers →"

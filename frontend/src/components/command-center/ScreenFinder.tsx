@@ -1,12 +1,13 @@
 'use client';
 import {useEffect,useMemo,useRef,useState} from 'react';
+import { IPO_SCREEN, isIpoWinner } from '@/lib/screener/ipo-winner-route';
 export type ScreenChoice={id:string;name:string;group:string;num?:string;hint?:string;live?:boolean;run:()=>void};
 const normalize=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 /** zzz1505: how many screens stand in the row under the title (starred first, then recent, then the usual ones) */
 const SHORTCUTS=7;
 const storage='mc:screen-finder:v1:';
 function load(key:string):string[]{
-  try{const x=JSON.parse(localStorage.getItem(storage+key)||'[]');return Array.isArray(x)?x.filter(v=>typeof v==='string'):[]}catch{return []}
+  try{const x=JSON.parse(localStorage.getItem(storage+key)||'[]');return Array.isArray(x)?[...new Set(x.filter(v=>typeof v==='string').map(id=>isIpoWinner(id)?IPO_SCREEN:id))]:[]}catch{return []}
 }
 export default function ScreenFinder({choices,current,market,title,open,show,quick}:{
   choices:ScreenChoice[];current:string;market:string;title:string;open:boolean;show:(v:boolean)=>void;quick:string[];

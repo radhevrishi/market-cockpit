@@ -168,7 +168,7 @@ export async function refreshTech(opts: {
   // earlier today, the finished session still needs one closing read.
   const ipoDue = (t: string, s: TechStored) => {
     const listed = opts.listing?.(t);
-    return !s.ipoCross || (opts.market==='IN' && s.ipoCross.state==='checked' && !s.ipoCross.hit && !s.ipoAuditVersion) || (s.ipoCross.state !== 'checked' && !s.ipoCross.reason) || (s.d === batchSession && s.ipoCross.session < batchSession) || (!!listed && listed !== s.ipoListed);
+    return !s.ipoCross || (opts.market==='IN' && s.ipoCross.state==='checked' && !s.ipoAuditVersion) || (s.ipoCross.state !== 'checked' && !s.ipoCross.reason) || (s.d === batchSession && s.ipoCross.session < batchSession) || (!!listed && listed !== s.ipoListed);
   };
   const firstDueT = (t: string) => { const s = store.get(t); return opts.due(s) || (!!s && s.patV !== PATTERN_SCAN_VERSION) || ernChanged(t, s); };
   const rank = (t: string) => (firstDueT(t) ? 0 : 1);

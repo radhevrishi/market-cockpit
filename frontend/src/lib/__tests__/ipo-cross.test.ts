@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { anchoredVwapSeries } from '../anchored-vwap';
 import { addDays, isTradingDay } from '../exchange-calendar';
 import { includeIpoSessions, buildIpoCross, barsFromDate, ipoHistoryDays, listingDate } from '../screener/ipo-cross-build';
-import { ipoCrossScan } from '../screener/ipo-cross';
+import { ipoCrossScan, NSE_IPO_SPECIAL } from '../screener/ipo-cross';
 import { assembleInRow, parseEquityListings, type BhavDay } from '../screener/in-build';
 import { assembleUsRows } from '../screener/us-build';
 import { framePeriods } from '../screener/sec-assemble';
@@ -18,7 +18,7 @@ function bars(d: string[], c = d.map(() => 100)): DailyBars {
 }
 function sessions(first: string, last: string, m: ScreenMarket = 'US') {
   const d: string[] = [];
-  for (let day = first; day <= last; day = addDays(day, 1)) if (isTradingDay(m, day)) d.push(day);
+  for (let day = first; day <= last; day = addDays(day, 1)) if (isTradingDay(m, day) || m==='IN' && NSE_IPO_SPECIAL.some(x=>x===day)) d.push(day);
   return d;
 }
 function read(b: DailyBars, market: ScreenMarket = 'US', at = session) {
@@ -324,4 +324,26 @@ test('pre-combination US trading is held for review while control changes retain
   assert.deepEqual(s.matched.map(r=>r.t),['control']);
   assert.equal(s.transitions.size,3);
   assert.equal(s.noAnchor,2);
+});
+test('a missing high-volume day outside the 30-day window cannot manufacture a winner',()=>{
+  for(const m of ['IN','US'] as const){
+    const dates=sessions('2026-04-01',session,m);
+    const sample=(ds:string[])=>{
+      const b=bars(ds,ds.map(d=>d===session?105:d==='2026-04-08'?500:100));
+      b.v=b.d.map(d=>d==='2026-04-08'?10000:1);
+      return read(b,m);
+    };
+    assert.equal(sample(dates).hit,undefined);
+    assert.equal(sample(dates.filter(d=>d!=='2026-04-08')).reason,'gap');
+  }
+});
+test('a budget weekend across a split requires matching prices and inverse volume',()=>{
+  const b=bars(['2026-01-30','2026-02-02'],[50,52]);
+  b.v[0]=200;
+  const event={date:'2026-02-01',px:{NEW:[90,100,30,90,90,90] as BhavDay['px'][string]},basis:{NEW:[100,100,100,100,100,100] as BhavDay['px'][string]}};
+  const merged=includeIpoSessions(b,'NEW',[event]);
+  assert.deepEqual(merged?.c,[50,45,52]);
+  assert.deepEqual(merged?.v,[200,60,1]);
+  event.basis.NEW[2]=80;
+  assert.equal(includeIpoSessions(b,'NEW',[event]),null);
 });

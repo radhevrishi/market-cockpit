@@ -76,6 +76,10 @@ function Fold({ title, rows, done, decide, note }: { title: string; rows: Action
 
 export default function ActionList({ read, scope, open = false }: { read: ActionListRead; scope: Scope; open?: boolean }) {
   const { list, state, decided, decide, again } = read, [act, setAct] = useState<Act | 'ALL'>('ALL'), [all, setAll] = useState(open);
+  // Opening the action rows is independent of inspecting their track record.
+  // Leave the records mounted after the first expansion so nested details
+  // and a read already in flight survive closing and reopening the panel.
+  const [recordsRequested, requestRecords] = useState(false);
   useEffect(() => { if (open) setAll(true); }, [open]);
   const rows = useMemo(() => inScope(list?.rows || [], scope), [list, scope]), s = useMemo(() => splitRows(rows, decided), [rows, decided]);
   const box: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadius: 12, padding: '10px 14px', background: 'var(--mc-bg-2, transparent)', minWidth: 0 };
@@ -101,7 +105,7 @@ export default function ActionList({ read, scope, open = false }: { read: Action
       <Fold title={`${watch.length} new name${watch.length === 1 ? '' : 's'} for later`} rows={watch} note="Rows marked Buy also qualify today but rank below the first five. For the others the row says what is missing." />
       <Fold title={`Wait: ${s.quiet.length} holding${s.quiet.length === 1 ? '' : 's'} with nothing to do`} rows={s.quiet} />
       <Fold title={`${s.done.length} decided`} rows={s.done} done decide={decide} note="They come back when one of their facts changes." />
-      <details style={{ fontSize: 13.5, color: 'var(--mc-text-3)', lineHeight: 1.5, borderTop: '1px solid var(--mc-border-1)', paddingTop: 8 }}>
+      <details onToggle={e => { if (e.currentTarget.open) requestRecords(true); }} style={{ fontSize: 13.5, color: 'var(--mc-text-3)', lineHeight: 1.5, borderTop: '1px solid var(--mc-border-1)', paddingTop: 8 }}>
         <summary style={{ cursor: 'pointer', fontWeight: 700 }}>How this list decides</summary>
         <ul style={{ margin: '6px 0', paddingLeft: 20 }}>
           <li><b>Sell:</b> your sell rule says out, the reason you wrote yourself is broken, or three separate warnings come together.</li>
@@ -110,7 +114,7 @@ export default function ActionList({ read, scope, open = false }: { read: Action
           <li><b>Wait:</b> everything else.</li>
         </ul>
         Warnings counted: price under its sell line, a bad result or falling figures, cut guidance, a forensic score of 40 or less. The parts come from the other pages. The way they are combined is our choice and was not tested on later prices; the names are stored after each session so it can be judged.
-        {mk.map((m) => <ListRecord key={m} market={m} ids={['act:buy', 'act:sell']} />)}
+        {recordsRequested && mk.map((m) => <ListRecord key={m} market={m} ids={['act:buy', 'act:sell']} />)}
       </details>
     </section>
   );

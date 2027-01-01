@@ -4,8 +4,7 @@ import type { ScreenRow } from '@/lib/screener/types';
 import { useState, useMemo } from 'react';
 import type { ipoCrossScan } from '@/lib/screener/ipo-cross';
 
-export const IPO_SCREEN = 'ipo-vwap-cross';
-export const IPO_LABEL = 'IPO VWAP reclaims · 30 days';
+export { IPO_SCREEN, IPO_LABEL } from '@/lib/screener/ipo-winner-route';
 type Scan = ReturnType<typeof ipoCrossScan>;
 type Hit = Scan['matched'][number];
 type Market = 'IN' | 'US';

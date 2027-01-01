@@ -122,7 +122,10 @@ async function run() {
         }
       };
       try {
-        await page.goto('https://fixture.test/command-center?market='+market+'&screen='+(width===390?'in-ipo-winners':screen)+'&symbol=ALREADY');
+        await page.goto('https://fixture.test/command-center?market='+market+'&screen='+(width===390?'in-ipo-winners':width===768?'ss:in-ipo-winners':screen)+'&symbol=ALREADY');
+        // An explicit IPO link wins even when the last screen only showed futures.
+        if (width === 768) await page.evaluate(() => localStorage.setItem('mc:command-center:v1',
+          JSON.stringify({v:3,market:'US',screen:'commodities'})));
         await page.addScriptTag({ content: bundle.outputFiles[0].text });
         await panel.waitFor();
         await symbols.waitFor();
@@ -152,7 +155,7 @@ async function run() {
         await noGate();
         await checkWindow(market);
         await names(all);
-        assert.match(await page.locator('.sf-current').innerText(),/IPO VWAP reclaims · 30 days/);
+        assert.match(await page.locator('.sf-current').innerText(),/IPO VWAP Winners · 30 days/);
         assert.match(await list.innerText(),/110/);
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
         assert.equal(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth+1&&e.getBoundingClientRect().right<=innerWidth+1),true);
@@ -241,7 +244,7 @@ async function run() {
         await finder.getByRole('searchbox').fill('IPO Leaders');
         await finder.locator('.sf-item button:first-child').filter({hasText:/IPO Leaders/}).first().press('Enter');
         await panel.waitFor({state:'hidden'});
-        await page.getByRole('button',{name:'View IPO VWAP reclaims · 30 days'}).click();
+        await page.getByRole('button',{name:'View IPO VWAP Winners · 30 days'}).click();
         await names(all);
         await checkWindow(market);
         const nextMarket = market==='IN'?'US':'IN';
@@ -272,6 +275,13 @@ async function run() {
           }
         }
         assert(!requests.some(path=>path.includes('/chart/OUTSIDE')));
+        // A stock link from elsewhere must not silently open the first IPO winner.
+        assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mc:command-center:v1')).screen),screen);
+        await page.goto('https://fixture.test/command-center?market='+market+'&symbol=ALREADY');
+        await page.addScriptTag({ content: bundle.outputFiles[0].text });
+        await page.getByLabel('ALREADY chart fundamentals').waitFor();
+        await gate.waitFor();
+        assert.equal(await panel.count(),0);
         assert.deepEqual(errors,[]);
         console.log('Passed',market,width,'active reclaims only, local date window, no EMA restriction, coverage, search, market switch and keyboard');
       } catch (e) {

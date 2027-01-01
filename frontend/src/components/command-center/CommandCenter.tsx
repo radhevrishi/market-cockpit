@@ -89,6 +89,7 @@ import { matchOtherPresets, otherPresets, OTHER_SCREENERS_ID, OTHER_SCREENERS_LA
 import { MULTIYEAR_BASE_ID, MYB_PROOF, MYB_STAGE_TEXT, mybCell, mybTip, type MybStage } from '@/lib/screener/multiyear-base';
 import { MA_SCREEN_ID } from '@/lib/screener/ma-screen';
 import { cellText } from '@/lib/screener/column-views';
+import { isIpoWinner } from '@/lib/screener/ipo-winner-route';
 import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fieldOf, filterKeys, fmtValue, fmtMoney, type Screen } from '@/lib/screener/filters';
 import {
   CC_KEY, CC_SCREENS, SHORT_SCREENS, STRETCH_TEXT, firstPassing, gapTo, has200, trendGate, LIQ_TEXT, liquid, CAP_BAND, cleanLayout, inCapBand, marketOpen, poolForLive, runCc, sessionDone, withLive, rvolBar,
@@ -225,8 +226,9 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const [techList,setTechList]=useState<(TechList&{market:CcMarket})|null>(null);
   useEffect(()=>{
     if (source) return;
-    const q=new URLSearchParams(window.location.search),market=q.get('market');
-    const screen=q.get('screen')==='in-ipo-winners' ? IPO_SCREEN : q.get('screen');
+    const q=new URLSearchParams(window.location.search),requested=q.get('screen');
+    const screen=isIpoWinner(requested) ? IPO_SCREEN : requested;
+    const market=q.get('market') ?? (screen===IPO_SCREEN && requested!==IPO_SCREEN ? 'IN' : null);
     const trend = screen?.startsWith('ss:') && (market === 'US' || market === 'IN') ? trendScreenFor(screen.slice(3), market) : undefined;
     const deepLinkScreen = screen && (trend || [IPO_SCREEN, PORTFOLIO_ID, NEW_SETUPS_ID, CONVERGENCE_ID, AI_SETUPS_ID, OTHER_SCREENERS_ID, IBD_LEADERS_ID, 'commodities', ...SHORTLISTS.map(s => s.id)].includes(screen));
     if (deepLinkScreen) setSort(null);
@@ -365,7 +367,11 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   useEffect(() => {
     if (source || !linked || linkedScreen === 'commodities' || !/^[A-Z0-9][A-Z0-9.&_-]{0,24}$/.test(linked)) return;
     const mm: CcMarket = linkedM === 'US' ? 'US' : linkedM === 'IN' ? 'IN' : m;
-    save({ market: mm, ...(L.screen === 'commodities' ? { screen: 'rs-stage2' } : {}) }); setSym({ t: linked, m: mm });
+    // A standalone chart link must open its stock even if the last visit was
+    // to a restricted list. Explicit screen links use the screen chosen above.
+    const standalone = !linkedScreen && (commoditiesMode || ipoScreen);
+    save({ market: mm, ...(standalone ? { screen: 'rs-stage2' } : {}) });
+    setSym({ t: linked, m: mm });
     if (window.innerWidth <= 1100) setTimeout(() => chartsRef.current?.scrollIntoView({ block: 'start' }), 300);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linked, linkedM, linkedScreen]);

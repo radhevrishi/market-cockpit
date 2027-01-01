@@ -174,17 +174,18 @@ export function deliveryNote(bhav: readonly BhavDay[]): string {
  *  A day saved before zzz948 has no open / high / low; it is read again once (while NSE still serves it).
  *  zzz1046a — `dlvRefetch`: at most this many stored days WITHOUT delivery % (saved before zzz1046a) are read again this run, newest
  *  first, apart from `maxNew` (so the delivery history fills in a few days per run without slowing the build). */
-export async function loadBhav(n: number, notes: string[], maxNew = 70, dlvRefetch = 0, specialOnly = false): Promise<BhavDay[]> {
+export async function loadBhav(n: number, notes: string[], maxNew = 70, dlvRefetch = 0, specialOnly: boolean | 'basis' = false): Promise<BhavDay[]> {
   const out: BhavDay[] = [];
   const today = new Date();
   const keys: string[] = [];
-  if (specialOnly) keys.push(...NSE_IPO_SPECIAL.filter(d => d < iso(today)).reverse());
+  if (specialOnly) keys.push(...NSE_IPO_SPECIAL.filter(d => d < iso(today)).map(d=>specialOnly==='basis'?previousIpoSession('IN',d):d).reverse());
   else for (let k = 0; k < Math.ceil(n * 1.6) + 10; k++) { const d = new Date(today.getTime() - k * DAY); if (isNseSession(iso(d))) keys.push(iso(d)); }   // zzz1500: no holidays
   const have = new Map<string, any>();
   const rows = await dbQuery<{ key: string; data: any }>(`SELECT key, data FROM sec_frame_cache WHERE key = ANY($1)`, [keys.map((d) => `nse-bhav:${d}`)]).catch(() => []);
   for (const r of rows) have.set(r.key.slice(9), r.data);
   const counts = Array.from(have.values(), v => Object.keys(v || {}).length).filter(n => n > 500).sort((a,b) => a-b);
-  const typical = counts[Math.floor(counts.length / 2)] ?? 0;
+  // Historical weekend files predate additions to the main board.
+  const typical = specialOnly ? 0 : counts[Math.floor(counts.length / 2)] ?? 0;
   let fetched = 0, dlvLeft = dlvRefetch;
   for (let k = 0; k < keys.length && out.length < n; k++) {
     const date = keys[k];
@@ -501,7 +502,12 @@ export async function buildInSnapshot(opts: { fundBudgetMs?: number } = {}): Pro
   };
   // The November Muhurat file has actual turnover. Keep it out of the regular
   // delivery, return and trend windows, but retain its volume in lifetime VWAP.
-  const ipoSessions = await loadBhav(NSE_IPO_SPECIAL.length, notes, NSE_IPO_SPECIAL.length, 0, true);
+  const specialCount = NSE_IPO_SPECIAL.length;
+  const [weekends,basis] = await Promise.all([
+    loadBhav(specialCount, notes, specialCount, 0, true),
+    loadBhav(specialCount, notes, specialCount, 0, 'basis'),
+  ]);
+  const ipoSessions = weekends.map(s=>({...s,basis:basis.find(b=>b.date===previousIpoSession('IN',s.date))?.px}));
   const ipoHistory = [...bhav, ...ipoSessions.filter(s => s.date >= bhav[bhav.length-1].date && !bhav.some(b => b.date === s.date))]
     .sort((a,b) => b.date.localeCompare(a.date));
   // Persist only the verified cumulative numerator, volume and one overlapping

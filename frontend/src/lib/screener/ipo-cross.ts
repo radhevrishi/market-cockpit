@@ -35,7 +35,7 @@ export type IpoCrossHit = IpoCrossEvidence & {
 
 // Exceptional sessions with dated exchange equity files, outside the regular
 // calendar used by weekly indicators. Do not infer a session from a weekend quote.
-export const NSE_IPO_SPECIAL = ['2026-11-08'] as const;
+export const NSE_IPO_SPECIAL = ['2023-11-12', '2024-01-20', '2024-03-02', '2024-05-18', '2025-02-01', '2026-02-01', '2026-11-08'] as const;
 export function previousIpoSession(market: ScreenMarket, day: string) {
   const prior = prevTradingDay(market, day);
   return market === 'IN' ? NSE_IPO_SPECIAL.reduce<string>((p,d) => d > p && d < day ? d : p, prior) : prior;

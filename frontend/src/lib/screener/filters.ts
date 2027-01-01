@@ -1,3 +1,4 @@
+import { GROWTH_LABEL, GROWTH_SCREEN, savedScreenIdentity } from './ipo-winner-route';
 import { J_CURVE_ID, J_CURVE_NAME, J_CURVE_NOTE, J_CURVE_RULES } from './j-curve';
 import { MULTIYEAR_BASE_ID, MULTIYEAR_BASE_NAME, MYB_RULES } from './multiyear-base';
 import { MA_SCREEN_ID, MA_SCREEN_NAME, MA_SCREEN_RULES, YEAR_PERF_NOTE } from './ma-screen';
@@ -732,7 +733,7 @@ const IN_SCREENS: Screen[] = [
     n('px', 'ge', 5), cmp('px', 'ge', 'sma21'), cmp('px', 'ge', 'sma50'), n('avgVol10', 'gt', 100_000), cap('IN', 500e6, null), n('revQYoY', 'gt', 15), n('perf1W', 'gt', 7),
     n('perf1M', 'gt', 0), cmp('sma21', 'ge', 'sma50'), n('chgOpen', 'gt', 0), near('px', 'ema10', 0, 10), n('atrP', 'gt', 3),
   ] },
-  { id: 'in-ipo-winners', name: 'Growth · listed within 5 years', market: 'IN', builtIn: true, filters: [
+  { id: GROWTH_SCREEN, name: GROWTH_LABEL, market: 'IN', builtIn: true, filters: [
     secEx('Finance', 'Health Services', 'Health Technology'), cap('IN', 300e6, 900e9), n('revQYoY', 'gt', 20), n('emp', 'gt', 40), n('gmFY', 'gt', 20), n('de', 'lt', 1.5),
     btw('ps', 1, 80), n('gpQYoY', 'gt', 30), { kind: 'date', key: 'ipoD', op: 'pastYears', v: 5 }, n('perf5Y', 'lt', 500), cmp('sma50', 'ge', 'sma200'), n('revAYoY', 'gt', 10),
   ] },
@@ -827,7 +828,7 @@ export function cleanScreens(raw: unknown): Screen[] {
     const x = s as any;
     if (typeof x.id !== 'string' || typeof x.name !== 'string' || (x.market !== 'US' && x.market !== 'IN') || !Array.isArray(x.filters)) continue;
     const filters = (x.filters as any[]).map(cleanFilter).filter((f): f is Filter => !!f);
-    out.push({ id: x.id.slice(0, 60), name: x.name.slice(0, 80), market: x.market, filters });
+    out.push({ ...savedScreenIdentity(x.id.slice(0, 60), x.name.slice(0, 80)), market: x.market, filters });
   }
   return out;
 }
