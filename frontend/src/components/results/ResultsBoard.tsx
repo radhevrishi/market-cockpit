@@ -49,7 +49,7 @@ interface Prefs { min: number; max: number; sec: string; sort: Sort; asc: boolea
 
 const SIZES: Record<BookMarket, number[]> = { IN: [0, PICKS_MIN_CAP.IN, 3000], US: [0, PICKS_MIN_CAP.US, 2000] };
 const LARGE = { IN: 30_000, US: 10_000 } as const;
-const SORTS: Array<[Sort, string]> = [['pts', 'Best points'], ['fd', 'Newest result'], ['fs', 'Follow-through'], ['pg', 'Profit growth'], ['sg', 'Sales growth'], ['om', 'Margin gain'], ['x', 'First-day move'], ['sn', 'Move since result'], ['mc', 'Company size']];
+const SORTS: Array<[Sort, string]> = [['pts', 'Best points'], ['fd', 'Result date'], ['fs', 'Follow-through'], ['pg', 'Profit growth'], ['sg', 'Sales growth'], ['om', 'Margin gain'], ['x', 'First-day move'], ['sn', 'Move since result'], ['mc', 'Company size']];
 const ORDER: Phase[] = ['READY', 'HOLD', 'WAIT', 'EXT', 'FADE'];
 const signed = (v: number | null | undefined, dp = 1) => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(dp)}%`);
 const tone = (v: number | null | undefined) => (v == null || v === 0 ? '' : v > 0 ? 'up' : 'dn');
@@ -245,6 +245,63 @@ function Row({ r, m, open, onOpen, fresh, mark }: { r: ListItem; m: BookMarket; 
   </div>;
 }
 
+function latestDay(rows: ListItem[]) {
+  return rows.reduce((last, row) => row.fd > last ? row.fd : last, '');
+}
+
+// Date sorting respects the current selection. The separate latest-day preview
+// answers "what reported?" even if none of those results qualify for the list.
+function FilingOrder({ rows, list, market, prefs, saveOrder, partial, pass }: {
+  rows: ListItem[]; list: ListItem[]; market: BookMarket; prefs: Prefs;
+  saveOrder: (sort: 'fd' | 'pts', asc: boolean) => void; partial: boolean; pass: (t: string) => boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [opened, setOpened] = useState('');
+  const latest = useMemo(() => {
+    const date = latestDay(rows);
+    return rows.filter(r => r.fd === date).sort((a,b) => b.pts - a.pts || a.t.localeCompare(b.t));
+  }, [rows]);
+  const inList = useMemo(() => new Set(list.map(r => r.t)), [list]);
+  const date = latest[0]?.fd, match = latestDay(list);
+  const order = (label: string, sort: 'fd' | 'pts', asc: boolean) => {
+    const active = prefs.sort === sort && prefs.asc === asc;
+    return <button type="button" className="rb-b" aria-pressed={active} data-on={active ? '1' : '0'}
+      onClick={() => saveOrder(sort, asc)}>{label}</button>;
+  };
+  return <section aria-label="Earnings dates" style={{marginBottom:10}}>
+    <div style={{display:'flex', alignItems:'center', flexWrap:'wrap', gap:'6px 12px'}}>
+      <div role="group" aria-label="Order conviction list" style={{display:'flex',gap:5,flexWrap:'wrap'}}>
+        {order('Newest first', 'fd', false)}
+        {order('Oldest first', 'fd', true)}
+        {order('By setup', 'pts', false)}
+      </div>
+      {date && <button type="button" className="rb-b" aria-expanded={expanded} data-on={expanded ? '1' : '0'}
+        style={{whiteSpace:'normal'}} onClick={() => {setExpanded(!expanded);setOpened('')}}>
+        Latest graded earnings · {dayText(date,true)} · {latest.length} {expanded ? '▲' : '▼'}
+      </button>}
+      {date && <span className="sm mut">{match ? 'Latest in your list · ' + dayText(match,true) : 'No matches in your list'}
+        {partial && ' · Partial or cached results'}</span>}
+    </div>
+    {expanded && date && <div style={{marginTop:8}}>
+      <div className="sm mut">All grades before EMA and list filters · {latest.filter(r=>inList.has(r.t)).length} of {latest.length} in your list
+        {market==='IN' && <> · <a href="/#recent-earnings">Recent filings on Home →</a></>}
+      </div>
+      <div style={{maxHeight:'55vh', overflowY:'auto'}}>
+        {latest.map(r => <div key={r.t}>
+          <button type="button" aria-expanded={opened===r.t} onClick={()=>setOpened(opened===r.t?'':r.t)}
+            style={{display:'flex',alignItems:'center',flexWrap:'wrap',width:'100%',gap:'4px 10px',padding:'8px 0',borderTop:'1px solid var(--line)'}}>
+            <b>{r.t}</b><span className="rb-gr" data-g={r.tier}>{r.tier}</span>
+            <span>{r.q}</span>
+            <span>Sales {growthText(r.sg ?? null)} · Profit {growthText(r.pg ?? null,r.turn)} YoY</span>
+            <span className="sm mut" style={{marginLeft:'auto'}}>{inList.has(r.t) ? 'In list' : !pass(r.t) ? 'Outside EMA filter' : 'Outside list filters'} {opened===r.t?'▲':'▼'}</span>
+          </button>
+          {opened===r.t && <Detail m={market} t={r.t} item={r} onClose={()=>setOpened('')}/>}
+        </div>)}
+      </div>
+    </div>}
+  </section>;
+}
+
 function Head({ sort, asc, onSort }: { sort: Sort; asc: boolean; onSort: (s: Sort) => void }) {
   const H = (s: Sort, label: string, title?: string) => <button data-on={sort === s ? '1' : '0'} title={title} onClick={() => onSort(s)}>{label}{sort === s ? (asc ? ' ↑' : ' ↓') : ''}</button>;
   return <div className="rb-g rb-hd">{H('pts', 'Points', 'Result 25, follow-through 35, trend 20, safety 20')}{H('fd', 'Company and result day')}<span>Grade</span>{H('sg', 'Sales')}{H('pg', 'Profit')}{H('om', 'Margin', 'Operating margin and its change on last year, in points')}<span className="c-q">Profit by quarter</span>{H('x', 'First day', 'Move of the first session that traded on the result, against the index')}{H('sn', 'Since', 'Price now against the close of that first session')}{H('fs', 'Follow-through', '0 to 100: better than this share of past results')}<span>Today</span></div>;
@@ -309,7 +366,7 @@ function ComingUp({ m, rows, min, max, q, pass,held }: { pass:(t:string)=>boolea
     </section>
     <div className="rb-tbl">
       <div className="rb-up head rb-hd"><span>Company</span><span>Last grade</span><span>Last profit</span><span>First day then</span><span>{m === 'US' ? 'EPS expected (last year)' : 'Today'}</span><span>Checks</span></div>
-      {list.length === 0 && <div style={{ padding: 16 }}>Check company size, search and EMA filters. Dates are shown only when published.</div>}
+      {!linked && list.length === 0 && <div style={{ padding: 16 }}>Check company size, search and EMA filters. Dates are shown only when published.</div>}
       {list.slice(0, n).map((d, i) => <div key={d.t}>
         {(i === 0 || list[i - 1].d !== d.d) && <div className="rb-sec"><b>{new Date(`${d.d}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}</b><span className="mut sm">{((k) => `${k} ${k === 1 ? 'company' : 'companies'}`)(list.filter((x) => x.d === d.d).length)}</span></div>}
         <div className="rb-up"><span className="rb-nm"><b><a href={`/stock-sheet?ticker=${encodeURIComponent(d.t)}&market=${m}`} style={{ color: 'inherit', textDecoration: 'none' }}>{d.c}</a>{held?.has(d.t)&&<small> · Held</small>}</b><span>{d.t}{d.mc ? ` · ${capText(d.mc, m)}` : ''}</span></span>
@@ -532,7 +589,9 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     return {...result,available};
   },[sized,ql,topOnly,inspectingTicker,day,near,p.crit,calm,inspect,mark,onlyNew,isNew,signal,p.sort,p.asc,changedOnly,changes,focusSignals]);
   const {available}=selection;
-  const list=useMemo(()=>flat?selection.out:ORDER.flatMap(ph=>selection.out.filter(r=>r.ph===ph)),[selection,flat]);
+  // A date order must span all setups, including normally collapsed sections.
+  const grouped = !flat && p.sort !== 'fd';
+  const list=useMemo(()=>grouped ? ORDER.flatMap(ph=>selection.out.filter(r=>r.ph===ph)) : selection.out,[selection,grouped]);
   const reviewGroups=['Held with flags','Risk review','Support + relative strength','Unreviewed or changed'].map(label=>{
     const candidates=available.filter(r=>isTop(r.tier)&&focusSignals[label](r)&&mark(r.t).mark!=='rejected')
       .sort((a,b)=>Number(held?.has(b.t)??false)-Number(held?.has(a.t)??false)||b.pts-a.pts||a.t.localeCompare(b.t));
@@ -567,7 +626,8 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   },[sized,mark,p.crit,flat]);
   const picked=quick.picked;
   const country = m === 'IN' ? 'India' : 'USA', title = flat ? `Earnings Opportunities, ${country}` : `Conviction Beats, ${country}`;
-  const onSort = (s: Sort) => save(p.sort === s ? { asc: !p.asc } : { sort: s, asc: false });
+  const setOrder = (sort: Sort, asc: boolean) => { setN(60); save({ sort, asc }); };
+  const onSort = (s: Sort) => setOrder(s, p.sort === s && !p.asc);
   // Keep the address on the screen the user is looking at, including
   // shortcuts from a grade change or the call reader to a specific result.
   function navigate(id:Tab,ticker='',research=false){
@@ -596,6 +656,10 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   const K = (label: string, v: number | string, on: boolean, go: () => void) => <button data-on={on ? '1' : '0'} aria-pressed={on} onClick={go}><b className="num">{v}</b><span className="mut sm">{label}</span></button>;
   const count = (x: number) => x.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US'), clear = () => { setChangedOnly(false);setSignal('');if(day)chooseDay(null); setOnlyNew(false); setNear(false); requestTicker(''); setQ(''); };
 
+  // Opening one dated filing from Home is independent of the ranked list.
+  // Never reuse a different quarter when the requested date is missing.
+  const linked = flat && day && requestedTicker && !list.some(r=>r.t===requestedTicker)
+    ? rawRows.find(r=>r.t===requestedTicker && r.fd===day) : undefined;
   return <div className={`rb${page ? ' rb-page' : ''}`} data-testid="results-board"><style>{RESULTS_CSS}</style>
     <div className="rb-top"><div><h1>{title}</h1><div className="mut">{data ? <>{data.season ? `${data.season} season. ` : ''}Results book · last check {resultTime(data.builtAt,m)} · prices {resultTime(data.pricesAt,m)}</> : busy ? 'Reading the season…' : ''}{err && <span className="dn"> {err}{data ? ' Showing the last good list.' : ''} <button style={{ textDecoration: 'underline' }} onClick={() => void load()}>Try again</button></span>}</div></div>
       <div className="rb-act"><button className="rb-b" onClick={() => void copy()} disabled={!list.length||cards||tab!=='list'}>TradingView list</button><button className="rb-b" onClick={csv} disabled={!list.length||cards||tab!=='list'}>Download</button><button className="rb-b" aria-pressed={researchCards&&!cards&&tab==='list'} data-on={researchCards&&!cards&&tab==='list'?'1':'0'} onClick={()=>{const next=!researchCards||cards||tab!=='list';setResearchCards(next);setCards(false);navigate('list',tab==='list'?requestedTicker:'',next)}}>{researchCards&&!cards&&tab==='list'?'Back to rows':'Detailed cards'}</button>{cardView && <button className="rb-b" data-on={cards ? '1' : '0'} onClick={() => setCards(!cards)}>{cards ? 'Back to the list' : flat ? 'Day view and tools' : 'Bench tools'}</button>}</div></div>
@@ -604,9 +668,15 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         if(tab===id)return;
         navigate(id,'',id==='list'&&researchCards);
       }}>{label}</button>)}</div>
+      {tab==='list' && linked && <section id={'rb-'+linked.t} aria-label="Linked earnings result" style={{scrollMarginTop:100}}>
+        <h3>{linked.t} · {linked.q} · {linked.tier}</h3>
+        <p>Filed {linked.fd} · {pass(linked.t)?'Outside list filters':'Outside EMA filter'} · Your list filters are unchanged.</p>
+        <Detail key={linked.t} m={m} item={linked} t={linked.t} onClose={()=>{requestTicker('');setOpen(null);clear()}}/>
+      </section>}
+      {!flat && tab==='list' && <FilingOrder rows={rawRows} list={list} market={m} prefs={p} saveOrder={setOrder} partial={screenFacts.incomplete} pass={pass}/>}
       {!flat&&tab==='list'&&<details className="rb-card" style={{padding:'9px 12px',marginBottom:8}}>
-        <summary style={{cursor:'pointer'}}><strong>How ranking works</strong> · By setup, then {SORTS.find(([id])=>id===p.sort)?.[1]} {p.asc?'↑':'↓'}</summary>
-        <p>Each setup is ranked separately. Equal readings favour higher Conviction scores, then ticker. Missing readings come last.</p>
+        <summary style={{cursor:'pointer'}}><strong>How ranking works</strong> · {grouped ? 'By setup, then ' : 'Across all setups · '}{SORTS.find(([id])=>id===p.sort)?.[1]} {p.asc?'↑':'↓'}</summary>
+        <p>{grouped ? 'Each setup is ranked separately.' : 'Results are ordered by filing date across all setups.'} Equal readings favour higher Conviction scores, then ticker. Missing readings come last.</p>
         <div style={{display:'flex',gap:'8px 18px',flexWrap:'wrap'}}>{['Result 25','Follow-through 35','Trend 20','Safety 20'].map(x=><b key={x}>{x}</b>)}</div>
         <p>Grades supply a proxy when the result score is missing. Unknown risk and trend inputs earn half credit. Follow-through compares with past results. Call points are separate.</p>
       </details>}
@@ -665,7 +735,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         </select>
         {tab === 'list' && <>
           <select className="opt" value={p.sec} onChange={(e) => save({ sec: e.target.value })} aria-label="Sector" style={{ maxWidth: 220 }}><option value="">All sectors</option>{sectors.map((s) => <option key={s}>{s}</option>)}</select>
-          <select className="opt" value={p.sort} onChange={(e) => save({ sort: e.target.value as Sort, asc: false })} aria-label="Sort by">{SORTS.map(([s, l]) => <option key={s} value={s}>{l}</option>)}</select>
+          <select className="opt" value={p.sort} onChange={(e) => setOrder(e.target.value as Sort, false)} aria-label="Sort by">{SORTS.map(([s, l]) => <option key={s} value={s}>{s==='fd' ? (p.sort==='fd'&&p.asc?'Oldest result':'Newest result') : l}</option>)}</select>
           {flat && <button className="rb-b opt" data-on={p.top ? '1' : '0'} aria-pressed={p.top} onClick={() => save({ top: !p.top })}>Top grades only</button>}
           <button className="rb-b opt" data-on={p.crit ? '1' : '0'} aria-pressed={p.crit} onClick={() => save({ crit: !p.crit })} title="Your Quality Preset: sales +20%, EPS +25%, margin not falling, cash at least half of profit, debt at most 0.5× equity, Rule of 40 at least 20, easy to trade">My criteria</button>
           {(day || onlyNew || near || q) && <button className="rb-b" onClick={day?()=>chooseDay(null):()=>{clear();if(onlyNew){saveNew(false);setOnlyNew(null)}}}>Clear {day ? dayText(day) : onlyNew ? '"new"' : near ? '"near support"' : 'search'}</button>}
@@ -681,8 +751,8 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         </div>
         <p className="mut sm" style={{ margin: '0 0 8px' }}>{count(list.length)} {list.length === 1 ? 'company' : 'companies'}{hiddenRef.crit ? <>. {hiddenRef.crit} do not meet your criteria. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ crit: false })}>Show them too</button></> : ''}{hiddenRef.rej ? `. ${hiddenRef.rej} you rejected are hidden` : ''}{late > 0 ? <>. {late} extended or fading ones are left out. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ ext: true })}>Show them</button></> : flat && p.ext && p.top ? <>. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ ext: false })}>Leave out extended and fading ones</button></> : null}</p>
         {researchCards&&list.length?<Transformations refreshBook={load} key={'research'+m} version={data.v} lastDay={lastDay} market={m} rows={list} gate={gate} isNew={isNew} cardsOnly full={(r,close)=><Detail key={r.t} item={r} m={m} t={r.t} onClose={close}/>}/>:<div className="rb-tbl"><Head sort={p.sort} asc={p.asc} onSort={onSort} />
-          {list.length === 0 && <div style={{ padding: 16 }}>{!all.length&&rawRows.length?'No verified matches. Check the EMA filter above.':all.length ? <>Nothing matches these filters. <button style={{ color: 'var(--mc-info)' }} onClick={() => { clear(); save(base); }}>Reset them</button></> : 'No graded results yet.'}</div>}
-          {flat ? <>{rowsOf(list.slice(0, n))}{list.length > n && <button className="rb-more" onClick={() => setN(n + 100)}>Show more ({count(list.length - n)})</button>}</>
+          {!linked && list.length === 0 && <div style={{ padding: 16 }}>{!all.length&&rawRows.length?'No verified matches. Check the EMA filter above.':all.length ? <>Nothing matches these filters. <button style={{ color: 'var(--mc-info)' }} onClick={() => { clear(); save(base); }}>Reset them</button></> : 'No graded results yet.'}</div>}
+          {!grouped ? <>{rowsOf(list.slice(0, n))}{list.length > n && <button className="rb-more" onClick={() => setN(n + 100)}>Show more ({count(list.length - n)})</button>}</>
             : ORDER.map((ph) => { const xs = list.filter((r) => r.ph === ph); if (!xs.length) return null; const off = !!shut[ph] && !ql && !day && !signal; const lim = shut[`${ph}+`] ? xs.length : 25;
               return <div key={ph}><button className="rb-sec" aria-expanded={!off} onClick={() => setShut({ ...shut, [ph]: !shut[ph] })}><span className="rb-ph" data-p={ph}><b>{PHASE[ph].label}</b></span><b className="num">{xs.length}</b><span className="mut sm">{PHASE[ph].note}</span><span className="sm" style={{ marginLeft: 'auto', color: 'var(--mc-info)' }}>{off ? 'Show' : 'Hide'}</span></button>
                 {!off && rowsOf(xs.slice(0, lim))}{!off && xs.length > lim && <button className="rb-more" onClick={() => setShut({ ...shut, [`${ph}+`]: true })}>Show all {xs.length}</button>}</div>; })}

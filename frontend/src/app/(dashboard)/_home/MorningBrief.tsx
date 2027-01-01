@@ -18,6 +18,8 @@ import PastDays from './PastDays';
 import { saveCopy } from '@/lib/home-copy';
 import { bookTotals, kasselDay, type HomeState } from '@/lib/home-state';
 import InvestorOverview from './InvestorOverview';
+import RecentEarnings, { useRecentEarnings } from './RecentEarnings';
+import { verdictFigures, verdictHref } from '@/lib/home-verdicts';
 import IdeasList, { mergeIdeas, type Idea } from './IdeasList';   // zzz1416
 import DayNote from './DayNote';
 import CashEntry from './CashEntry';
@@ -158,6 +160,11 @@ const REGIME_PLAIN: Record<string, string> = {
   CORRECTION: 'Correction. Half size, only the strongest names.',
   BEAR: 'Downtrend. Protect capital; no new buys.',
 };
+function gradeSummary(g: any) {
+  return [g.revised && 'Revised', g.quarter, g.fresh ? [verdictFigures(g),g.reason].filter(Boolean).join(' · ')
+    : `sales ${pct(g.revenue_yoy, 0)} · profit ${pct(g.pat_yoy, 0)}`,
+    g.tier && g.composite_score != null && `score ${g.composite_score}`].filter(Boolean).join(' · ');
+}
 const TIER_COLOR: Record<string, string> = { BLOCKBUSTER: '#F59E0B', STRONG: 'var(--mc-bullish)', MIXED: 'var(--mc-warn)', AVOID: 'var(--mc-bearish)' };
 
 // ── the page block ─────────────────────────────────────────────────────────
@@ -211,7 +218,17 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   // zzz1364: India / USA / Both for the whole page (default Both, remembered).
   const [mk, setMk] = useState<'BOTH' | 'IN' | 'US'>('BOTH');
   const [tool, setTool] = useState<string>('ALL');
-  useEffect(() => { try { const v = localStorage.getItem(MK_KEY); if (v === 'IN' || v === 'US' || v === 'BOTH') setMk(v); } catch {} }, []);
+  useEffect(() => {
+    const onFilings = () => {
+      if (location.hash !== '#recent-earnings') return;
+      setMk('IN');
+      requestAnimationFrame(() => document.getElementById('recent-earnings')?.scrollIntoView());
+    };
+    onFilings();
+    window.addEventListener('hashchange', onFilings);
+    return () => window.removeEventListener('hashchange', onFilings);
+  }, []);
+  useEffect(() => { try { if(location.hash==='#recent-earnings')return; const v = localStorage.getItem(MK_KEY); if (v === 'IN' || v === 'US' || v === 'BOTH') setMk(v); } catch {} }, []);
   useEffect(() => { const h = (e: Event) => { const v = (e as CustomEvent).detail; if (v === 'IN' || v === 'US' || v === 'BOTH') pickMk(v); }; window.addEventListener('mc:home:market', h); return () => window.removeEventListener('mc:home:market', h); }, []);   // zzz1482: “home india” typed in the search
   const pickMk = (v: 'BOTH' | 'IN' | 'US') => { setMk(v); setTool('ALL'); try { localStorage.setItem(MK_KEY, v); } catch {} };
   const show = (m: Mk) => mk === 'BOTH' || mk === m;
@@ -493,11 +510,25 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const usOpen = now ? isUSMarketOpen(now) : false;
   const mkOrder: Mk[] = usOpen && !inOpen ? ['US', 'IN'] : ['IN', 'US'];   // zzz1485 — the market that trades now comes first
 
-  const gradesShown = useMemo(() => [...(show('IN') ? (grades || []) : []), ...(show('US') ? usResults || [] : [])].sort((x: any, y: any) => String(y.filing_date).localeCompare(String(x.filing_date))), [grades, usResults, mk]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const soonShown = useMemo(() => (soon || []).filter((s) => show(s.m)), [soon, mk]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Read new filings independently of the book, calendar and price filters.
+  const recent = useRecentEarnings(show('IN') && now !== null);
+  const filed = useMemo(() => new Map(recent.data?.rows.map(r => [r.ticker, r])), [recent.data]);
+  const gradesShown = useMemo(() => {
+    const india = (grades || []).filter(g => !filed.has(norm(g.ticker)));
+    for (const r of filed.values()) {
+      if (heldSet.has('IN:' + r.ticker)) india.push({ ...r, m: 'IN', fresh: true });
+    }
+    return [...(mk !== 'US' ? india : []), ...(mk !== 'IN' ? usResults || [] : [])]
+      .sort((x, y) => String(y.filing_date).localeCompare(String(x.filing_date)));
+  }, [grades, usResults, mk, heldSet, filed]);
+  const soonShown = useMemo(() => (soon || []).filter(s => (mk === 'BOTH' || mk === s.m)
+    && !(s.m === 'IN' && s.days === 0 && recent.data && !filed.get(s.sym)?.revised && filed.get(s.sym)?.filing_date === recent.data.today)), [soon, mk, filed, recent.data]);
   const soonHeld = useMemo(() => soonShown.filter((s) => s.held), [soonShown]);
   const soonBench = soonShown.filter((s) => !s.held);
-  const beatsShown = (beats || []).filter((b) => show(b.m));
+  const beatsShown = (beats || []).filter(({ m, e }) => {
+    const latest = m === 'IN' && filed.get(norm(e.ticker));
+    return show(m) && (!latest || (latest.tier === e.tier && latest.filing_date === e.filing_date && latest.conviction !== false));
+  });
   // zzz1416 — the three idea cards as one list (each company once); the cards stay one click away
   const [ideasView, setIdeasView] = useState<'one' | 'cards'>('one');
   useEffect(() => { try { if (localStorage.getItem('mc:home:ideas-view:v1') === 'cards') setIdeasView('cards'); } catch { /* */ } }, []);
@@ -512,7 +543,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
     const bt = beatsShown.filter((b) => !b.held).map(({ m, e }): Idea => { const r = row.get(`${m}:${e.ticker}`); return { m, sym: String(e.ticker), company: e.company, score: r?.score ?? null, sources: r ? srcOf(r) : ['COMPANY'], ...(r ? at(r) : {}), line: `${e.quarter || ''} sales ${pct(e.sales_yoy_pct, 0)}, profit ${pct(e.net_profit_yoy_pct, 0)}`, tag: e.tier, when: dt(e.filing_date), warn: (e.caveat_tags || [])[0] ?? null, kinds: ['beat'] }; });
     // an extended name stays out here too, whichever list it came from
     return mergeIdeas([...cat, ...ent, ...bt].filter((x) => { const r = row.get(`${x.m}:${x.sym}`); return showExt || !r || !extOf(r); }));
-  }, [catalysts, newEntries, beats, mk, since, srcOf, rows, tech, showExt]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [catalysts, newEntries, beats, mk, since, srcOf, rows, tech, showExt, filed]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // zzz1381 — the "N things need you today" count is THIS list (owner: clicking the count must show exactly those N things)
   // zzz1407 — new signals first, then by euros at stake; a sell signal older than 3 sessions is listed apart with the cost of waiting
@@ -533,9 +564,9 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
       const m: Mk = g.m === 'US' ? 'US' : 'IN';
       const d = dayDiff(g.filing_date, m) ?? -9;
       if (d < -3) continue;
-      out.push({ act: 'RESULT', eur: eurOf.get(`${m}:${norm(g.ticker)}`) ?? null, key: `g-${m}:${g.ticker}`, kind: EXIT_WORDS.RESULT, m, sym: g.ticker, head: `reported ${whenText(d)}`, right: g.tier || 'graded',
-        color: TIER_COLOR[g.tier] || 'var(--mc-text-2)', sub: `${g.quarter || ''} · sales ${pct(g.revenue_yoy, 0)} · profit ${pct(g.pat_yoy, 0)} — read the result and check your thesis`,
-        href: `${m === 'US' ? '/us-earnings-opportunities' : '/earnings-opportunities'}?d=${g.filing_date}` });
+      out.push({ act: 'RESULT', eur: eurOf.get(`${m}:${norm(g.ticker)}`) ?? null, key: `g-${m}:${g.ticker}`, kind: g.revised ? 'Revised result' : EXIT_WORDS.RESULT, m, sym: g.ticker, head: `${g.revised ? 'revised' : 'reported'} ${whenText(d)}`, right: g.tier || 'Awaiting grade',
+        color: TIER_COLOR[g.tier] || 'var(--mc-text-2)', sub: `${gradeSummary(g)} — read the result and check your thesis`,
+        href: g.fresh ? verdictHref(g) : `${m === 'US' ? '/us-earnings-opportunities' : '/earnings-opportunities'}?d=${g.filing_date}` });
     }
     for (const s0 of soonHeld) {
       if (s0.days > 2) continue;
@@ -627,6 +658,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
           </span>
         </div>
         {gaps.length ? <div role="alert" data-testid="home-gaps" style={{ fontSize: 14, color: 'var(--mc-warn)', border: '1px solid var(--mc-warn)', borderRadius: 10, padding: '6px 10px' }}>⚠ Not everything could be checked: {gaps.map((g) => g.detail).join(' · ')}. <button type="button" onClick={() => setBookRead(n=>n+1)} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>Try again</button></div> : null}
+        {show('IN') && <RecentEarnings feed={recent} held={heldSet} watched={ticker => mineOf(ticker) === 'watch'} />}
         <InvestorOverview scope={mk} actions={actionItems} ready={actionsReady}
           incomplete={gaps.length>0||plan.state==='failed'||!!plan.list?.stale||!!plan.list?.failed.length}
           ideas={ideas} ideaAt={intel?.at} soon={soonHeld} book={book} now={now} priceAt={pxAt} complete={completeRead}
@@ -833,10 +865,10 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
                   const gm: Mk = g.m === 'US' ? 'US' : 'IN';
                   const d = dayDiff(g.filing_date, gm) ?? 0;
                   return (
-                    <Line key={`g-${gm}:${g.ticker}`} href={`${gm === 'US' ? '/us-earnings-opportunities' : '/earnings-opportunities'}?d=${g.filing_date}`}
-                      left={<><Flag m={gm} /> {g.ticker} reported {whenText(d)}</>}
-                      right={<span style={{ color: TIER_COLOR[g.tier] || 'var(--mc-text-2)' }}>{g.tier || 'graded'}</span>}
-                      sub={`${g.quarter || ''} · sales ${pct(g.revenue_yoy, 0)} · profit ${pct(g.pat_yoy, 0)}${g.composite_score ? ` · score ${g.composite_score}` : ''}`} />
+                    <Line key={`g-${gm}:${g.ticker}`} href={g.fresh ? verdictHref(g) : `${gm === 'US' ? '/us-earnings-opportunities' : '/earnings-opportunities'}?d=${g.filing_date}`}
+                      left={<><Flag m={gm} /> {g.ticker} {g.revised ? 'revised' : 'reported'} {whenText(d)}</>}
+                      right={<span style={{ color: TIER_COLOR[g.tier] || 'var(--mc-text-2)' }}>{g.tier || 'Awaiting grade'}</span>}
+                      sub={gradeSummary(g)} />
                   );
                 })}
                 {soonHeld.slice(0, 8).map((s) => (

@@ -7942,5 +7942,86 @@
       }
     ],
     "watch": "Check Q4 wire rod commissioning, operating cash flow and EBITDA per tonne against the ₹32,400 H1 level."
+  },
+  {
+    "ticker": "ASKAUTOLTD",
+    "day": "2026-11-09",
+    "pdfSha256": "874afee03c550ccb32f37256f6bd08f8b41dbf3075242d08a0e40ac879809fe7",
+    "callDay": "2026-11-04",
+    "lead": [
+      "Q2 net revenue grew 29.5% vs 16.5% for two-wheeler production.",
+      "ASK expects high-teens net revenue growth for FY27."
+    ],
+    "points": [
+      {
+        "title": "Growth",
+        "body": "Revenue rose 47.5% YoY, or 29.5% excluding alloy price pass-through and reduced wheel assembly work.",
+        "page": 4,
+        "anchor": "net revenue growth of 29.5% compared with industry vehicle production growth of 16.5%"
+      },
+      {
+        "title": "Margins",
+        "body": "EBITDA rose 30% to ₹185 crore. Margin was 11.8%, or 13.5% or slightly more by management’s estimate after adjusting for aluminium prices.",
+        "page": 4,
+        "anchor": "Achieved EBITDA of INR185 crores with 30% year-on-year growth. EBITDA margin at 11.8%.",
+        "extraPages": [
+          7
+        ],
+        "extraAnchors": [
+          "margins will come to 13.5% or a little more."
+        ]
+      },
+      {
+        "title": "Growth drivers",
+        "body": "Lightweight aluminium sales rose 69%, braking systems 46% and safety cables 33%. Exports grew from ₹30 crore to ₹70 crore.",
+        "page": 4,
+        "anchor": "aluminium lightweighting precision solutions and safety control cables recorded revenue growth of 69% and 33%, respectively."
+      },
+      {
+        "title": "Order book",
+        "body": "HPDC alloy wheel shipments began in August. One Japanese customer accounts for ₹80 crore of expected FY27 supplies and ₹240 crore of confirmed FY28 orders.",
+        "page": 6,
+        "anchor": "next year, the orders are up to the tune of INR240 crores.",
+        "extraPages": [
+          5
+        ],
+        "extraAnchors": [
+          "Regular supply of high pressure diecasted HPDC alloy wheel commenced on 3rd August 2026"
+        ]
+      },
+      {
+        "title": "Capacity",
+        "body": "Plant 19 opened. ASK’s 20th plant in Bengaluru is due in January 2027. Equipment delays could push some of the ₹700 crore FY27 capex into FY28.",
+        "page": 6,
+        "anchor": "have commissioned our 19th plant for the expansion in the friction material",
+        "extraPages": [
+          7
+        ],
+        "extraAnchors": [
+          "This year we have already budgeted INR700 crores"
+        ]
+      }
+    ],
+    "watch": "Check the Bengaluru opening and whether Indian automakers place orders after wheel trials.",
+    "questions": [
+      {
+        "question": "Does the high-teens FY27 growth outlook exclude alloy price increases passed on to customers?",
+        "answer": "Yes. Management confirmed that the outlook refers to net revenue growth.",
+        "page": 5,
+        "anchor": "Yes, net revenue. We always mention very transparently that what is the net revenue growth"
+      },
+      {
+        "question": "Has ASK raised its export guidance?",
+        "answer": "Management kept its ₹180 crore FY27 target because of geopolitical uncertainty, although it expects to exceed it.",
+        "page": 7,
+        "anchor": "we will stick to our guidance, but we are very confident that we will be crossing the INR180 crores"
+      },
+      {
+        "question": "How much does ASK supply per electric vehicle compared with a combustion vehicle?",
+        "answer": "Management put the value of parts per vehicle at ₹1,250–₹1,300 for electric vehicles and about ₹950 for combustion vehicles, including aluminium components.",
+        "page": 9,
+        "anchor": "in ICE, our kit value is about INR950. EV is about INR1,250 or INR1,300."
+      }
+    ]
   }
 ]

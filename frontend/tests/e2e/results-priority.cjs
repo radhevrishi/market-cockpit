@@ -10,7 +10,7 @@ const mocks={
  'cb-decisions':"export const cbMarkReader=()=>t=>({mark:['X0','X1'].includes(t)?'rejected':null})",
  'use-kept':'export {useState as state} from "react";import {useState} from "react"; export const useKept=(_,x)=>useState(x)',
  'review-fetch':'export const reviewGet=async()=>new Response(JSON.stringify(window.payload))',
- 'Transformations':'export const useTrendGate=()=>({pass:()=>true}),TrendControl=()=>null,Transformations=()=>null',
+ 'Transformations':'export const useTrendGate=()=>({pass:t=>t!==window.excluded}),TrendControl=()=>null,Transformations=()=>null',
  'CallLink':'export default ()=>null',
  'EntryPlan':'export default ()=>null',
 };
@@ -103,6 +103,18 @@ async function run(){
      console.log(market,mode,'passed');
      await p.close();
    }
+   const link=await browser.newPage({viewport:{width:390,height:844}});
+   await link.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<main/>'}));
+   await link.goto('http://localhost/earnings-opportunities?ticker=X60&d=2026-11-11');
+   await link.addScriptTag({content:bundle.outputFiles[0].text});
+   await link.evaluate(()=>{window.excluded='X60'; window.mount('IN','opportunities')});
+   const filing=link.getByRole('region',{name:'Linked earnings result'});
+   await filing.waitFor({timeout:8000});
+   assert.match(await filing.innerText(),/X60.*MIXED/);
+   assert.match(await filing.innerText(),/2026-11-11.*Outside EMA filter/);
+   assert.equal(await link.locator('.rb-r').count(),0);
+   await link.close();
+   console.log('Direct dated result outside EMA opened separately from the filtered list');
    const p=await browser.newPage({viewport:{width:1366,height:900}});
    await p.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<main/>'}));
    await p.goto('http://localhost/large');

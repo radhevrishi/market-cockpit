@@ -50,12 +50,13 @@ async function run(){
   page.setDefaultTimeout(10000);
   await page.clock.install({time:new Date(at)});
   let version='v1',reads=0,calendar;
+  let boardRows=rows;
   await page.route('**/*',route=>{
    const url=new URL(route.request().url()),path=url.pathname.split('/').pop();
    const ok=data=>route.fulfill({json:{market:'IN',...data}});
    if(path==='watchlists')return route.fulfill({contentType:'text/html',body:'<meta charset="utf-8"><style>*{box-sizing:border-box}body{font:14px Arial;--mc-bg-0:white;--mc-bg-1:#eff4fa;--mc-border-2:#b8c5cc;--mc-text-3:#425261;--mc-text-1:#192432;--mc-accent:#007e77}</style><main></main>'});
-   if(path==='results-book')return ok({rows,v:version,log,unread:[],builtAt:at,pricesAt:at});
-   if(path==='results-trend')return ok({rows:rows.map(r=>[r.t,r.t==='BELOW'?95:105,100]),at});
+   if(path==='results-book')return ok({rows:boardRows,v:version,log,unread:[],builtAt:at,pricesAt:at});
+   if(path==='results-trend')return ok({rows:boardRows.map(r=>[r.t,r.t==='BELOW'?95:105,100]),at});
    if(path==='results-transformations'){
     reads++;
     if(reads===1)return route.fulfill({status:403,json:{error:'Unavailable'}});
@@ -133,6 +134,48 @@ async function run(){
    await page.addScriptTag({content:bundle.outputFiles[0].text});
    await page.waitForFunction(()=>document.querySelector('.tx-brief')?.innerText.includes('9/15'));
    assert.equal(await briefs.count(),1);
+   await checkWidth();
+   // The newest matching reports used to disappear under the collapsed
+   // Extended/Fading groups. The most recent date is outside the list filters.
+   boardRows=[
+    {...rows[0],pts:97},
+    {...rows[1],mc:3000,ph:'EXT',pts:40,fd:'2026-11-16'},
+    {...rows[2],mc:3000,fd:'2026-11-17'},
+    {...rows[3],mc:3000,ph:'FADE',pts:42,fd:'2026-11-16'},
+    {...rows[1],t:'LARGE',fd:'2026-11-14'},
+    {...rows[1],mc:3000,t:'OTHER',tier:'MIXED',fd:'2026-11-17'},
+   ];
+   await page.goto('http://localhost/watchlists?tab=conviction');
+   await page.addScriptTag({content:bundle.outputFiles[0].text});
+   const order=region('Earnings dates');
+   const tickers=()=>page.locator('.rb-tbl [id^="rb-"]').evaluateAll(els=>els.map(e=>e.id.slice(3)));
+   await page.locator('#rb-MENONBE').waitFor();
+   const ema=page.getByRole('checkbox',{name:'Above 200 EMA'});
+   assert.ok(await ema.isChecked());
+   await order.getByText('Newest first').click();
+   assert.deepEqual(await tickers(),['ACER','ACE','MENONBE']);
+   await order.getByText('Latest in your list · 16 Nov 2026').waitFor();
+   await order.getByText(/Latest graded earnings · 17 Nov 2026/).click();
+   assert.match(await order.innerText(),/BELOW[\s\S]*Outside EMA filter/);
+   assert.match(await order.innerText(),/OTHER[\s\S]*MIXED/);
+   assert.deepEqual(await tickers(),['ACER','ACE','MENONBE']);
+   await checkWidth();await snap('date-order');
+   await order.getByText(/Latest graded earnings · 17 Nov 2026/).click();
+   await order.getByText('Oldest first').click();
+   assert.deepEqual(await tickers(),['MENONBE','ACER','ACE']);
+   await page.reload();
+   await page.addScriptTag({content:bundle.outputFiles[0].text});
+   await page.locator('#rb-ACE').waitFor();
+   assert.deepEqual(await tickers(),['MENONBE','ACER','ACE']);
+   const search=page.locator('.rb-fil input[type=search]');
+   await search.fill('ACE');
+   await order.getByText('Newest first').click();
+   assert.deepEqual(await tickers(),['ACER','ACE']);
+   await search.fill('');
+   await order.getByText('By setup',{exact:true}).click();
+   await page.locator('.rb-sec').first().waitFor();
+   assert.deepEqual(await tickers(),['MENONBE']);
+   assert.ok(await ema.isChecked());
    await checkWidth();
    assert.deepEqual(errors,[]);
   }catch(e){console.error((await page.locator('body').innerText()).slice(0,2000));throw e}

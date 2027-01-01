@@ -1185,6 +1185,15 @@ async function gradedLegacyGET(req: Request) {
   // cache bypassed, in the same chunk size and route limits as refreshMissing.
   const refetchSet = new Set<string>(cover ? symbols : []);
   const recheck = force && searchParams.get('refetch') === '1';
+  // An exchange filing may arrive after the meeting preview cached the
+  // previous quarter. Do not wait for that enrichment to expire. Existing
+  // populated cards stay cached and the normal 24-name cap still applies.
+  if (recheck) for (const row of dayList) {
+    if (row.filing_confirmed !== 'exchange-filing') continue;
+    const prior = priorCardsBy.get(String(row.ticker).toUpperCase());
+    const want = endOfLabel(row.quarter);
+    if (!prior || (want && endOfLabel(prior.quarter) !== want)) refetchSet.add(row.ticker);
+  }
   // zzz1146 — a company whose results are FILED but whose figures were not out yet when the day was last built ("filed — figures being
   // read": Bajaj Finance, Hindustan Zinc, LTTS on 19 Oct, Screener still on the June quarter) is fetched again with the cache bypassed
   // on EVERY rebuild of the day, so the next figure source (NSE filing, worker, Yahoo, results PDF) is tried instead of re-reading the

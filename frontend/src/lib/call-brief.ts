@@ -14,12 +14,18 @@ const concern=/\b(?:cancel\w*|withdraw\w*|terminat\w*|suspend\w*|revoke\w*|resci
 type Entry={text:string;topic:string;ids:number[];stages:number[];speaker:string;kind:'Risk'|'Outlook'|'Reported'|'Excerpt'};
 export const CALL_SCAN_VERSION=4;
 export type CallScan={hints?:Entry[];version?:number;entries:Entry[];lines:number;limited:boolean};
-export type CallNotes={points:{title:string;body:string;page:number}[];watch:string};
+export type CallNotes={
+ callDay?:string;
+ lead?:string[];
+ questions?:{question:string;answer:string;page:number}[];
+ points:{title:string;body:string;page:number;extraPages?:number[]}[];
+ watch:string;
+};
 export type CallSignal={id:number;state:'reported'|'plan'|'risk';why:string;page:number};
 export type BriefSource={signals?:CallSignal[];notice?:string;notes?:CallNotes;periodMismatch?:boolean;day:string;url:string;kind:string;scan:CallScan;excerptOnly:boolean;canRead:boolean};
 export type IssuerBrief={ledger?:import('./delivery-checks').Ledger;market:'IN'|'US';ticker:string;documents:BriefSource[];warnings:string[];result?:import('./results-book').ListItem};
 
-const question=/\?|\b(?:my (?:first |second )?question|I would like to know|did I hear|congratulations|congrats|could you|can you|would you|if I understand|you mentioned|just to clarify|wanted to (?:ask|understand)|analyst\s*:|operator\s*:|moderator\s*:)/i;
+const question=/\?|\b(?:my (?:first |second )?question|one (?:last|final) question|I would like to know|did I hear|congratulations|congrats|could you|can you|would you|if I understand|you mentioned|just to clarify|wanted to (?:ask|understand)|analyst\s*:|operator\s*:|moderator\s*:)/i;
 export const isCallQuestion=(text:string)=>question.test(text);
 const uncertain=/\b(?:not|no|never|neither|cannot|denied|failed|hypothetical|rumou?rs?|pilot|trial|prototype|letter of intent|non[- ]binding|mou|appointment|press speculation|industry[- ]wide|competitors?)\b|n['’]t\b/i;
 const dateMay=/\bMay (?=\d{1,2}(?:\b|,)|20\d\d\b)/g;
@@ -28,6 +34,7 @@ const patternLimit=500_000;
 function isRisk(text:string) {
  // "Net debt declined" is a deleveraging signal, not a warning about trade.
  const rest=text
+  .replace(/\bhigh[- ]pressure(?= die[- ]?cast)/gi,'')
   .replace(/\b(?:credit costs?|cost of (?:deposits?|funds)|deposit costs?|cost[-‑ ]to[-‑ ](?:assets|income)|[gn]npas?)(?: ratio)?(?: (?:was |at |was at )?[\d.]+%,?)? (?:has |have )?declin(?:ed|ing)\b/gi,'')
   .replace(/\bdecline in (?:deposit costs?|credit costs?|[gn]npas?|cost of (?:deposits?|funds))\b/gi,'')
   .replace(/\b(?:net debt|debt|borrowings|interest costs?|finance costs?) (?:has |have )?declined\b/gi,'')

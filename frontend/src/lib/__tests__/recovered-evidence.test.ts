@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {CALL_SCAN_VERSION} from '../call-brief';
+import {CALL_SCAN_VERSION,scanCall} from '../call-brief';
 import {verifiedCallSources,verifiedEvidence,isCallNotice} from '../verified-call-sources';
 import {isSecondary} from '../call-secondary';
 import {reviewCall,type Document} from '../call-review';
@@ -63,7 +63,7 @@ test('annual targets, operating data and questions do not masquerade as quarterl
  }
 });
 
-import {reviewedNotes} from '../verified-call-sources';
+import {reviewedNotes,reviewedSignals} from '../verified-call-sources';
 import reviews from '../reviewed-call-notes.json';
 import index from '../india-call-index.json';
 
@@ -81,11 +81,44 @@ test('page notes never cross issuers, filing dates, revisions or source URLs',()
   for(const p of points){
    assert.ok(p.title&&p.body&&p.anchor.trim()&&Number.isInteger(p.page)&&p.page>0);
   }
-  assert.deepEqual(reviewedNotes(ticker,day,url),{points:points.map(({title,body,page})=>({title,body,page})),watch});
+  const {callDay,lead,questions}=review;
+  assert.deepEqual(reviewedNotes(ticker,day,url),{
+   points:points.map(p=>({title:p.title,body:p.body,page:p.page,...('extraPages' in p&&{extraPages:p.extraPages})})),watch,
+   ...(callDay&&{callDay}),...(lead&&{lead}),
+   ...(questions&&{questions:questions.map(({question,answer,page})=>({question,answer,page}))}),
+  });
   assert.equal(reviewedNotes(ticker,day,url+'?changed'),undefined);
   assert.equal(reviewedNotes(ticker,'2020-01-01',url),undefined);
   assert.equal(reviewedNotes('OTHER',day,url),undefined);
  }
+});
+
+test('ASK Automotive Q2 FY27 ties the call date, guidance and paraphrased Q&A to the November filing',()=>{
+ const item=index.sources.find(d=>d.ticker==='ASKAUTOLTD'&&d.day==='2026-11-09')!;
+ const {ticker,day,url}=item;
+ const notes=reviewedNotes(ticker,day,url)!;
+ assert.equal(notes.callDay,'2026-11-04');
+ assert.equal(reviewedNotes(ticker,notes.callDay,url),undefined);
+ assert.equal(notes.lead?.length,2);
+ assert.match(notes.lead![0],/29\.5%.*16\.5%/);
+ assert.match(notes.lead![1],/high-teens net revenue growth for FY27/);
+ assert.deepEqual(notes.points.map(p=>p.title),['Growth','Margins','Growth drivers','Order book','Capacity']);
+ assert.match(notes.points[1].body,/11\.8%.*13\.5%/);
+ assert.deepEqual(notes.points[1].extraPages,[7]);
+ assert.match(notes.points[3].body,/₹80 crore.*FY27.*₹240 crore.*FY28/);
+ assert.deepEqual(notes.questions?.map(q=>q.page),[5,7,9]);
+ assert.ok(!JSON.stringify(notes).includes('anchor'));
+ const signals=reviewedSignals(ticker,day,url)!;
+ assert.deepEqual(signals.filter(x=>x.id===4).map(x=>[x.state,x.page]),[['reported',6],['plan',6]]);
+ assert.ok(signals.some(x=>x.id===5&&x.state==='reported'&&x.page===6&&x.why.includes('₹240 crore')));
+ assert.equal(new Set(signals.map(x=>x.id)).size,4);
+ const doc=verifiedEvidence(ticker,day,url)!;
+ assert.ok(doc.scan.entries.every(e=>e.speaker==='Kuldip Singh Rathee'));
+});
+
+test('die casting process names and analyst prompts do not become risks or guidance',()=>{
+ const scan=scanCall('Regular supply of high pressure diecasted alloy wheels began in August. One last question on your margin guidance of 13% to 14%. Pricing pressure hurt margins.',false);
+ assert.deepEqual(scan.entries.map(e=>[e.kind,e.text]),[['Risk','Pricing pressure hurt margins.']]);
 });
 
 test('automated summaries alone can never establish speaker tone, promises or delivered targets',()=>{
