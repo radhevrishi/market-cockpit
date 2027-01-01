@@ -142,7 +142,7 @@ function SeasonMap({rows,day,onDay,onAll,market,builtAt,stale,unread=[]}:{
       </select>
       <div>{['Count','Rate'].map((label,i)=><button key={label} className="rb-b" data-on={+rate===i?'1':'0'} disabled={!!i&&!!unread.length} aria-pressed={+rate===i} onClick={()=>setRate(!!i)}>{label}</button>)}</div>
     </div>
-    <div className="mut sm">{market} · Latest result per company · {dayText(days[0].date,true)} – {dayText(last.date,true)} · {stale?'Last good snapshot':'As of'} {new Date(builtAt).toLocaleString('en-GB')} · Size, sector and trend filters apply. Only reported dates shown. Coverage may be incomplete.</div>
+    <div className="mut sm">{market} · Latest result per company · {dayText(days[0].date,true)} – {dayText(last.date,true)} · {stale?'Last good snapshot':'As of'} {new Date(builtAt).toLocaleString('en-GB')} · All graded filings before list filters. Select a date to review companies. Coverage may be incomplete.</div>
     {unread.length>0&&<div role="status" style={{padding:5,background:'repeating-linear-gradient(135deg,transparent 0 6px,#c6901926 6px 10px)'}}>Partial snapshot · Could not refresh {unread.join(', ')}. Cached results may remain. Rates withheld.</div>}
     {!unread.length&&<div style={{marginBlock:6}}>{prev&&Math.min(last.total,prev.total)>=10?<><b>{dayText(last.date)} vs {dayText(prev.date)}</b> · {compareDays(prev,last)}</>:<><b>{dayText(last.date)}</b> · {describeDay(last)}{prev&&<> · {dayText(prev.date)} had {prev.top}/{prev.total} top grades. Fewer than 10 results on one date, so the change in share is too sensitive to individual reports.</>}</>}</div>}
     <div className="rb-leg" style={{display:'flex',flexWrap:'wrap'}}>{['Blockbuster','Strong','Mixed','Avoid'].slice(0,rate?2:4).map((label,i)=><span key={label}><i style={{background:colors[i]}}/>{label}</span>)}{rate&&' / all graded'}</div>
@@ -590,8 +590,11 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     const filters={query:ql,top:topOnly,day,near,changed:changedOnly?changes.delta:undefined,crit:p.crit,calm,inspect,
       rejected:(t:string)=>mark(t).mark==='rejected',fresh:(r:ListItem)=>!onlyNew||isNew(r)};
     const find=dateQuery.trim().toLowerCase();
-    const candidates=inspect
-      ? find?sized.filter(r=>[r.t,r.c,r.sec].join(' ').toLowerCase().includes(find)):sized
+    // A filing can exist even when today's prices or EMA are unavailable.
+    // The calendar and date review share their source. Keep all filters for
+    // ranking, and tag excluded rows individually during explicit review.
+    const candidates=inspect && tab==='list'
+      ? find?rawRows.filter(r=>[r.t,r.c,r.sec].join(' ').toLowerCase().includes(find)):rawRows
       : inspectingTicker?sized.filter(r=>r.t.toLowerCase()===ql):sized;
     const available=selectResults(candidates,filters).out;
     const result=selectResults(candidates,{...filters,signal:focusSignals[signal]});
@@ -605,7 +608,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
       return b.pts-a.pts||a.t.localeCompare(b.t);
     });
     return {...result,available};
-  },[sized,ql,dateQuery,topOnly,inspectingTicker,day,near,p.crit,calm,inspect,mark,onlyNew,isNew,signal,p.sort,p.asc,changedOnly,changes,focusSignals]);
+  },[tab,rawRows,sized,ql,dateQuery,topOnly,inspectingTicker,day,near,p.crit,calm,inspect,mark,onlyNew,isNew,signal,p.sort,p.asc,changedOnly,changes,focusSignals]);
   const {available}=selection;
   // A date order must span all setups, including normally collapsed sections.
   const grouped = !flat && !inspect && !day && p.sort !== 'fd';
@@ -665,8 +668,12 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     const body = list.map((r) => [r.pts, r.t, r.c, r.sec, r.mc, r.fd, r.q, r.tier, r.sg, r.pg, r.turn, r.om, r.omp, r.x, r.sn, r.sx, r.fs, PHASE[r.ph].label, r.px, r.pe, r.ok].map(cell).join(','));
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`\ufeff${[head.join(','), ...body].join('\n')}`], { type: 'text/csv' })); a.download = `${mode}-${m}-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5_000);
   };
-  const dateMap=data?<SeasonMap market={m} builtAt={data.builtAt} stale={!!err} unread={data.unread} rows={sized} day={day} onDay={chooseDay} onAll={()=>{chooseDay(null);inspectGrades(true);setCalendar(true)}}/>:null;
+  const dateMap=data?<SeasonMap market={m} builtAt={data.builtAt} stale={!!err} unread={data.unread} rows={rawRows} day={day} onDay={chooseDay} onAll={()=>{chooseDay(null);inspectGrades(true);setCalendar(true)}}/>:null;
+  const scoped = new Set(sized);
   const rowsOf = (xs: ListItem[]) => xs.map((r) => { const k = mark(r.t).mark; return <div key={m+r.t}>
+    {inspect&&!scoped.has(r)&&<div className="sm mut" style={{padding:'6px 12px 0'}}>{r.t} · Outside list · {!pass(r.t)
+      ? gate.state?.(r.t)==='below'?'At or below 200 EMA':'200 EMA unavailable'
+      : 'Size or sector filter'}</div>}
     {!flat&&!inspect&&signal&&<div className="sm" style={{padding:'6px 12px'}}><b>{r.t}{held?.has(r.t)?' · Held':''}</b> · {reviewLine(r)}</div>}
     {changes.delta.has(r.t)&&<div className="sm" style={{padding:'6px 12px'}}>Since review · {changes.delta.get(r.t)?.join(' · ')}</div>}
     {open===r.t&&data&&<ResultCheckpoint market={m} row={r} asOf={data.builtAt} stale={!!err||!!data.unread?.length}/>}
@@ -733,11 +740,11 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         {(flat||calendar||!!day)&&dateMap}
         {!day&&(flat||calendar||inspect)&&<div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',marginBottom:10}}>
           <button type="button" className="rb-b" aria-pressed={inspect} onClick={()=>inspectGrades(!inspect)}>{inspect?'Apply list filters':'Show every grade across all dates'}</button>
-          {inspect&&<span>All dates · {list.length} visible · size, sector and EMA settings still apply</span>}
+          {inspect&&<span>All dates · {list.length} visible · list filters paused</span>}
         </div>}
         {day&&<div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
           <b>{dayText(day,true)} · {list.length} visible</b>
-          {inspect&&<span>All grades in this bar · size, sector and EMA settings still apply</span>}
+          {inspect&&<span>All grades in this bar · list filters paused</span>}
           {screenFacts.cuts.length>0&&<details><summary>Guidance cuts · {screenFacts.cuts.length} visible</summary>
             {screenFacts.cuts.map(t=><a className="rb-b" key={t} href={(m==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'view=calls&ticker='+encodeURIComponent(t)}>{t} · check call ↗</a>)}
           </details>}
@@ -752,11 +759,11 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
       {(tab === 'list' || tab === 'soon') && <div className="rb-fil" data-open={filters ? '1' : '0'}>
         <input type="search" value={inspect&&tab==='list'?dateQuery:q} onChange={(e) => { if(tab==='list'&&inspect){searchDate(e.target.value);setN(60);return;} requestTicker(''); setQ(e.target.value); setN(60); }} placeholder="Company, ticker or sector" aria-label="Search" />
         <button className="rb-b rb-fb" data-on={filters ? '1' : '0'} onClick={() => setFilters(!filters)}>Filters</button>
-        <select className="opt" value={`${p.min}|${p.max}`} onChange={(e) => { const [a, b] = e.target.value.split('|').map(Number); save({ min: a, max: b }); }} aria-label="Company size">
+        <select className="opt" value={`${p.min}|${p.max}`} onChange={(e) => { const [a, b] = e.target.value.split('|').map(Number); save({ min: a, max: b }); }} aria-label="Company size" disabled={inspect&&tab==='list'}>
           {SIZES[m].map((s) => <option key={s} value={`${s}|0`}>{s ? `Above ${capText(s, m)}` : 'All sizes'}</option>)}<option value={`${SIZES[m][1]}|${LARGE[m]}`}>Small and mid only</option>
         </select>
         {tab === 'list' && <>
-          <select className="opt" value={p.sec} onChange={(e) => save({ sec: e.target.value })} aria-label="Sector" style={{ maxWidth: 220 }}><option value="">All sectors</option>{sectors.map((s) => <option key={s}>{s}</option>)}</select>
+          <select className="opt" value={p.sec} onChange={(e) => save({ sec: e.target.value })} aria-label="Sector" disabled={inspect} style={{ maxWidth: 220 }}><option value="">All sectors</option>{sectors.map((s) => <option key={s}>{s}</option>)}</select>
           <select className="opt" value={p.sort} onChange={(e) => setOrder(e.target.value as Sort, false)} aria-label="Sort by">{SORTS.map(([s, l]) => <option key={s} value={s}>{s==='fd' ? (p.sort==='fd'&&p.asc?'Oldest result':'Newest result') : l}</option>)}</select>
           {flat && !inspect && <button className="rb-b opt" data-on={p.top ? '1' : '0'} aria-pressed={p.top} onClick={() => save({ top: !p.top })}>Top grades only</button>}
           <button disabled={inspect} className="rb-b opt" data-on={!inspect&&p.crit ? '1' : '0'} aria-pressed={!inspect&&p.crit} onClick={() => save({ crit: !p.crit })} title="Your Quality Preset: sales +20%, EPS +25%, margin not falling, cash at least half of profit, debt at most 0.5× equity, Rule of 40 at least 20, easy to trade">My criteria</button>
@@ -775,7 +782,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         {researchCards&&!inspect&&list.length?<Transformations refreshBook={load} key={'research'+m} version={data.v} lastDay={lastDay} market={m} rows={list} gate={gate} isNew={isNew} cardsOnly full={(r,close)=><Detail key={r.t} item={r} m={m} t={r.t} onClose={close}/>}/>:<div className="rb-tbl"><Head sort={p.sort} asc={p.asc} onSort={onSort} />
           {!linked && inspect && dateQuery && !list.length && <div role="status">No matches for this search. <button className="rb-b" onClick={()=>searchDate('')}>Clear search</button></div>}
           {!linked && !(inspect&&dateQuery) && list.length===0 && day && <div role="status" style={{padding:14}}>
-            {sized.some(r=>r.fd===day)?<>Your list filters hide the results for this date. <button className="rb-b" onClick={()=>setInspect(true)}>See the companies</button></>:rawRows.some(r=>r.fd===day)?'No results on this date meet the selected size, sector and EMA settings.':'No graded results for this date in the current season.'}
+            {rawRows.some(r=>r.fd===day)?<>Your list filters hide the results for this date. <button className="rb-b" onClick={()=>inspectGrades(true)}>See the companies</button></>:'No graded results for this date in the current season.'}
           </div>}
           {!linked && !(inspect&&dateQuery) && !day && list.length === 0 && <div style={{ padding: 16 }}>{!all.length&&rawRows.length?'No verified matches. Check the EMA filter above.':all.length ? <>Nothing matches these filters. <button style={{ color: 'var(--mc-info)' }} onClick={() => { clear(); save(base); }}>Reset them</button></> : 'No graded results yet.'}</div>}
           {!grouped ? <>{rowsOf(list.slice(0, n))}{list.length > n && <button className="rb-more" onClick={() => setN(n + 100)}>Show more ({count(list.length - n)})</button>}</>
