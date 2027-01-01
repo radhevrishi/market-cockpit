@@ -60,6 +60,8 @@ import { keyStats } from '@/lib/command-center/key-stats';
 import { CompanyBrief } from './CompanyBrief';
 import { industryKey, rankIndustries, snapshotBreadth } from '@/lib/command-center/market-context';
 import MarketContext from './MarketContext';
+import {ipoCrossScan} from '@/lib/screener/ipo-cross';
+import {IPO_LABEL, IPO_SCREEN, IpoCrossPanel, IpoCrossCells, IpoCrossEvidence, ipoCrossRows} from './IpoCross';
 import ScoreHistory from './ScoreHistory';
 import ResearchPanel from './ResearchPanel';
 import ResultsTable from './ResultsTable';   // zzz1335
@@ -195,7 +197,8 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     setL((x) => cleanLayout({ ...x, ...p }));
   }, []);
   const m = L.market;
-  const gate=useTrendGate(m);
+  const ipoScreen = L.screen === IPO_SCREEN;
+  const gate = useTrendGate(m);
   const venues=useMemo(()=>chartVenues(selection),[selection]);
   const pickListing=useCallback((ticker:string)=>chartPick(m,ticker,venues),[m,venues]);
   const isBse=useCallback((ticker:string)=>pickListing(ticker).x==='BSE',[pickListing]);
@@ -223,8 +226,9 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     const q=new URLSearchParams(window.location.search),market=q.get('market');
     const screen=q.get('screen');
     const trend = screen?.startsWith('ss:') && (market === 'US' || market === 'IN') ? trendScreenFor(screen.slice(3), market) : undefined;
-    const deepLinkScreen = screen && (trend || [PORTFOLIO_ID, NEW_SETUPS_ID, CONVERGENCE_ID, AI_SETUPS_ID, OTHER_SCREENERS_ID, IBD_LEADERS_ID, 'commodities', ...SHORTLISTS.map(s => s.id)].includes(screen));
+    const deepLinkScreen = screen && (trend || [IPO_SCREEN, PORTFOLIO_ID, NEW_SETUPS_ID, CONVERGENCE_ID, AI_SETUPS_ID, OTHER_SCREENERS_ID, IBD_LEADERS_ID, 'commodities', ...SHORTLISTS.map(s => s.id)].includes(screen));
     if (deepLinkScreen) setSort(null);
+    if (screen === IPO_SCREEN && !q.get('symbol')) setSym(null);
     if (screen === 'commodities') {
       save({ market: 'US', screen });
       pickFuture(q.get('symbol') ?? q.get('t') ?? '');
@@ -277,7 +281,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const [err, setErr] = useState<string | null>(null);
   const [snapshotRetry,setSnapshotRetry]=useState(0);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
-  const watchResearchSnapshot = !!trendScreen || ibdLeaders;
+  const watchResearchSnapshot = ipoScreen || !!trendScreen || ibdLeaders;
   useEffect(() => {
     if (!watchResearchSnapshot) return;
     return pollWhenVisible(() => setSnapshotRetry(count => count + 1), 180_000, { runImmediately: false });
@@ -310,6 +314,11 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     setVolumeReports(old=>old[key]===report?old:{...old,[key]:report});
   },[]);
   const volumeCut=lastCompletedSession(m,new Date());
+  // Only compute this screen when open. A session rollover invalidates yesterday's matches.
+  const ipoToday = ipoScreen ? marketDate(m,new Date()) : null;
+  const ipoScan = useMemo(() => ipoScreen && rows ? ipoCrossScan(rows,m) : null,[ipoScreen,rows,m,volumeCut,ipoToday]);
+  const ipoHits = useMemo(() => new Map(ipoScan?.matched.map(h => [h.t,h])),[ipoScan]);
+  const selectedIpo = ipoScreen && sym?.m === m && sym.x !== 'BSE' ? ipoHits.get(sym.t) : null;
   const volumeDates=new Set([volumeCut]);let volumeDay=volumeCut;for(let i=0;i<3;i++){volumeDay=prevTradingDay(m,volumeDay);volumeDates.add(volumeDay)}
   const snapshotVolumeOf = (r: ScreenRow) => {
     if (r.volumeQualityV !== VOLUME_SCORE_VERSION || !fin(r.volumeQuality) || r.volumeQuality < 0 || r.volumeQuality > 100
@@ -320,7 +329,10 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const groups = useMemo(() => rankIndustries(rows ?? []), [rows]);
   const breadth = useMemo(() => snapshotBreadth(rows ?? []), [rows]);
   const [topGroups, setTopGroups] = useState(false);
-  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>(L.screen===PORTFOLIO_ID?'all':'active');
+  const [ipoReview,setIpoReview] = useState<ReviewFilter>('all');
+  const [savedReviewFilter, setSavedReviewFilter] = useState<ReviewFilter>(L.screen===PORTFOLIO_ID?'all':'active');
+  const reviewFilter=ipoScreen ? ipoReview : savedReviewFilter;
+  const setReviewFilter=ipoScreen ? setIpoReview : setSavedReviewFilter;
   const [notesOpen, setNotesOpen] = useState(false);
   // zzz1434 — 24 screen buttons and nine filters left room for seven companies: both fold to one line and open on a click
   const [screensOpen, setScreensOpen] = useState(false), [filtersOpen, setFiltersOpen] = useState(false), [optsOpen, setOptsOpen] = useState(false);
@@ -407,7 +419,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const [cbLate, setCbLate] = useState(false);
   const cbLateCount = cbList ? (shortlistResult?.hits ?? []).filter(h => h.late && review.record(h.ticker).status !== 'REJECTED').length : 0;
   const shortlistHits = useMemo(() => technicalShortlist ? technicalHits : cbList && !cbLate ? shortlistResult?.hits.filter(h => !h.late) : shortlistResult?.hits, [technicalShortlist, technicalHits, cbList, cbLate, shortlistResult]);
-  const noMarketFilters = !!trendScreen || reviewUniverse || newSetups || !!shortlist || ibdLeaders || portfolio;
+  const noMarketFilters = ipoScreen || !!trendScreen || reviewUniverse || newSetups || !!shortlist || ibdLeaders || portfolio;
   const ccScreen = CC_SCREENS.find((s) => s.id === L.screen) || null;
   const ssScreen: Screen | null = ccScreen || convergence || researchLens ? null
     : [...saved, ...BUILT_IN_SCREENS].find((s) => `ss:${s.id}` === L.screen && s.market === m) || null;
@@ -485,6 +497,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   // (today's move decides), any other screen the names it lists (+ the chosen stock). Polled each minute while the market is open.
   const snapResult = useMemo(() => {
     if (!rows || commoditiesMode) return [];
+    if (ipoScreen) return ipoScan ? ipoCrossRows(rows,ipoScan) : [];
     if (reviewUniverse) return rows;
     if (selection) return selection.symbols.map(t => {
       if (isBse(t)) return {t,n:t,exch:['BSE']} as ScreenRow;
@@ -516,7 +529,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
       return matches.filter((x) => (!L.smallMid || inCapBand(x, m)) && (!L.liquidOnly || liquid(x, m)));
     }
     return [];
-  }, [rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research,newSetups,recentByTicker,aiSetups,aiByTicker,otherSetups,otherByTicker,reviewUniverse,shortlist,cbList,shortlistHits,marketRowsByTicker,infoByTicker,ibdLeaders,ibdReference,ibdList,commoditiesMode,portfolio,heldList,trendScreen,selection]);
+  }, [ipoScreen,ipoScan,rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research,newSetups,recentByTicker,aiSetups,aiByTicker,otherSetups,otherByTicker,reviewUniverse,shortlist,cbList,shortlistHits,marketRowsByTicker,infoByTicker,ibdLeaders,ibdReference,ibdList,commoditiesMode,portfolio,heldList,trendScreen,selection]);
   const poolKey = useMemo(() => {
     const t = snapResult.filter(r=>!isBse(r.t)).filter(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).slice(0, LIVE_MAX - 1).map((r) => r.t);
     if (sym && sym.m === m && sym.x!=='BSE' && !commoditySpec(sym.t) && !t.includes(sym.t)) t.push(sym.t);
@@ -554,7 +567,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
 
   const listed = useMemo(() => {
     if (!rows) return [];
-    if(newSetups||aiSetups||otherSetups||shortlist||ibdLeaders||portfolio)return liveNow ? withLive(snapResult, liveNow.q, m) : snapResult;
+    if(ipoScreen||newSetups||aiSetups||otherSetups||shortlist||ibdLeaders||portfolio)return liveNow ? withLive(snapResult, liveNow.q, m) : snapResult;
     if(convergence)return ranked.map(c=>c.row);
     if(researchLens){const r=withLive(snapResult,freshQuotes,m);return r.filter(x=>lensMatches(x,L.screen,ctx,research.byTicker.get(tickerKey(x.t))));}
     if (ccScreen) {
@@ -565,13 +578,13 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
       return liveNow ? withLive(snapResult, liveNow.q, m) : snapResult;
     }
     return [];
-  }, [rows, ccScreen, open, snapResult, liveNow, ctx, m, ssScreen, convergence, ranked,researchLens,L.screen,research,freshQuotes,newSetups,aiSetups,otherSetups,shortlist,ibdLeaders,portfolio]);
+  }, [ipoScreen,rows, ccScreen, open, snapResult, liveNow, ctx, m, ssScreen, convergence, ranked,researchLens,L.screen,research,freshQuotes,newSetups,aiSetups,otherSetups,shortlist,ibdLeaders,portfolio]);
   // Stretch protection remains separate from the optional EMA list filter.
   // Never apply either to the selected chart, or substitute NSE prices for BSE.
   const lineNeed = useMemo(() => listed.filter(r=>!isBse(r.t)).filter(r => !marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).map(r => r.t), [listed, marketRowsByTicker]);
   const lines = useLines(lineNeed, m);
   const shortScreen = SHORT_SCREENS.has(L.screen);
-  const showTrend=!commoditiesMode&&!shortScreen;
+  const showTrend=!ipoScreen&&!commoditiesMode&&!shortScreen;
   const trendSymbols=useMemo(()=>listed.filter(r=>!isBse(r.t)).map(r=>r.t),[listed,isBse]);
   const gated = useMemo(() => {
     const keep: ScreenRow[] = [];
@@ -579,16 +592,19 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     for (const r0 of listed) {
       const absent = !marketRowsByTicker.has(normalizeDecisionSymbol(r0.t));
       const r = absent ? withLines(r0, lines.get(r0.t)) : r0;
-      if (portfolio) { keep.push(r); continue; }
+      if (portfolio || ipoScreen) { keep.push(r); continue; }
       if (absent && !lines.has(r0.t)) { waiting++; continue; }
       const why = trendGate(r);
       if (gate.enabled && why === 'under' && !shortScreen) under++; else if (why === 'stretched') stretched++; else keep.push(r);
     }
     return { keep, under, stretched, waiting };
-  }, [listed, lines, marketRowsByTicker, portfolio, shortScreen,gate.enabled]);
-  const [keptEma,setEmaOnly]=useKept('mc:cc:both-ema:v1',false);
-  const [keptSales,setSalesOnly]=useKept('mc:cc:quarter-sales-20:v1',false);
-  const emaOnly=!portfolio && keptEma, salesOnly=!portfolio && keptSales;
+  }, [ipoScreen,listed, lines, marketRowsByTicker, portfolio, shortScreen,gate.enabled]);
+  const [keptEma,setKeptEma]=useKept('mc:cc:both-ema:v1',false);
+  const [keptSales,setKeptSales]=useKept('mc:cc:quarter-sales-20:v1',false);
+  const [ipoSales,setIpoSales]=useState(false);
+  const emaOnly=!ipoScreen && !portfolio && keptEma, salesOnly=ipoScreen ? ipoSales : !portfolio && keptSales;
+  const setEmaOnly=setKeptEma;
+  const setSalesOnly=ipoScreen ? setIpoSales : setKeptSales;
   const salesOf=useCallback((row:ScreenRow)=>marketRowsByTicker.get(normalizeDecisionSymbol(row.t))?.revQYoY ?? row.revQYoY,[marketRowsByTicker]);
   const sales=useMemo(()=>salesOnly?quarterlySales(gated.keep,salesOf):null,[salesOnly,gated.keep,salesOf]);
   const salesRows=sales?.matches??gated.keep;
@@ -665,9 +681,13 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const [lookup,setLookup]=useState({key:'',text:''});
   const lookupKey=m+':'+L.screen;
   const rowQuery=lookup.key===lookupKey&&!otherSetups?lookup.text:'';
-  const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(()=>portfolio||researchLens||newSetups||aiSetups||otherSetups||shortlist||ibdLeaders||trendScreen?null:({ k: convergence?'convergence':'buy', d: -1 }));
+  const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(()=>ipoScreen||portfolio||researchLens||newSetups||aiSetups||otherSetups||shortlist||ibdLeaders||trendScreen?null:({ k: convergence?'convergence':'buy', d: -1 }));
   const ibdCard = (ticker: string) => ibdRanks.get(ticker) ?? ibdComparison?.byTicker.get(ticker);
-  const sortVal = (r: ScreenRow, k: string): number | string | null => (k==='salesYoY'?salesOf(r):k === 'fsc' ? r.fsc ?? null : k === 'cpY' || k === 'cp3' ? cpSort(r[k]) : k === 'ibdComposite' ? ibdCard(normalizeDecisionSymbol(r.t))?.composite ?? null : k === 'ibdRefRs' ? ibdReferenceByTicker.get(normalizeDecisionSymbol(r.t))?.rs ?? null : k === 'ctrS' ? ctrOf(r)?.s ?? null : k === 'volumeQuality' ? volumeOf(r)?.score ?? null : k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
+  const sortVal = (r: ScreenRow, k: string): number | string | null => (
+    k==='crossDay'?ipoHits.get(r.t)?.day??null :
+    k==='crossVwap'?ipoHits.get(r.t)?.lastVwap??null :
+    k==='crossDistance'?ipoHits.get(r.t)?.pct??null :
+    k==='salesYoY'?salesOf(r):k === 'fsc' ? r.fsc ?? null : k === 'cpY' || k === 'cp3' ? cpSort(r[k]) : k === 'ibdComposite' ? ibdCard(normalizeDecisionSymbol(r.t))?.composite ?? null : k === 'ibdRefRs' ? ibdReferenceByTicker.get(normalizeDecisionSymbol(r.t))?.rs ?? null : k === 'ctrS' ? ctrOf(r)?.s ?? null : k === 'volumeQuality' ? volumeOf(r)?.score ?? null : k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
   const sorted = useMemo(() => {
     const query=(otherSetups?otherSearch:rowQuery).trim().toLowerCase();
     const base = result.filter(r =>
@@ -691,7 +711,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
 
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [salesOf,rowQuery, vcpLive, result, sort, ranks, buyOf, minBuy, groups, topGroups, reviewFilter, reviewMap, review.decisions, m, bothStrong, noDanger, businessOf, convergenceOf, convergence, techOnly, techKeys, volumeReports, tableVolume, volumeCut, otherSetups, otherSearch, noMarketFilters, ibdRanks, ibdComparison, ibdReferenceByTicker, stageOf]);
+  }, [ipoHits,salesOf,rowQuery, vcpLive, result, sort, ranks, buyOf, minBuy, groups, topGroups, reviewFilter, reviewMap, review.decisions, m, bothStrong, noDanger, businessOf, convergenceOf, convergence, techOnly, techKeys, volumeReports, tableVolume, volumeCut, otherSetups, otherSearch, noMarketFilters, ibdRanks, ibdComparison, ibdReferenceByTicker, stageOf]);
   const selectable = (row: ScreenRow) => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(row.t));
   useEffect(() => {
     const row = sorted.find(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t)));
@@ -711,10 +731,13 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     const r = byLive ? shown : r0;
     const line = withLines(shown, lines.get(r0.t));
     const has = (list: readonly ScreenRow[]) => list.some(x => normalizeDecisionSymbol(x.t) === key);
-    const steps: WhyStep[] = ccScreen ? ccSteps(r, ccScreen, ctx)
+    const steps: WhyStep[] = ipoScreen ? [
+      {label:'Reclaimed IPO VWAP in the last 30 days and still above',ok:ipoHits.has(r0.t),
+       detail:ipoHits.get(r0.t)?.day ?? 'No confirmed upward cross in the available history.'},
+    ] : ccScreen ? ccSteps(r, ccScreen, ctx)
       : ssScreen ? [...explainRow(r0, ssScreen.filters, m, ctx.now).map(c => ({ label: c.label, ok: c.pass, detail: c.detail })), ...(trendScreen ? [] : switchSteps(r0, ctx))]
       : [{ label: 'Picked by this list', ok: has(listed), detail: has(listed) ? undefined : 'this list comes from its own source, not from rules on this page' }, ...(otherSetups && !reviewUniverse || aiSetups ? switchSteps(r0, ctx) : [])];
-    if (!portfolio) steps.push(...(ccScreen || shortScreen || !gate.enabled ? [] : [underStep(line)]), stretchStep(line));
+    if (!portfolio && !ipoScreen) steps.push(...(ccScreen || shortScreen || !gate.enabled ? [] : [underStep(line)]), stretchStep(line));
     if(showTrend&&gate.enabled&&!isBse(r0.t))steps.push({label:'Above daily EMA 200',ok:gate.pass(r0.t),detail:gate.state(r0.t)==='unknown'?'EMA unavailable':'Latest daily snapshot'});
     if(emaOnly) steps.push({label:'Above both 50/200 EMA',ok:aboveBothEMA(line),detail:'Price must exceed both daily EMAs. Both values are required.'});
     if(salesOnly){
@@ -735,7 +758,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     if (otherSetups && otherSearch.trim()) steps.push({ label: `Search text "${otherSearch.trim()}"`, ok: `${r0.t} ${r0.n ?? ''}`.toLowerCase().includes(otherSearch.trim().toLowerCase()) });
     return decide(r0.t, r0.n, steps, { listed: has(sorted), unclear: byLive ? 'The list uses live prices, this check may use the last screener build.' : undefined });
   };
-  const paged = otherSetups || reviewUniverse || newSetups || sorted.length > 400;
+  const paged = ipoScreen || otherSetups || reviewUniverse || newSetups || sorted.length > 400;
   const pageCount = Math.max(1, Math.ceil(sorted.length / OTHER_PAGE_SIZE));
   const page = Math.min(otherPage, pageCount - 1);
   const firstRow = paged ? page * OTHER_PAGE_SIZE : 0;
@@ -911,8 +934,12 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idx, sorted, m, shownCells.map((c) => c.tf).join()]);
   const filtersOn = noMarketFilters ? 0 : [techOnly, bothStrong, noDanger, topGroups, minBuy > 0, reviewFilter !== 'active'].filter(Boolean).length;
-  const pickScreen = (id: string) => { save({ screen: id }); setSym(null); setSort(id === CONVERGENCE_ID ? { k: 'convergence', d: -1 } : CC_SCREENS.some((x) => x.id === id) ? { k: 'buy', d: -1 } : null); if (id === PORTFOLIO_ID) setReviewFilter('all'); };
-  const screenName = selection ? selection.label : newSetups ? 'New Stocks · 7 days' : ccScreen ? `${ccScreen.num} ${ccScreen.name}` : convergence ? '12 Prime Setups' : aiSetups ? '13 AI Screeners' : otherSetups ? OTHER_SCREENERS_LABEL : portfolio ? (m === 'IN' ? 'My India Portfolio' : 'My US Portfolio')
+  const resetIpoFilters = () => {
+    setSym(null);setSort(null);setOtherPage(0);setIpoReview('all');setIpoSales(false);
+    setLookup({key:lookupKey,text:''});
+  };
+  const pickScreen = (id: string) => { if(id===IPO_SCREEN)resetIpoFilters(); save({ screen: id }); setSym(null); setSort(id === CONVERGENCE_ID ? { k: 'convergence', d: -1 } : CC_SCREENS.some((x) => x.id === id) ? { k: 'buy', d: -1 } : null); if (id === PORTFOLIO_ID) setSavedReviewFilter('all'); };
+  const screenName = selection ? selection.label : ipoScreen ? IPO_LABEL : newSetups ? 'New Stocks · 7 days' : ccScreen ? `${ccScreen.num} ${ccScreen.name}` : convergence ? '12 Prime Setups' : aiSetups ? '13 AI Screeners' : otherSetups ? OTHER_SCREENERS_LABEL : portfolio ? (m === 'IN' ? 'My India Portfolio' : 'My US Portfolio')
     : shortlist ? `${shortlist.num} ${shortlist.name}` : trendScreen ? TREND_SCREENS.find((x) => x.id === trendScreen)?.name ?? 'Trend' : ibdLeaders ? IBD_LEADERS_NAME : commoditiesMode ? 'Commodities'
     : [...RS_LENSES, ...SUPPORT_LENSES].find((x) => x.id === L.screen)?.label ?? ssScreen?.name ?? 'Choose a screen';
   const researchRows=useMemo(()=>sorted.filter(r=>selectable(r)&&!isBse(r.t)),[sorted,isBse,ibdLeaders,ibdReference,marketRowsByTicker]);
@@ -971,8 +998,9 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
         {/* ── screener ── */}
         <section className={`mc-cc-pane${listFull ? ' full' : ''}`} aria-label="Screener">
           <ScreenFinder key={m} current={L.screen} title={screenName} market={m} open={screensOpen} show={setScreensOpen}
-            quick={[NEW_SETUPS_ID,'rs-stage2','strong-close',CONVERGENCE_ID,PORTFOLIO_ID]}
+            quick={[NEW_SETUPS_ID,IPO_SCREEN,'rs-stage2','strong-close',CONVERGENCE_ID,PORTFOLIO_ID]}
             choices={[
+              {id:IPO_SCREEN,name:IPO_LABEL,group:'Discovery',hint:'Reclaimed IPO VWAP in the last 30 calendar days and still above',run:()=>pickScreen(IPO_SCREEN)},
               {id:NEW_SETUPS_ID,name:'New Stocks · 7 days',group:'Discovery',run:()=>pickScreen(NEW_SETUPS_ID)},
               {id:CONVERGENCE_ID,num:'12',name:'Prime Setups · All Screens',group:'Discovery',hint:'Cross-screen confirmation, entry risk and business quality',run:()=>pickScreen(CONVERGENCE_ID)},
               ...CC_SCREENS.map(s=>({id:s.id,num:String(s.num),name:s.name,live:!!s.live,hint:s.plain,
@@ -988,12 +1016,14 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
               ...RS_LENSES.map(s=>({id:s.id,name:s.label,group:'Relative strength',run:()=>pickScreen(s.id)})),
               ...SUPPORT_LENSES.map(s=>({id:s.id,name:s.label,group:'Support entries',run:()=>pickScreen(s.id)})),
               ...[...screenOptions.mine,...screenOptions.bi].map(s=>({id:'ss:'+s.id,name:s.name,group:screenOptions.mine.some(x=>x.id===s.id)?'My saved screens':'Stock screener',run:()=>{
-                save({screen:'ss:'+s.id});setSym(null);if(s.id===REJECT_SCANNER_ID)setReviewFilter('all');setSort({k:'buy',d:-1});
+                save({screen:'ss:'+s.id});setSym(null);if(s.id===REJECT_SCANNER_ID)setSavedReviewFilter('all');setSort({k:'buy',d:-1});
               }}))
             ]}/>
           {commoditiesMode ? <CommodityList selected={future} onPick={pickFuture} /> : <>
           <div className="mc-cc-plain">
-            {ibdLeaders ? <>
+            {ipoScreen ? ipoScan && <IpoCrossPanel market={m} scan={ipoScan} visible={sorted.length}
+              refresh={()=>setSnapshotRetry(n=>n+1)} busy={snapshotLoading}
+              showAll={resetIpoFilters} /> : ibdLeaders ? <>
               {m === 'US' && <div className="mc-mseg" role="group" aria-label="IBD-style view">
                 <button type="button" aria-pressed={!ibdReference} onClick={() => { setIbdReference(false); setSort(null); setSym(null); }}>Portal ranking</button>
                 <button type="button" aria-pressed={ibdReference} onClick={() => { setIbdReference(true); setSort(null); setSym(null); }}>Reference screenshot</button>
@@ -1035,7 +1065,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
               <div><label>Source <select className="mc-min" aria-label="Other Screener source" value={otherSource} onChange={e => {
                 const source = e.target.value;
                 setOtherSource(source); setSym(null);
-                if (source === REJECT_SCANNER_ID) setReviewFilter('all');
+                if (source === REJECT_SCANNER_ID) setSavedReviewFilter('all');
               }}>
                 <option value="">All named setups</option>
                 {otherOptions.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -1059,7 +1089,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
                 <option value="">All tracked screens</option>
                 {[...sourceNames].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
               </select></label></div>
-            </> : convergence ? <>All-screen convergence · {evidence?.scanned??0} nonempty screens checked. Liquid, RS ≥70, Buy ≥60, ≥2 distinct positive families, above SMA50 within 3 ATR and max(7%, 2×ADR), capped at 12%. Weekly Stage 2 required except young IPOs with no 200-day history. Snapshot membership; fresh quotes recheck entry risk for up to {LIVE_MAX-1} snapshot candidates.</> : researchLens ? <>{rsLens?RS_LENSES.find(s=>s.id===L.screen)?.hint: 'Support research, not a confirmed buy: shared Entry Desk moving-average rules with additional weak-trend exclusions.'}{rsLens?' · '+research.scan.past.note:''}</> : ccScreen ? <>{ccScreen.plain}<ScreenProof market={m} id={`cc:${ccScreen.id}`} /></> : ssScreen ? <>{trendScreen === MULTIYEAR_BASE_ID ? <>
+            </> : convergence ? <>All-screen convergence · {evidence?.scanned??0} nonempty screens checked. Liquid, RS ≥70, Buy ≥60, ≥2 distinct positive families, above SMA50 within 3 ATR and max(7%, 2×ADR), capped at 12%. Weekly Stage 2 required except young IPOs with no 200-day history. Snapshot membership; fresh quotes recheck entry risk for up to {LIVE_MAX-1} snapshot candidates.</> : researchLens ? <>{rsLens?RS_LENSES.find(s=>s.id===L.screen)?.hint: 'Support research, not a confirmed buy: shared Entry Desk moving-average rules with additional weak-trend exclusions.'}{rsLens?' · '+research.scan.past.note:''}</> : ccScreen ? <>{ccScreen.plain}{ccScreen.id==='ipo-leaders' && <> This screen tracks IPO momentum. <button className="mc-cc-btn" type="button" onClick={()=>pickScreen(IPO_SCREEN)}>View {IPO_LABEL}</button></>}<ScreenProof market={m} id={`cc:${ccScreen.id}`} /></> : ssScreen ? <>{trendScreen === MULTIYEAR_BASE_ID ? <>
               <div>Under the same ceiling for 3 years or longer, read separately on daily, weekly and monthly charts. Highest score first; all three charts agreeing counts most.</div>
               <div className="mc-mseg" role="group" aria-label="Stage of the base" style={{ margin: '4px 0' }}>
                 {([0, 3, 2, 1] as const).map(s => <button key={s} type="button" aria-pressed={mybStage === s} onClick={() => { setMybStage(s); setSym(null); }}>{s ? MYB_STAGE_TEXT[s] : 'All'} {result.filter(r => !s || r.mybSt === s).length}</button>)}
@@ -1087,19 +1117,19 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
                 if(!enabled&&sort?.k==='salesYoY')setSort(null);
               }}/> Sales YoY &gt; 20% · quarterly
             </label>
-            <label className="mc-mchk" style={{cursor:'pointer',fontWeight:650}} title="Price must be strictly above both the 50-day and 200-day exponential moving averages. Both EMAs are required.">
+            {!ipoScreen && <label className="mc-mchk" style={{cursor:'pointer',fontWeight:650}} title="Price must be strictly above both the 50-day and 200-day exponential moving averages. Both EMAs are required.">
               <input type="checkbox" disabled={portfolio} checked={emaOnly} onChange={e=>{
                 const enabled=e.target.checked;
                 setEmaOnly(enabled);
                 if(enabled&&sym&&!sorted.some(r=>r.t===sym.t&&aboveBothEMA(r)))setSym(null);
               }}/> Above both 50/200 EMA
-            </label>
+            </label>}
             <span role="status" style={{whiteSpace:'nowrap'}} title={rows ? [rows.length.toLocaleString()+' in market',!portfolio&&leftOut,trendCoverage!=null&&trendCoverage+' with complete inputs'].filter(Boolean).join(' · ') : undefined}>
               <b>{rows ? sorted.length.toLocaleString() : '…'}</b> {sorted.length === 1 ? 'company' : 'companies'}
             </span>
             {gated.waiting > 0 && <span className="dim" role="status">· checking {gated.waiting} more</span>}
             {trendScreen && rows && sorted.length > 0 && trendInputs(rows, trendScreen)?.ok === false && <span role="status" style={{ color: '#D97706' }}>· {emptyTrendText(rows, trendScreen)}</span>}
-            {watchResearchSnapshot && <button type="button" className="mc-cc-btn" disabled={snapshotLoading}
+            {watchResearchSnapshot && !ipoScreen && <button type="button" className="mc-cc-btn" disabled={snapshotLoading}
               onClick={() => setSnapshotRetry(n => n + 1)}>{snapshotLoading ? 'Checking data…' : 'Refresh data'}</button>}
             <span style={{ flex: 1 }} />
             {!commoditiesMode && <button type="button" className="mc-cc-btn" style={{background:'#125963',color:'white',borderColor:'#125963'}} aria-haspopup="dialog" onClick={()=>setDesk(0)} disabled={!reviewRows.length}>Review</button>}
@@ -1147,10 +1177,11 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
             onKeyDown={(e) => { if(!shortcutAllowed(e.target))return; handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
             {!rows && !err && <div className="dim" style={{ padding: 12 }}>Loading the screener…</div>}
-            {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}> {showTrend&&gate.enabled&&quickRows.length>0&&!result.length?'No verified matches above EMA 200. Clear the checkbox to see this list.':(salesOnly||emaOnly)&&gated.keep.length>0&&(!result.length||(stageOf!==0&&!result.some(r=>r.mybSt===stageOf)))?<>No companies pass the selected filters {stageOf?'in this stage':'on this screen'}. <button type="button" className="mc-cc-btn" onClick={()=>{setEmaOnly(false);setSalesOnly(false);if(sort?.k==='salesYoY')setSort(null)}}>Clear quick filters</button></>:rowQuery.trim()?<>No matching companies. <button className="mc-cc-btn" onClick={()=>setLookup({key:lookupKey,text:''})}>Clear search</button></>:!result.length && gated.waiting > 0 ? `Checking the 200-day line of ${gated.waiting} companies…` : !result.length && leftOut ? `The screen found ${(gated.under + gated.stretched).toLocaleString()} companies, but this page leaves them all out: ${leftOut}. Stretched means ${STRETCH_TEXT}.` : trendScreen ? emptyTrendText(rows, trendScreen) ?? 'No company passes every rule today.' : ibdLeaders ? 'No names match this view.' : newSetups ? (!newRead || researchLoading ? 'Reading the seven-day window…' : 'No dated or newly observed setups match this view.') : shortlist ? (!shortlistHits && !(m === 'US' && shortlist.id === 'transformation-radar') ? 'Loading shortlist…' : shortlistResult?.why ?? 'No stocks meet this shortlist.') : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
+            {rows && sorted.length === 0 && (!ipoScreen || !!ipoScan?.matched.length) && <div className="dim" style={{ padding: 12 }}> {showTrend&&gate.enabled&&quickRows.length>0&&!result.length?'No verified matches above EMA 200. Clear the checkbox to see this list.':(salesOnly||emaOnly)&&gated.keep.length>0&&(!result.length||(stageOf!==0&&!result.some(r=>r.mybSt===stageOf)))?<>No companies pass the selected filters {stageOf?'in this stage':'on this screen'}. <button type="button" className="mc-cc-btn" onClick={()=>{setEmaOnly(false);setSalesOnly(false);if(sort?.k==='salesYoY')setSort(null)}}>Clear quick filters</button></>:rowQuery.trim()?<>No matching companies. <button className="mc-cc-btn" onClick={()=>setLookup({key:lookupKey,text:''})}>Clear search</button></>:!result.length && gated.waiting > 0 ? `Checking the 200-day line of ${gated.waiting} companies…` : !result.length && leftOut ? `The screen found ${(gated.under + gated.stretched).toLocaleString()} companies, but this page leaves them all out: ${leftOut}. Stretched means ${STRETCH_TEXT}.` : ipoScreen ? 'No active reclaims match these filters.' : trendScreen ? emptyTrendText(rows, trendScreen) ?? 'No company passes every rule today.' : ibdLeaders ? 'No names match this view.' : newSetups ? (!newRead || researchLoading ? 'Reading the seven-day window…' : 'No dated or newly observed setups match this view.') : shortlist ? (!shortlistHits && !(m === 'US' && shortlist.id === 'transformation-radar') ? 'Loading shortlist…' : shortlistResult?.why ?? 'No stocks meet this shortlist.') : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
-              <table className="mc-cc-tbl">
-                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}><button type="button" className="rt-h" aria-label="Restore screen order">#</button></th>{th('t', 'Symbol', false)}{salesOnly&&th('salesYoY','Sales YoY',true,'Latest quarter vs the same quarter last year')}{leadScreen && trendColumns.map(key => <Fragment key={key}>{th(key, LEAD_LABEL[key] ?? fieldOf(key)?.label ?? key, true, `${fieldOf(key)?.label ?? key}. Click to sort, again to flip.`)}</Fragment>)}{newSetups && <th>Latest setup</th>}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}
+              <table className={ipoScreen ? "mc-cc-tbl ipo-list" : "mc-cc-tbl"}>
+                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}><button type="button" className="rt-h" aria-label="Restore screen order">#</button></th>{th('t', 'Symbol', false)}
+                  {ipoScreen&&<>{th('crossDay','Reclaim date')}{th('crossVwap','IPO VWAP')}{th('crossDistance','vs VWAP')}</>}{salesOnly&&th('salesYoY','Sales YoY',true,'Latest quarter vs the same quarter last year')}{leadScreen && trendColumns.map(key => <Fragment key={key}>{th(key, LEAD_LABEL[key] ?? fieldOf(key)?.label ?? key, true, `${fieldOf(key)?.label ?? key}. Click to sort, again to flip.`)}</Fragment>)}{newSetups && <th>Latest setup</th>}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}
                   {th('buy','Buy score')}{th('px','Price')}{th('chg','Today')}
                   {timing&&<>{th('volumeQuality','Volume',true,'Volume score out of 100')}{th('ctrS','VCP',true,'Contraction score out of 100')}</>}
                   {quality&&<>{th('business','Business')}{th('fsc','Forensic')}</>}
@@ -1183,7 +1214,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
                     return (
                       <tr key={r.t} data-i={i} role="option" aria-selected={on} className={on ? 'on' : ''} aria-disabled={!selectable(r) || undefined} onClick={() => { if (selectable(r)) { setSym(pickListing(r.t)); if (window.innerWidth <= 1100 && !listFull) chartsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); else listRef.current?.focus(); } }} onDoubleClick={() => { if (listFull && selectable(r)) showChart(); }}>
                         <td className="dim">{reference?.rank ?? (ibdLeaders ? model?.rank : null) ?? i + 1}</td>
-                        <td className="rt-name" title={[r.t,r.n,sourceDetail].filter(Boolean).join(' · ')}>{reviewMap[reviewId(m,r.t)]?.flag ? <span title={'Flag '+reviewMap[reviewId(m,r.t)]?.flag} style={{color:REVIEW_COLORS[reviewMap[reviewId(m,r.t)].flag!-1],marginRight:4}}>⚑</span> : null}<b>{r.t}</b>{shortScreen ? null : trendMark(r)}
+                        <td className="rt-name" title={[r.t,r.n,sourceDetail].filter(Boolean).join(' · ')}>{reviewMap[reviewId(m,r.t)]?.flag ? <span title={'Flag '+reviewMap[reviewId(m,r.t)]?.flag} style={{color:REVIEW_COLORS[reviewMap[reviewId(m,r.t)].flag!-1],marginRight:4}}>⚑</span> : null}<b>{r.t}</b>{shortScreen || ipoScreen ? null : trendMark(r)}
                           <div className="nm">{r.n}{sourceDetail?' · '+sourceDetail:''}</div>
                           <div className="rt-tags">
                             {review.isHeld(r.t)&&<small data-held="true">HELD</small>}
@@ -1193,6 +1224,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
                             {review.record(r.t).note&&<small>NOTE</small>}
                           </div>
                         </td>
+                        {ipoScreen && ipoHits.has(r.t) && <IpoCrossCells market={m} hit={ipoHits.get(r.t)!}/>}
                         {salesOnly&&<td className="n up" title="Quarterly sales growth year over year">{salesText(salesOf(r))}</td>}
                         {leadScreen && trendColumns.map(key => <td key={key} className="n" title={key === 'mybS' ? mybTip(r.mybP) : undefined} style={key === 'mybS' ? { fontWeight: 700 } : undefined}>{mybCell(r, key) ?? cellText(r[key], fieldOf(key)?.unit ?? 'num', m, key)}</td>)}
                         {newSetups && <td>{(recentByTicker.get(normalizeDecisionSymbol(r.t)) ?? []).slice(0, 1).map(h => (
@@ -1275,6 +1307,8 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
               {symBuy?.minus[0] && <> · Risk: {symBuy.minus[0]}</>}
               {symBuy?.plan?.earningsInDays != null && <> · Results estimate {symBuy.plan.earningsInDays<=0?'due now':'in '+symBuy.plan.earningsInDays+'d'}</>}</button>
           </div>}
+          {selectedIpo && <IpoCrossEvidence key={m+selectedIpo.t} market={m} hit={selectedIpo}/>}
+          {ipoScreen && sym?.m===m && !selectedIpo && ipoScan && <div role="status">Selected stock has no active reclaim in this window.</div>}
           {sym && !commodityChart && sym.x!=='BSE' && <div id="mc-cc-calls" hidden={!callOpen}>
             {callOpen&&<ReviewBoundary label="Call review" key={'call:'+selectedReview}>
               <CallLink market={sym.m} ticker={sym.t} embedded defaultOpen/>

@@ -14,6 +14,7 @@ import { CFO_TTM_TAGS, CAPEX_TTM_TAGS, FCF_TTM_VERSION, cfDue, fcfTtm, parseComp
 import { refreshTech, type TechStored } from './tech-fetch';
 import { applyRsLine } from './rs-line';
 import { usSessionOpen } from './tech';
+import { ipoCoverageNote } from './ipo-cross';
 import { vwapRowFields } from '../anchored-vwap';
 import { filedResultsDate, latestFiledResults } from '../anchored-vwap-server';
 import { lastCompletedSession } from '../exchange-calendar';
@@ -326,6 +327,7 @@ export function assembleUsRows(universe: NasdaqRow[], ciks: Map<string, number>,
       ...trendSnapshotFields(tf, currentSession, 'US', rq.px, fundLike({ n: r.n, sec: r.sec, ind: r.ind, hasFigures: !!f?.q, emp: p?.emp })),
       ...(f?.trendDebtEquity != null && f.trendDebtEquity >= 0 ? { etDebtEquity: f.trendDebtEquity } : {}),
       ...jCurveSnapshotFields(results[resultKey(r.t)]?.j, tf?.jCurve, currentSession),
+      ...(tf?.ipoCross ? { ipoCross: tf.ipoCross } : {}),
       ...vwapRowFields(tf, rq.px),   // zzz1310d — IPO / Earnings VWAP and the % from them
       ...rowPatternFields(tf),   // zzz983 — chart patterns (Pine Screener)
       ...rowScanFields(tf, { px: rq.px, src: rq.src, at: rq.at }),   // zzz993 (MC-01) — scan close (Yahoo bars) vs latest quote (Nasdaq)
@@ -366,10 +368,12 @@ export async function buildUsSnapshot(now = new Date()): Promise<{ ok: boolean; 
   const ysym = (t: string) => t.replace(/[./]/g, '-');
   // zzz1310d — the latest results date per company (Earnings Opportunities, graded SEC results filings) for the Earnings VWAP
   const results = await latestFiledResults('US', universe, notes);
+  const ipoYears = new Map(universe.map(r => [r.t, r.ipoYear]));
   const capEligible = new Set(universe.filter(r => (r.mc ?? 0) >= trendCap('US')).map(r => r.t));
   const earnings = (t: string) => results[resultKey(t)];
   const tech = await refreshTech({
     market: 'US', tickers: universe.map((r) => r.t), symbolOf: ysym, notes, concurrency: 8, ern: t => filedResultsDate(earnings(t)?.d),
+    ipoYear: t => ipoYears.get(t),
     athEligible: t => capEligible.has(t),
     jCurveFiling: t => earnings(t)?.j ? earnings(t).d : null,
     due: () => true, budgetMs: Math.max(60_000, Math.min(6.5 * 60_000, deadline - Date.now() - 3 * 60_000)),
@@ -411,6 +415,7 @@ export async function buildUsSnapshot(now = new Date()): Promise<{ ok: boolean; 
   applyTraderSetups(rows, (t) => tech.get(t));   // zzz1020 — CANSLIM points + episodic pivot near the results date
   applyRsLine(rows as any[], (t) => tech.get(t));   // zzz1310e — RS line vs the index + past RS scores (rs-line.ts)
   { const n = priceSourceNote(rows, 'US'); if (n) notes.push(n); }   // zzz993 (MC-01)
+  notes.push(ipoCoverageNote(rows, 'US'));
   notes.push(r40TtmDiffNote(r40TtmDiff(rows)));   // zzz1045e — who would join / leave a Rule of 40 ≥ 40 screen on the TTM figure
   if (noSec) notes.push(`${noSec} listed companies have no quarterly SEC figures (foreign companies filing 20-F / 40-F, which file no quarterly figures in SEC's data; new listings) — their company-figure filters fail`);
   const snap: ScreenSnapshot = { market: 'US', builtAt: new Date().toISOString(), rows, notes, sources: ['Nasdaq stock list', 'SEC filings (XBRL frames)', 'Yahoo daily prices', 'Yahoo company profile'] };

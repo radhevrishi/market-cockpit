@@ -1,3 +1,4 @@
+import type { IpoCrossReading } from './ipo-cross';
 import type { FrLater, FrWarning } from '../forensic-risk';
 // zzz938 — STOCK SCREENER (our own, replaces the TradingView screener). Shared shapes for the snapshot rows and the filters.
 // One row per company, built on the server from free sources (USA: Nasdaq list + SEC filings + Yahoo prices;
@@ -77,6 +78,7 @@ export interface ScreenRow {
   vol1W?: number | null;     // this week's volume so far
   hi52?: number | null;      // 52-week high
   ipoD?: number | null;      // first trading day, days since 1970-01-01
+  ipoCross?: IpoCrossReading; // completed-session IPO VWAP screen, absent on old snapshots
   earnD?: number | null;     // most recent results date, days since 1970-01-01
   // zzz1310d — anchored VWAP (lib/anchored-vwap.ts): IPO VWAP from the listing day, Earnings VWAP from the latest results session.
   // Dates are days since 1970. % = the row's price against the VWAP.

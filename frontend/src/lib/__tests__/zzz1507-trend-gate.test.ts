@@ -40,9 +40,12 @@ test('a company outside the screener data gets its lines from its chart; a live 
   assert.equal(linesOf([1, 2, 3])!.ema200, null);
   assert.equal(linesOf([]), null);
 });
-test('the page applies the rule to every list except the two portfolios', () => {
+test('the two portfolios and IPO VWAP screen bypass the trend gate, and IPO also ignores both optional EMA filters', () => {
   const s = readFileSync(join(__dirname, '../../components/command-center/CommandCenter.tsx'), 'utf8');
-  assert.match(s, /if \(portfolio\) \{ keep\.push\(r\); continue; \}/);
+  assert.match(s, /if \(portfolio \|\| ipoScreen\) \{ keep\.push\(r\); continue; \}/);
+  assert.match(s, /const ipoScreen\s*=\s*L\.screen === IPO_SCREEN/);
+  assert.match(s, /const showTrend\s*=\s*!ipoScreen\s*&&\s*!commoditiesMode\s*&&\s*!shortScreen/);
+  assert.match(s, /const emaOnly\s*=\s*!ipoScreen\s*&&\s*!portfolio\s*&&\s*keptEma/);
   assert.match(s, /salesOnly\s*\?\s*quarterlySales\(gated\.keep,\s*salesOf\)\s*:\s*null/);
   assert.match(s, /emaOnly\s*\?\s*salesRows\.filter\(aboveBothEMA\)\s*:\s*salesRows/);
   assert.match(s, /const salesRows\s*=\s*sales\?\.matches\s*\?\?\s*gated\.keep;/);
