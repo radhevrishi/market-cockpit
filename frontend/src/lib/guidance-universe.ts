@@ -474,7 +474,7 @@ export function itemsFromExtracted(results: GuidanceExtractResult[] | null | und
       if (cur) priors.push(priorOf(cur));
       else if (c.row.prior && (c.row.prior.low != null || c.row.prior.high != null) && (st === 'RAISED' || st === 'LOWERED' || st === 'NARROWED')) {
         const u = unitOf(c); const lo = c.row.prior.low ?? c.row.prior.high!, hi = c.row.prior.high ?? lo;
-        priors.push({ date: c.date, low: null, high: null, note: `earlier guidance as stated in the ${DOC_NAME[c.r.docKind]?.name.toLowerCase() || 'company document'}${c.row.prior.statedIn ? ` (${c.row.prior.statedIn})` : ''}`, abs: u && c.row.unit !== '%' ? { value: Math.max(lo, hi), unit: u, ...(lo < hi ? { valueLow: lo } : {}) } : null });
+        priors.push({ date: '', low: c.row.unit === '%' ? lo : null, high: c.row.unit === '%' ? hi : null, note: `earlier guidance as stated in the ${DOC_NAME[c.r.docKind]?.name.toLowerCase() || 'company document'}${c.row.prior.statedIn ? ` (${c.row.prior.statedIn})` : ''}`, abs: u && c.row.unit !== '%' ? { value: Math.max(lo, hi), unit: u, ...(lo < hi ? { valueLow: lo } : {}) } : null });
       }
       cur = c; lastVerified = c.date; notes = []; withdrawn = false; confirmed = [];
       rev = st === 'NEW' ? (priors.length ? undefined : 'INITIAL') : st === 'RAISED' ? 'RAISED' : st === 'LOWERED' ? 'LOWERED' : st === 'REITERATED' ? (hadCur ? undefined : 'MAINTAINED') : undefined;
@@ -945,7 +945,7 @@ export function eventOverrideFor(i: { period: string; revision: GuUniverseRecord
 }
 const versionOfItem = (it: Item): GuVersionIn => ({ date: it.src.date, low: it.low, high: it.high, absLow: it.abs ? (it.abs.valueLow ?? it.abs.value) : null, absHigh: it.abs ? it.abs.value : null, unit: it.abs?.unit ?? null, source: it.src.name,
   display: displayOf({ metric: it.metric, low: it.low, high: it.high, open: it.open, origin: 'STATED', periodKind: it.pkind, period: it.period, abs: it.abs, cumulativeYears: it.cumulativeYears, asOf: it.src?.date ?? null }) });
-const versionOfPrior = (p: Prior, unit: string | null): GuVersionIn => ({ date: p.date, low: p.low, high: p.high, absLow: p.abs ? (p.abs.valueLow ?? p.abs.value) : null, absHigh: p.abs ? p.abs.value : null, unit: p.abs?.unit ?? unit, source: p.note || 'Earlier guidance',
+const versionOfPrior = (p: Prior, unit: string | null): GuVersionIn => ({ date: p.date || null, low: p.low, high: p.high, absLow: p.abs ? (p.abs.valueLow ?? p.abs.value) : null, absHigh: p.abs ? p.abs.value : null, unit: p.abs?.unit ?? unit, source: p.note || 'Earlier guidance',
   display: p.abs ? amountText(p.abs) : p.low == null ? 'no %' : pctText(p.low, p.high === p.low ? null : p.high, false) });
 const toVersionIn = (s: GuHistoryStep['to']): GuVersionIn => ({ date: s.date, low: s.low, high: s.high, absLow: s.absoluteLow, absHigh: s.absoluteHigh, unit: s.unit, source: s.source, display: s.display });
 const srcEntry = (it: Item, role: GuSourceEntry['role']): GuSourceEntry => {
@@ -1246,7 +1246,9 @@ export function buildUniverse(live: GgCompany[], ledgerRows: Array<{ market: 'IN
     if (ps.status === 'EXPIRED') { pushInactive(e, win, 'EXPIRED', ps.reason, { periodEnd: ps.end ? ps.end.toISOString().slice(0, 10) : null }); continue; }
     // zzz1267: an earlier figure more than 4x away from the current amount is another measure (a segment, a quarter), not an earlier value of this guidance
     const winVer = versionOfItem(win);
-    const sameMeasurePrior = (p: Prior): boolean => sameMeasureAs(versionOfPrior(p, win.abs?.unit ?? null), winVer);
+    // A quote can supply a prior amount without giving its original date.
+    // Never use an unrelated historical percent in place of that amount.
+    const sameMeasurePrior = (p: Prior): boolean => !!p.abs === !!win.abs && sameMeasureAs(versionOfPrior(p, win.abs?.unit ?? null), winVer);
     const comparableRest=rest.filter(l=>!l.needsReview);
     const history: Prior[] = [...win.priors, ...comparableRest.map((l) => ({ date: l.src.date || '', low: l.low, high: l.high, note: l.src.name, abs: l.abs })).filter((p) => p.date)].filter((p) => p.date && sameMeasurePrior(p));
     const versions: GuVersionIn[] = [...win.priors.filter(sameMeasurePrior).map((p) => versionOfPrior(p, win.abs?.unit ?? null)), ...comparableRest.map(versionOfItem).filter((v) => sameMeasureAs(v, winVer)), winVer];
