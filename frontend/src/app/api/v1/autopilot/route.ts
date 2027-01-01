@@ -7,11 +7,12 @@ const json = (body: unknown, status = 200) => NextResponse.json(body, { status, 
 export async function GET(req: NextRequest) {
   try {
     const a = await import('@/lib/autopilot-server');
-    if (req.nextUrl.searchParams.get('view') === 'support') {
+    const view=req.nextUrl.searchParams.get('view');
+    if (view === 'support' || view === 'ipo') {
       const {supportStatus,supportPreview}=await import('@/lib/command-center/support-job');
       const market=req.nextUrl.searchParams.get('market');
-      if (market==='IN'||market==='US') return json({ok:true,...await supportPreview(market)});
-      return json({ok:true,...await supportStatus()});
+      if (market==='IN'||market==='US') return json({ok:true,...await supportPreview(market,new Date(),view)});
+      return json({ok:true,...await supportStatus(new Date(),view)});
     }
     if (req.nextUrl.searchParams.get('view') === 'trades') { const [trades, checks] = await Promise.all([a.readTrades(), a.readChecks()]); return json({ ok: true, trades: trades.slice(0, 400), checks }); }
     if (req.nextUrl.searchParams.get('view') === 'jobs') return json({ ok: true, ...(await (await import('@/lib/job-list')).jobList()) });

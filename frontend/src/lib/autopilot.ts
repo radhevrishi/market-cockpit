@@ -20,6 +20,8 @@ export const TOPICS: readonly Topic[] = [
   { id: 'strong', label: 'Strong new results, India and USA', note: 'The same-day e-mail with the best results.', def: 'now', can: ALL },
   { id: 'support-IN', label: 'India · 50DMA and 200DMA support', note: 'One email after the close if stocks qualify. Both screens use saved Command Center filters.', def: 'now', can: ONOFF },
   { id: 'support-US', label: 'US · 50DMA and 200DMA support', note: 'One email after the close if stocks qualify. Quiet hours and weekends defer delivery to the next permitted morning.', def: 'now', can: ONOFF },
+  { id: 'ipo-IN', label: 'India · IPO VWAP reclaims', note: 'One closing email for new IPO VWAP reclaims only. No EMA filter.', def: 'now', can: ONOFF },
+  { id: 'ipo-US', label: 'US · IPO VWAP reclaims', note: 'One closing email for new IPO VWAP reclaims only. No EMA filter.', def: 'now', can: ONOFF },
   { id: 'picks', label: 'Best picks of the day', note: 'The e-mail at 14:40.', def: 'now', can: ALL },
   { id: 'day-end', label: 'India results of the whole day', note: 'The list after the last results.', def: 'digest', can: ALL },
   { id: 'gainers', label: 'India gainers brief', note: 'The day\'s strong movers with their news.', def: 'digest', can: ALL },
