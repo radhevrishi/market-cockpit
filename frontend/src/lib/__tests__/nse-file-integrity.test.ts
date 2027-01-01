@@ -30,7 +30,7 @@ test('retry a cut response at the other source and accept the complete dated pri
 });
 
 test('a broken final row, date-less response or failed retry does not imply a market holiday', async () => {
-  for (const invalid of [partial,full.slice(0,-15),full.replaceAll('17-Dec-2026','unknown')]) {
+  for (const invalid of [partial,full.slice(0,-15),full.replace(/17-Dec-2026/g,'unknown')]) {
     const day = await fetchNseDay(date,960,async (_, accept) => {
       assert.equal(accept!(invalid),false);
       return { status:404, text:null };
@@ -39,7 +39,7 @@ test('a broken final row, date-less response or failed retry does not imply a ma
     assert.equal(day.missing,false);
   }
   const old = await fetchNseDay(date,960,async (_,accept) => {
-    const prior = full.replaceAll('17-Dec-2026','16-Dec-2026');
+    const prior = full.replace(/17-Dec-2026/g,'16-Dec-2026');
     accept!(prior);
     return {status:200,text:prior};
   });
