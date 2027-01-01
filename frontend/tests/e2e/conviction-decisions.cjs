@@ -21,6 +21,10 @@ const at='2026-11-18T10:00:00Z';
 const rows=['MENONBE','ACE','BELOW','ACER'].map((t,i)=>({t,c:'Firm '+i,tier:'STRONG',ph:'READY',fd:i?'2026-11-12':'2026-10-29',
  mc:i?33000:4000,sg:i?19.1:55.6,pg:114.3,om:20,omp:16,pts:74,ok:'pass',sx:i?null:40,en:'UNKNOWN',q:'Q2 FY27'}));
 const evidence=rows.map(({t,fd,q})=>({t,cash:.61,roce:22,accel:18.3,facts:[],callTopics:callTopics('IN',t,fd,q,[],Date.parse(at))}));
+// A risk alone must be visible even when all other risk checks are clear.
+Object.assign(evidence.find(x=>x.t==='ACER'),{cash:1,accel:0,callTopics:[{
+ id:4,date:'2026-11-17',state:'risk',source:'Call p. 6',text:'Commercial production has been delayed.'
+}]});
 const reviews=rows.map(r=>reviewCall({...r,prevSalesYoy:12},'IN',r.t==='MENONBE'?[{kind:'TRANSCRIPT',day:'2026-11-03',url:'https://example.test/t.pdf',rows:[]}]:[]));
 const log=['2026-11-03','2026-11-04'].map((d,i)=>({at:d+'T10:00Z',t:'MENONBE',c:'Firm 0',k:i?'added':'out',from:i?'MIXED':'STRONG',to:i?'STRONG':'MIXED',why:i?'Fresh change':'Older change'}));
 async function run(){
@@ -86,6 +90,19 @@ async function run(){
    assert.match(texts.find(t=>t.includes('ACE\n')),/9\/15 call patterns/);
    assert.equal(await page.locator('.tx-strip button').count(),6);
    await snap('theses');await checkWidth();
+   const warning=page.locator('#thesis-ACER');
+   assert.equal(await warning.getAttribute('data-state'),'risk');
+   assert.match(await warning.innerText(),/0\/15 call patterns · 0 reported · 0 planned · 1 risk/);
+   await page.getByLabel('Review filter').selectOption('Call patterns');
+   assert.equal(await warning.count(),0);
+   await page.getByLabel('Review filter').selectOption('New disclosures');
+   assert.equal(await warning.count(),1);
+   await page.locator('.tx-extra > summary').click();
+   await page.getByLabel('Risk',{exact:true}).selectOption('clear');
+   assert.equal(await warning.count(),0);
+   await page.getByLabel('Risk',{exact:true}).selectOption('flagged');
+   assert.equal(await warning.count(),1);
+   await checkWidth();
    await tab('Call review');
    await region('Call review priorities').waitFor();
    const missing=page.getByRole('button',{name:'Missing calls · 2'});

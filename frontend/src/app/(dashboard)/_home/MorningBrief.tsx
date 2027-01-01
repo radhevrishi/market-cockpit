@@ -11,7 +11,7 @@ import { currentRegime, REGIME_EVENT } from '@/lib/current-regime';
 import { exitHomeLine } from '@/lib/exit-home';
 import StrongCloses from './StrongCloses';   // zzz1409
 import BookRisk, { SinceLast, eur, type EurPos, type HomeRisk } from './BookRisk';   // zzz1407
-import { eurPositions, norm, prevOf, readIndia, readIndiaCash, readQuotes, readUs, usCashNow, usDroppedNow, type Held, type Px } from './book-read';   // zzz1428
+import { completeQuotes, eurPositions, norm, prevOf, readIndia, readIndiaCash, readQuotes, readUs, usCashNow, usDroppedNow, type Held, type Px } from './book-read';   // zzz1428
 import HomeTools from './HomeTools';
 import PastDays from './PastDays';
 import { saveCopy } from '@/lib/home-copy';
@@ -223,7 +223,21 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
     const update=()=>setBookRead(n=>n+1);
     const stop=pollWhenVisible(update,900_000,{runImmediately:false});
     window.addEventListener('online',update);
-    return ()=>{stop();window.removeEventListener('online',update)};
+    const keys = new Set(['mc_portfolio_holdings','mc_portfolio_cash_positions_v1']);
+    const storage = (e: StorageEvent) => { if (!e.key || keys.has(e.key)) update(); };
+    const restored = (e: Event) => {
+      if ((e as CustomEvent).detail?.keys?.some((key: string) => keys.has(key))) update();
+    };
+    window.addEventListener('storage',storage);
+    window.addEventListener('mc:vault:restored',restored);
+    window.addEventListener('mc:portfolio:updated',update);
+    return ()=>{
+      stop();
+      window.removeEventListener('online',update);
+      window.removeEventListener('storage',storage);
+      window.removeEventListener('mc:vault:restored',restored);
+      window.removeEventListener('mc:portfolio:updated',update);
+    };
   },[]);
   useEffect(() => {
     let alive = true; let stopPoll: () => void = () => {};
@@ -254,6 +268,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
       }
       const all = [...india, ...us];
       if (!alive) return;
+      setCompleteRead({ IN: false, US: false });
       setHeld(all);
       try {
         const inCash = readIndiaCash(); setCash((c) => ({ ...c, IN: inCash }));
@@ -272,11 +287,11 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
         const [a, b] = await Promise.all([wantIn ? readQuotes('IN', inSyms) : Promise.resolve(new Map<string, Px>()), wantUs ? readQuotes('US', usSyms) : Promise.resolve(new Map<string, Px>())]);
         if (!alive) return;
         const at = Date.now();
-        const completeIn=inSyms.every(k=>a.has(k)),completeUs=usSyms.every(k=>b.has(k));
+        const completeIn=completeQuotes(inSyms,a),completeUs=completeQuotes(usSyms,b);
         if(wantIn)gate('India prices',completeIn,'some India quotes are missing or retained');
         if(wantUs)gate('US prices',completeUs,'some US quotes are missing or retained');
         setCompleteRead(p=>({IN:wantIn?completeIn:p.IN,US:wantUs?completeUs:p.US}));
-        setPxAt((o) => ({ IN: a.size ? at : o.IN, US: b.size ? at : o.US }));
+        setPxAt((o) => ({ IN: a.size && completeIn ? at : o.IN, US: b.size && completeUs ? at : o.US }));
         setPx((old) => { const m = new Map<string, Px>(old || []); for (const [k, v] of a) m.set(`IN:${k}`, v); for (const [k, v] of b) m.set(`US:${k}`, v); return m; });
       };
       void readPx();

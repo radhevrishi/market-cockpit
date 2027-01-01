@@ -419,6 +419,9 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
           return;
         }
         const changed=j.files.length!==files.length||files.some((f,i)=>f.hash!==j.files[i]?.hash||f.at!==j.files[i]?.at);
+        // Another tab replaced the ledger. Hide returns and disable applying
+        // old positions even if the analytics request times out or fails.
+        if(changed)setData(old=>old?{...old,stale:true}:null);
         if(changed||!data||needsRefresh||(elapsed>=20*60000&&valuationDue(data)))await load();
       }catch{if(!ctrl.signal.aborted&&id===requestId.current)setCheckIssue(true);}
     };

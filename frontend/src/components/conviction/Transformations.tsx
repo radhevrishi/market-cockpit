@@ -220,7 +220,7 @@ function Brief({a,choose}:{a:Item;choose?:(i:number)=>void}){
  const profit=r.turn==='profit'?'Back to profit':r.turn?'Loss':display(a,'pg');
  const flags=[...new Set([...a.risks,...j.economics.gaps])];
  return <div className="story">
-  <div className="line"><strong>{j.title}</strong>{a.changed&&<span className="badge good">New disclosure</span>}
+  <div className="line"><strong>{j.title}</strong>{a.changed&&<span className={j.blocked?'badge bad':'badge'}>New disclosure</span>}
    {j.after&&<span className="badge bad">After results</span>}</div>
   <div className="review">
    <div>
@@ -591,7 +591,7 @@ export function Transformations({market,rows,gate,isNew,version,lastDay,full,car
  <tbody>{matched.slice(0,limit).map(a=><tr key={a.r.t}>
   <td><input type="checkbox" aria-label={'Compare '+a.r.t} checked={selected.includes(a.r.t)} onChange={()=>pick(a.r.t)}/> <button onClick={()=>{open(focus===a.r.t?'':a.r.t);requestAnimationFrame(()=>document.querySelector('.tx .tx-open')?.scrollIntoView({block:'nearest'}))}}>{a.r.t}</button>
   <small className="ticket" title={a.r.c}>{a.r.c}</small></td>
-  {columns.filter(k=>k!=='t').map(k=><td key={k}><span className={k==='score'?'badge good':''}>{display(a,k)}</span>
+  {columns.filter(k=>k!=='t').map(k=><td key={k}><span className={k==='score'?(a.risks.length?'badge bad':'badge good'):''}>{display(a,k)}</span>
    {k==='score'&&<small style={{display:'block'}}>{a.r.tier}</small>}
    {k==='count'&&<small style={{display:'block'}}>{a.priority?'Priority':PHASE[a.r.ph].label}</small>}
    {k==='checks'&&<small style={{display:'block'}}>{a.x.dated??0} dated</small>}</td>)}

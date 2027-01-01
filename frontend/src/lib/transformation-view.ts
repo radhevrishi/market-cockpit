@@ -9,11 +9,13 @@ export function candidate(r:ListItem,x:Research,gap:number|undefined,fresh:boole
  const byFiling=filing?x.facts.filter(f=>{const day=archiveDate(f.date);return day&&day<=filing}):[];
  const filed=breadth(byFiling).count;
  const delayed=x.projects?.find(p=>p.delays>0);
- const risks=[...result.risks,delayed?'Project delay':'',finite(x.pledge)&&x.pledge>=10?'Pledge ≥10%':'',finite(x.forensic)&&x.forensic<50?'Forensic score below 50':''].filter(Boolean);
+ // Risk is dated evidence for the watchlist, never a positive pattern match.
+ const callRisk=x.callTopics?.some(c=>c.state==='risk');
+ const risks=[...result.risks,callRisk?'Call risk':'',delayed?'Project delay':'',finite(x.pledge)&&x.pledge>=10?'Pledge ≥10%':'',finite(x.forensic)&&x.forensic<50?'Forensic score below 50':''].filter(Boolean);
  const priority=result.priority&&!r.turn&&filed>=3&&!risks.length;
  const signals=measured(r,x.accel);
  const top=r.tier==='STRONG'||r.tier==='BLOCKBUSTER';
- const latest=[...x.facts,...(x.callTopics??[]).filter(s=>s.state!=='risk'),...(x.projects??[]),...(x.notices??[])].reduce((d,f)=>{const day=archiveDate(f.date);return day&&day>d?day:d},'');
+ const latest=[...x.facts,...(x.callTopics??[]),...(x.projects??[]),...(x.notices??[])].reduce((d,f)=>{const day=archiveDate(f.date);return day&&day>d?day:d},'');
  const changed=!!lastDay&&latest>lastDay;
  const text=[r.t,r.c,r.sec,...(x.callTopics??[]).filter(s=>s.state!=='risk').map(s=>patterns[s.id]),...(x.notices??[]).map(n=>patterns[n.id]),...(x.projects??[]).map(p=>p.product),...result.ids.map(i=>patterns[i]),...signals].join(' ').toLowerCase();
  return {r,x,filing,byFiling,changed,top,signals,gap,fresh,latest,text,lead,...result,filed,priority,risks};
@@ -92,7 +94,7 @@ export function csv(rows:Item[],market:string){
  return [['Market','Company','Sector','Grade','Phase',...keys.map(k=>fields[k]),'Review','All topics','Latest event','Latest source type','By-filing topics','Unconfirmed leads','Economic checks','Next check','Scored patterns','Milestones','Measured signals','Flags','Result URL','Call evidence (unscored)','Call pages'],
   ...rows.map(a=>[market,a.r.c,a.r.sec,a.r.tier,a.r.ph,...keys.map(k=>value(a,k)),journey(a).bucket,journey(a).title,journey(a).event,journey(a).latestKind==='Notice'?'Unconfirmed notice':journey(a).latestKind,
   journey(a).filedTopics.map(id=>patterns[id]).join(' | '),journey(a).leadTopics.map(id=>patterns[id]).join(' | '),
-  journey(a).economics.gaps.join(' | ')||'Passed',journey(a).follow,a.ids.map(i=>patterns[i]).join(' | '),a.milestones.map(i=>stages[i-1]).join(' | '),a.signals.join(' | '),a.risks.join(' | '),a.x.url,journey(a).call.map(c=>patterns[c.id]+' · '+c.state+' · '+c.text).join(' | '),journey(a).call.map(c=>c.url).filter(Boolean).join(' | ')])]
+  journey(a).economics.gaps.join(' | ')||'Passed',journey(a).follow,a.ids.map(i=>patterns[i]).join(' | '),a.milestones.map(i=>stages[i-1]).join(' | '),a.signals.join(' | '),a.risks.join(' | '),a.x.url,journey(a).call.map(c=>c.date+' · '+patterns[c.id]+' · '+c.state+' · '+c.text).join(' | '),journey(a).call.map(c=>c.url).filter(Boolean).join(' | ')])]
  .map(row=>row.map(escape).join(',')).join('\r\n');
 }
 
@@ -148,9 +150,10 @@ function describe(a:Item){
  const facts=dated(x.facts.filter(f=>f.patterns.length||f.stage||f.observed?.length));
  const project=projects[0],notice=notices[0];
  const call=dated(x.callTopics??[]);
+ const callRisks=call.filter(c=>c.state==='risk');
  const callLeads=call.filter(c=>c.state!=='risk');
  const callTopics=[...new Set(callLeads.map(c=>c.id))];
- const callCounts={reported:0,plan:0,lead:0,risk:new Set(call.filter(c=>c.state==='risk').map(c=>c.id)).size};
+ const callCounts={reported:0,plan:0,lead:0,risk:new Set(callRisks.map(c=>c.id)).size};
  for(const id of callTopics){
   const kinds=callLeads.filter(c=>c.id===id).map(c=>c.state);
   if(kinds.includes('reported'))callCounts.reported++;
@@ -165,6 +168,7 @@ function describe(a:Item){
  const events=[
   ...facts.map(f=>({kind:f.patterns.length?'Disclosure':'Milestone',date:f.date.slice(0,10),id:f.patterns[0],source:f})),
   ...callLeads.map(c=>({kind:c.state==='reported'?'Call report':c.state==='plan'?'Call plan':'Call text lead',date:c.date,id:c.id,source:c})),
+  ...callRisks.map(c=>({kind:'Call risk',date:c.date.slice(0,10),id:undefined,source:c})),
   ...projects.map(p=>({kind:'Project',date:p.date.slice(0,10),id:4,source:{...p,text:p.product+' · '+p.stage}})),
   ...notices.map(n=>({kind:'Notice',date:n.date.slice(0,10),id:n.id,source:n})),
  ].sort((a,b)=>b.date.localeCompare(a.date));
@@ -176,14 +180,15 @@ function describe(a:Item){
  const quality=cash&&finite(x.roce)&&x.roce>=15;
  const active=!!event||strength||a.count>0;
  const level=latestKind.startsWith('Call ')?latestKind:latestKind==='Project'?'Tracked project':latestKind==='Disclosure'?'Disclosure match':latestKind==='Notice'?(project||facts.length||callTopics.length?'New notice':'Notice only'):event?'Milestone':strength?'Financial signal':'Coverage review';
- const title=topics.length?topics.map(i=>patterns[i]+(a.ids.includes(i)?'':' (lead)')).join(' · '):facts[0]?.stage?stages[facts[0].stage-1]:strength?'Accelerating sales and margin gains':'No business change established';
+ const title=!topics.length&&latestKind==='Call risk'?'Risk raised on the call':topics.length?topics.map(i=>patterns[i]+(a.ids.includes(i)?'':' (lead)')).join(' · '):facts[0]?.stage?stages[facts[0].stage-1]:strength?'Accelerating sales and margin gains':'No business change established';
  const delayed=x.projects?.find(p=>p.delays>0);
- const blocked=!!delayed||(finite(x.pledge)&&x.pledge>=10)||(finite(x.forensic)&&x.forensic<50)||r.gd==='lowered'||r.turn==='loss'||r.turn==='toloss'||r.tier==='AVOID';
+ const blocked=!!callRisks.length||!!delayed||(finite(x.pledge)&&x.pledge>=10)||(finite(x.forensic)&&x.forensic<50)||r.gd==='lowered'||r.turn==='loss'||r.turn==='toloss'||r.tier==='AVOID';
  const follow=delayed?'Check the revised commissioning date and remaining cost.':
   r.gd==='lowered'?'Compare reduced guidance with the previous target and the next reported period.':
   r.turn==='loss'||r.turn==='toloss'?'Check the cause of the loss and whether operating cash flow covers near-term debt.':
   finite(x.pledge)&&x.pledge>=10?'Verify the latest promoter pledge and any release schedule.':
   finite(x.forensic)&&x.forensic<50?'Reconcile earnings, receivables and cash flow with the audited filing.':
+  callRisks.length?'Check whether the next disclosure resolves the risk raised on '+callRisks[0].date+'.':
   !r.fin&&finite(x.cash)&&x.cash<.8?'Reconcile profit with cash flow. Inspect receivables and inventory.':
   finite(a.margin)&&a.margin<0?'Check pricing, product mix and input costs behind the margin contraction.':
   latestKind==='Project'&&project&&/ramp|commissioned|operating/i.test(project.stage)?'Verify shipments, utilisation and incremental operating cash flow.':

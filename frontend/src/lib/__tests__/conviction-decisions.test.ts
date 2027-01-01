@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {decision,lanes,latestChanges,researchOrder,resultSample} from '../conviction-decisions';
-import {candidate,fits,initial,journey,value} from '../transformation-view';
+import {candidate,csv,fits,initial,journey,value} from '../transformation-view';
 import {marginDelta,type Fact,type Research} from '../transformation-rank';
 import type {Change,ListItem} from '../results-book';
 
@@ -103,4 +103,41 @@ test('every page-reviewed primary and secondary call retains the reviewed signal
    review.map(x=>[x.id,x.state,x.why,s.url.split('#')[0]+'#page='+x.page]),s.ticker+' '+s.day);
  }
  assert.ok(primary>0&&secondary>0);
+});
+
+test('risk-only calls surface as new warnings in the shortlist, filters and CSV without any bullish credit',()=>{
+ const risk={date:'2026-11-12',source:'Call p. 6',url:'https://example.test/filing.pdf#page=6',state:'risk' as const,id:4,text:'Commercial production has been delayed.'};
+ const weak={...row,sg:4,pg:5,om:14,omp:14};
+ const data={...base,accel:0,facts:[],callTopics:[risk]};
+ const a=candidate(weak,data,2,false,undefined,'2026-11-11'),j=journey(a);
+ assert.ok(a.changed&&j.active&&j.blocked&&!j.early&&!j.priority);
+ assert.equal(a.latest,risk.date);
+ assert.equal(j.latestKind,'Call risk');assert.equal(j.event,risk.date);
+ assert.equal(j.bucket,'Recheck risk');
+ assert.equal(decision(a).state,'risk');assert.equal(decision(a).lead,false);
+ assert.equal(decision(a).caution,risk.text);
+ assert.ok(a.risks.includes('Call risk'));
+ assert.ok(!fits(a,{...initial,risk:'clear'},Date.now()));
+ assert.ok(fits(a,{...initial,risk:'flagged'},Date.now()));
+ assert.ok(!fits(a,{...initial,ids:[4]},Date.now()));
+ assert.deepEqual(j.callCounts,{reported:0,plan:0,lead:0,risk:1});
+ assert.deepEqual([...j.topics,...j.callTopics,...j.leadTopics,...a.ids,...a.checks],[]);
+ assert.equal(a.filed,0);assert.equal(a.count,0);
+ assert.equal(a.score,make(weak,{...data,callTopics:[]}).score);
+ assert.equal(candidate(weak,data,2,false,undefined,risk.date).changed,false);
+ const [headers,values]=csv([a],'IN').split('\r\n').map(s=>s.slice(1,-1).split('","'));
+ const record=Object.fromEntries(headers.map((h,i)=>[h,values[i]]));
+ assert.equal(record.Flags,'Call risk');assert.equal(record['Latest source type'],'Call risk');
+ assert.equal(record['Latest event'],risk.date);assert.equal(record['Call pages'],risk.url);
+ assert.match(record['Call evidence (unscored)'],/2026-11-12.*risk.*delayed/);
+ assert.equal(record['Scored patterns'],'');assert.equal(record['Unconfirmed leads'],'');
+});
+test('a later risk keeps earlier positive evidence distinct and removes priority without changing driver points',()=>{
+ const warning={date:'2026-11-14',source:'Call p. 2',state:'risk' as const,id:9,text:'Demand has softened.'};
+ const reported={...warning,state:'reported' as const,id:10,text:'Export sales rose 20%.',date:'2026-11-09'};
+ const a=make({}, {callTopics:[reported,warning]}),j=journey(a);
+ assert.ok(make().priority&&!a.priority);
+ assert.equal(j.latestKind,'Call risk');assert.equal(j.callCounts.risk,1);
+ assert.deepEqual(j.callTopics,[10]);assert.equal(a.count,3);
+ assert.equal(a.score,make().score);assert.equal(j.callCounts.reported,1);
 });

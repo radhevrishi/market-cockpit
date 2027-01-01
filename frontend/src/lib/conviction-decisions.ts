@@ -10,7 +10,7 @@ export function decision(a:Item) {
   const j=journey(a);
   const recent=j.events[0];
   const lead=recent?.kind==='Notice'||recent?.kind==='Project'||recent?.kind==='Call plan'||recent?.kind==='Call text lead';
-  const theme=recent?.id!=null?patterns[recent.id]:
+  const theme=recent?.kind==='Call risk'?'Risk raised on the call':recent?.id!=null?patterns[recent.id]:
     j.latestKind==='Milestone'&&j.facts[0]?.stage?stages[j.facts[0].stage-1]:
     j.strength?'Accelerating sales and margin gains':j.title;
   const source=recent?.kind.startsWith('Call ')?recent.kind:recent?.kind==='Notice'?'Unconfirmed notice':recent?.kind==='Project'?'Project update':
@@ -18,7 +18,7 @@ export function decision(a:Item) {
     j.strength?'Financial signal':'No dated match';
   const risk=a.risks.find(s=>['Project delay','Guidance cut','Loss','Pledge ≥10%','Forensic score below 50','Avoid grade'].includes(s));
   const economics=j.economics.gaps.find(s=>!s.includes('unavailable'))||j.economics.gaps[0];
-  const caution=risk||economics||a.risks[0]||
+  const caution=risk||j.call.find(c=>c.state==='risk')?.text||economics||a.risks[0]||
     (j.after?'Latest evidence came after results':lead?'Lead only · confirm execution':
     !a.filed?'No independent driver by filing':!a.top?'Outside top grades':j.priority?'All research thresholds met':'Fewer than three drivers by filing');
   const flag=!!risk||!!a.risks.length||!!economics;
