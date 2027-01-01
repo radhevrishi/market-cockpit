@@ -50,6 +50,7 @@ async function run() {
       assert.equal(await rows.count(),3);
       for (const s of ['HEGAM','Revised','Q2 FY27','10:05 IST','Revised figures under review','Held','AVOID','Watchlist','STRONG','Sales 0% · Profit -3.7% YoY','Sales 0% · Loss → profit YoY','Score 76'])
         assert.ok((await feed.innerText()).includes(s),s);
+      assert.equal(await feed.getByText('Review calls →').getAttribute('href'),'/command-center?view=calls&market=IN&ticker=HEG');
       assert.equal(await feed.getByText('Filing →').getAttribute('href'),'https://fixture.invalid/revised.pdf');
       if(process.env.MC_SCREENSHOTS) await feed.screenshot({path:process.env.MC_SCREENSHOTS+'/verdict-'+width+'.png'});
       await feed.getByText('Show all 4').click();
