@@ -85,6 +85,11 @@ export async function scoreAll(rows: readonly ScreenRow[], m: Mkt, bench: BenchR
   await pause();
   const over = (r: ScreenRow, h: Horizon) => { const p = r[PERF_FIELD[h]], b = bench[h]; return isNum(p) && isNum(b) ? r1(p - b) : null; };
   const vs = (r: ScreenRow, avg: number | null | undefined) => (isNum(avg) && avg > 0 ? r1((r.px! / avg - 1) * 100) : null);
+  // Some feeds supply only industry labels. Choose a single taxonomy for
+  // the entire panel so a sector isn't split between two naming schemes.
+  const labelled = rows.filter(r => sectorId(r.sec)).length;
+  const estimateSectors = labelled < rows.length * 0.6
+    && rows.filter(r => sectorId(r.tvSec)).length > labelled;
   const out: Member[] = [];
   for (let i = 0; i < rows.length; i++) {
     if (i && i % 400 === 0) await pause();
@@ -94,7 +99,8 @@ export async function scoreAll(rows: readonly ScreenRow[], m: Mkt, bench: BenchR
     if (circuitLocked(r, m)) fl.push('circuit');
     if (isNum(r.fsc) && r.fsc <= 40) fl.push('danger');
     const s: StockRow = {
-      t: r.t, n: r.n || r.t, priceDate: isNum(r.sesD) ? isoDay(r.sesD) : undefined, ex: r.exch?.[0] ?? (m === 'IN' ? 'NSE' : null), th: themeOf(r, m), ind: industryId(r.ind), sec: sectorId(r.sec),
+      t: r.t, n: r.n || r.t, priceDate: isNum(r.sesD) ? isoDay(r.sesD) : undefined, ex: r.exch?.[0] ?? (m === 'IN' ? 'NSE' : null), th: themeOf(r, m), ind: industryId(r.ind), sec: sectorId(estimateSectors ? r.tvSec : r.sec),
+      ...(estimateSectors ? { sectorEstimated: true } : {}),
       mc: Math.round(r.mc!), adv: r1(r['adv$'])!, px: r.px!, chg: isNum(r.sesChg) ? Math.round(r.sesChg * 100) / 100 : null,
       s: sc.score, cov: sc.cov, p: Object.fromEntries(PARTS.map((k) => [k, [sc.parts[k].pts, sc.parts[k].max]])) as StockRow['p'], cap: sc.cap?.why ?? null,
       rs: now[i], rs1: wk1[i], rs4: wk4[i], x1: over(r, 'm1'), x3: over(r, 'm3'), x6: over(r, 'm6'), x12: over(r, 'y1'),

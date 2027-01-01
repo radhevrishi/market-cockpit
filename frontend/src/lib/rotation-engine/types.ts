@@ -6,7 +6,7 @@ export type Quad = 'Leading' | 'Improving' | 'Weakening' | 'Lagging';
 export interface StockRow {
   t: string; n: string; priceDate?: string; ex: string | null;
   /** curated theme id, and industry group id ("ind:<industry>") */
-  th: string | null; ind: string | null; sec?: string | null;
+  th: string | null; ind: string | null; sec?: string | null; sectorEstimated?: boolean;
   /** further themes this company is a main name of (Cybersecurity inside Software); only for themes the classifier leaves empty */
   also?: string[];
   mc: number; adv: number; px: number; chg: number | null;

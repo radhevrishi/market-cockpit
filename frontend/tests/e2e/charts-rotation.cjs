@@ -18,7 +18,7 @@ const rows=Array.from({length:n},(_,i)=>({m:'IN',t:['ZEE','M&M','ACE','RELIANCE'
 if(!localStorage.getItem(CHART_WATCHLISTS_KEY))localStorage.setItem(CHART_WATCHLISTS_KEY,JSON.stringify({activeId:'demo',bookAuto:['IN','US'],lists:[{id:'demo',name:'Demo',sections:[{id:'one',name:'One',items:rows,collapsed:false}]}]}))
 function Watch(){const [store,update]=useWatchlistStore();const [t,set]=useState('');return <div style={{maxWidth:350,height:640}}><W store={store} update={update} currentKey={t} onPick={(m,t)=>set(m+':'+t)}/></div>}
 let names=['Solar','Software','Pharma','Hardware','Health','Finance','Tech','Financials','Energy'];
-const stocks=Array.from({length:n},(_,i)=>({t:'IN'+i,n:'Firm '+i,mc:1000,adv:200,px:140,chg:0,s:70,cov:100,fl:[],th:'T'+(i%3),ind:'ind:'+names[3+i%3],sec:'sec:'+['Tech','Financials','Energy'][i%3],x1:i%3===2?null:i%3===0?5:-5,x3:i%3===2?null:i%3===0?8:-10,x6:i/2,x12:-10,rs:80,rs1:60,rs4:42,v50:5,st:2,priceDate:'2026-12-30',p:{rs:[1,2],stage:[1,2],inst:[1,2],base:[1,2],growth:[1,2]}}))
+const stocks=Array.from({length:n},(_,i)=>({t:'IN'+i,n:'Firm '+i,mc:1000,adv:200,px:140,chg:0,s:70,cov:100,fl:[],th:'T'+(i%3),ind:'ind:'+names[3+i%3],sectorEstimated:true,sec:'sec:'+['Tech','Financials','Energy'][i%3],x1:i%3===2?null:i%3===0?5:-5,x3:i%3===2?null:i%3===0?8:-10,x6:i/2,x12:-10,rs:80,rs1:60,rs4:42,v50:5,st:2,priceDate:'2026-12-30',p:{rs:[1,2],stage:[1,2],inst:[1,2],base:[1,2],growth:[1,2]}}))
 const groups=names.map((name,i)=>groupStats(i>5?'sec:'+name:i>2?'ind:'+name:'T'+i,name,'',i>5?'sector':i>2?'industry':'theme','category',stocks.filter((s,j)=>j%3===i%3).map(s=>({s,row:{}})),null))
 const p={market:'IN',session:'2026-12-30',indexClose:'2026-12-30',builtAt:'2026-12-30T12:00:00Z',benchName:'Nifty 50',left:{stale:1,illiquid:0,conflict:0,noScore:0,circuit:0},groups,stocks,lists:[],bar:{state:'UNKNOWN',label:'Unknown',votes:[],benches:[]},feed:[],notes:[],track:{days:0,bands:[]}}
 function Group(){const [list,change]=useState(null);const [sel,set]=useState(null);return <div className="rot"><output>{sel||'all'}</output><RotationCommand p={p} market="india" list={list} onList={change} group={sel} onGroup={set}/></div>}
@@ -91,6 +91,7 @@ for(const [width,scheme] of [[390,'light'],[768,'dark'],[1366,'light']]){
  await button('Quadrant').click();
  assert.match(await rowNames.last().innerText(),/Finance/);
  await button('Sectors').click();
+ assert.match(await p.getByLabel('Sector coverage').innerText(),/Estimated sectors.*15\/15 classified/);
  for(const period of ['1M','3M','12M','6M']){
    await button(period).click();
    assert.equal(await button(period).getAttribute('aria-pressed'),'true');
