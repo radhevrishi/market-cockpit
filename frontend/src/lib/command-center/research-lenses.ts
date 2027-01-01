@@ -12,8 +12,15 @@ export function researchSnapshot(rows:readonly ScreenRow[],m:CcCtx['market'],bui
  const scan=history?.market===m&&history.builtAt===builtAt&&!!builtAt?history:buildRsScan(m,rows,builtAt);
  return {scan,byTicker:new Map(scan.rows.map(r=>[tickerKey(r.t),r]))};
 }
-export function supportEvidence(r:ScreenRow):CheatSetup|null{
- return cheatSetup(r.px,r.sma50,r.sma200);
+export function currentSupportClose(r: ScreenRow, session: string) {
+  return r.scanAt === session && (!r.pxAt || r.pxAt === session)
+    && !r.cc && !r.pxLive && !r.scanLive && !r.pxConflict
+    && r.scan?.session !== 'provisional' && (!r.scan?.asOf || r.scan.asOf === session)
+    && r.px != null && Number.isFinite(r.px) && r.px > 0;
+}
+
+export function supportEvidence(r:ScreenRow,id='support:50'):CheatSetup|null{
+ return cheatSetup(r.px,r.sma50,r.sma200,id==='support:200'?'200DMA':undefined);
 }
 export function lensMatches(r:ScreenRow,id:string,ctx:CcCtx,rs?:RsRow):boolean{
  if(!baseOk(r,ctx))return false;
@@ -21,7 +28,7 @@ export function lensMatches(r:ScreenRow,id:string,ctx:CcCtx,rs?:RsRow):boolean{
   const preset=PRESETS.find(p=>'rs:'+p.id===id);
   return !!preset&&!!rs&&matchesPreset(rs,preset.id);
  }
- const s=supportEvidence(r);
+ const s=supportEvidence(r,id);
  // Support research can include a test just below a moving average, unlike Prime.
  // Reject broken weekly trends, negative distribution and conflicting prices.
  if(!s||r.twSt===4||r.twSt===3||r.stage===4||r.stage===3||r.pxConflict===1||r.distWarn===1)return false;
@@ -29,6 +36,6 @@ export function lensMatches(r:ScreenRow,id:string,ctx:CcCtx,rs?:RsRow):boolean{
 }
 export function runResearchLens(rows:readonly ScreenRow[],id:string,ctx:CcCtx,index:ReturnType<typeof researchSnapshot>){
  const candidates=rows.filter(r=>lensMatches(r,id,ctx,index.byTicker.get(tickerKey(r.t))));
- return candidates.sort((a,b)=>id.startsWith('rs:')?(index.byTicker.get(tickerKey(b.t))?.rs??-1)-(index.byTicker.get(tickerKey(a.t))?.rs??-1):(supportEvidence(b)?.setupScore??-1)-(supportEvidence(a)?.setupScore??-1));
+ return candidates.sort((a,b)=>id.startsWith('rs:')?(index.byTicker.get(tickerKey(b.t))?.rs??-1)-(index.byTicker.get(tickerKey(a.t))?.rs??-1):(supportEvidence(b,id)?.setupScore??-1)-(supportEvidence(a,id)?.setupScore??-1));
 }
 export {rsWhy};

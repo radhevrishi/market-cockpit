@@ -5,6 +5,8 @@ const M = 'Messages to you', B = 'Your book', R = 'Results', P = 'Prices and scr
 const w = (group: JobWord['group'], does: string, o: { ai?: true; fixed?: true } = {}): JobWord => ({ group, does, ...o });
 export const JOB_WORDS: Readonly<Record<string, JobWord>> = {
   'reviews': w(M, 'Sends your week review on Sunday at 17:00, the month review on the 1st and the year review on 31 December.'),
+  'ipo-vwap-mail-in': w(M, 'Emails new India IPO VWAP reclaims at the close, once per trading day.'),
+  'ipo-vwap-mail-us': w(M, 'Emails new US IPO VWAP reclaims at the close, once per trading day.'),
   'dma-support-brief-in': w(M, 'Emails the India 50DMA and 200DMA support matches once per session.'),
   'dma-support-brief-us': w(M, 'Emails the US 50DMA and 200DMA support matches once per session.'),
   'daily-digest': w(M, 'Sends your morning message at 07:30 and your evening message at 22:15.'),

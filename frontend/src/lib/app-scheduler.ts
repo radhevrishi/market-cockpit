@@ -534,6 +534,9 @@ export const APP_JOBS: readonly AppJob[] = [
   // Both DMA screens share a single email per exchange session. Rechecks allow for late bars and quiet hours.
   { name: 'dma-support-brief-in', crons: ['18 12-17 * * 1-5'], timeoutMs: 3 * MIN, workflow: BRIDGE, does: 'in-process: India support email after the close', run: async (ctx) => (await import('./command-center/support-job')).supportJob(ctx, 'IN') },
   { name: 'dma-support-brief-us', crons: ['18 23 * * 1-5', '18 0-3 * * 2-6', '18 5-9 * * 1-6'], timeoutMs: 3 * MIN, workflow: BRIDGE, does: 'in-process: US support email after the close or after quiet hours', run: async (ctx) => (await import('./command-center/support-job')).supportJob(ctx, 'US') },
+  // Separate delivery slots and receipts keep provider retries independent.
+  { name: 'ipo-vwap-mail-in', crons: ['24 12-17 * * 1-5'], timeoutMs: 3 * MIN, workflow: BRIDGE, does: 'in-process: India IPO VWAP email after the close', run: async (ctx) => (await import('./command-center/support-job')).ipoMailJob(ctx, 'IN') },
+  { name: 'ipo-vwap-mail-us', crons: ['24 23 * * 1-5', '24 0-3 * * 2-6', '24 5-9 * * 1-6'], timeoutMs: 3 * MIN, workflow: BRIDGE, does: 'in-process: US IPO VWAP email after the close or after quiet hours', run: async (ctx) => (await import('./command-center/support-job')).ipoMailJob(ctx, 'US') },
   // zzz1484 — two UTC hours each because of summer time; lib/daily-digest acts only at 07 and 22 o'clock Berlin
   { name: 'daily-digest', crons: ['30 5,6 * * 1-5', '15 20,21 * * 1-5'], timeoutMs: 4 * MIN, workflow: BRIDGE, does: 'in-process: lib/daily-digest (morning message 07:30 and evening message 22:15 Berlin, from stored data; no AI)', run: async (ctx) => (await import('./daily-digest')).digestJob(ctx) },
   // zzz1485 — two UTC hours each because of summer time; lib/review.reviewDue acts only at the right Berlin hour

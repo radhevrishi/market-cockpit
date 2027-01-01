@@ -36,3 +36,30 @@ test('missing or invalid RS-line high evidence cannot qualify as a new high',()=
  const valid=researchSnapshot([{...sample,rslG:-1}],'US',null).scan.rows[0];
  assert.equal(matchesPreset(valid,'rsl-new'),true);assert.equal(matchesPreset(valid,'rsl-lead'),true);
 });
+test('200DMA evaluates the selected line independently across the full support band',()=>{
+ const base={...rows[0],sma200:100};
+ for(const px of [96.99,97,98,100,101,104,105,105.01]){
+  for(const sma50 of [80,98,100,102,120]){
+   const r={...base,px,sma50};
+   const old=cheatSetup(px,sma50,100);
+   assert.equal(lensMatches(r,'support:50',ctx),old?.setup==='AT_50');
+   const expected=px>=97&&px<=105;
+   assert.equal(lensMatches(r,'support:200',ctx),expected);
+   if(expected){
+    const evidence=supportEvidence(r,'support:200')!;
+    assert.equal(evidence.stopMa,'200DMA');assert.equal(evidence.pivotD,px-100);
+    assert.equal(evidence.riskPct,Math.max(0.3,(px-98)/px*100));
+   }
+  }
+ }
+ for(const bad of [{pxConflict:1},{twSt:3},{stage:4},{distWarn:1},{sma200:null},{sma200:NaN}]){
+  assert.equal(lensMatches({...base,...bad} as ScreenRow,'support:200',ctx),false);
+ }
+});
+test('fractional prices at inclusive 200DMA limits survive floating point rounding',()=>{
+ for (const [px,sma200,gap] of [[106.26,101.20,5],[97.97,101,-3]]) {
+  const x={...rows[0],px,sma200};
+  assert.equal(supportEvidence(x,'support:200')?.pivotD,gap);
+  assert.equal(lensMatches({...x,px:px+Math.sign(gap)*0.00001},'support:200',ctx),false);
+ }
+});
