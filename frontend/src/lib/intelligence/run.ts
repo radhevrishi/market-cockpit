@@ -215,7 +215,7 @@ export async function runIntelligence(o: RunOpts): Promise<IntelPayload> {
   const counts: Record<string, number> = { candidates: scored.length, shown: rows.length };
   for (const r of rows) counts[r.list] = (counts[r.list] || 0) + 1;
   counts.failedSources = sources.filter((s) => s.state === 'failed').length;
-  const out: IntelPayload = { v: INTEL_VERSION, changes: compareBuilds(rows,x.now.toISOString(),prev), at: x.now.toISOString(), tookMs: Date.now() - x.t0, today, regimes: x.regimes, sources, rows, counts, ids: evidenceIds(scored), rsPast };
+  const out: IntelPayload = { v: INTEL_VERSION, changes: compareBuilds(rows,x.now.toISOString(),prev,sources), at: x.now.toISOString(), tookMs: Date.now() - x.t0, today, regimes: x.regimes, sources, rows, counts, ids: evidenceIds(scored), rsPast };
   await kvSet(INTEL_KEY, out, TTL_S).catch(() => undefined);
   return out;
 }

@@ -20,7 +20,8 @@ const css=`
 .test-desk .td-scroll table{border-collapse:collapse;font-size:13px;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
 .test-desk .td-scroll :is(th,td){padding:7px 10px;text-align:right;border-bottom:1px solid var(--mc-border-2,#899aae44)}
 .test-desk .td-scroll th{position:sticky;top:0;background:var(--mc-bg-1,#fafbfc);z-index:1}
-.test-desk .td-scroll :is(th,td):first-child{text-align:left}
+.test-desk .td-scroll :is(th,td):first-child{text-align:left;position:sticky;left:0;background:var(--mc-bg-1,#fafbfc);z-index:1}
+.test-desk .td-scroll th:first-child{z-index:2}
 .test-desk .td-scroll tbody tr:hover{background:#6596c618}
 .test-desk a{color:var(--mc-cyan,inherit);text-decoration:underline}
 .test-desk .td-warning{border-inline-start:3px solid #d88a23;padding-left:9px}
@@ -65,7 +66,7 @@ export function BridgeDesk({rows,show,at}:{rows:ListItem[];show:(t:string)=>void
  };
  const list=base.filter(filters[filter]).sort((a,b)=>a.b.cushion-b.b.cushion||a.r.t.localeCompare(b.r.t));
  const pick=list.find(x=>x.r.t===selected)??list[0];
- return <Desk title={<>Earnings durability · {base.filter(x=>x.b.fragile).length} lose operating growth at −{shock} pp · {base.length}/{rows.length} comparable</>}>
+ return <Desk title={<>Earnings durability · At risk under −{shock} pp · {base.filter(x=>x.b.fragile).length} · {base.length}/{rows.length} comparable</>}>
   <small>Results book · {at} · Current filters · Stress scenario at unchanged sales. Sorted by margin headroom over flat YoY operating profit, weakest first.</small>
   <div className="td-controls"><Choices label="Margin stress" options={[0.5,1,2,3,5]} suffix=" pp" value={shock} change={setShock}/>
    {Object.entries(filters).map(([k,test])=><button key={k} aria-pressed={filter===k} onClick={()=>{setFilter(k);more(15);select('')}}>{k} · {base.filter(test).length}</button>)}

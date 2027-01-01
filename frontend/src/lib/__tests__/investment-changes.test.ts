@@ -48,3 +48,32 @@ test('Compare growth in percentage points on matching periods and hold back prof
  assert.equal(comparePrints(first,{...second,turn:'profit'}).pat,null);
  assert.equal(comparePrints(first,{...second,eg:undefined}).eps,null);
 });
+import {scanPrint} from '../earnings-lens';
+test('A smaller loss is not growing profit and a stale or estimated quarter is not confirmation',()=>{
+ const scan={symbol:'A',period:'Sep 2026',reportType:'Standalone',grade:'GOOD',revenueYoY:-3,patYoY:50,epsYoY:50,isBanking:false,pe:null,dataQuality:'FULL',
+   quarters:[{period:'Sep 2026',pat:-5,eps:-1},{period:'Sep 2025',pat:-10,eps:-2}]} as const;
+ const c={...scan,quarters:[...scan.quarters]};
+ assert.equal(scanPrint(c).turn,'loss');
+ assert.equal(scanPrint(c).pg,undefined);
+ assert.equal(earningsLens(scanPrint(c)).lane,'watch');
+ assert.equal(scanPrint({...c,quarters:[{...c.quarters[0],pat:4},c.quarters[1]]}).turn,'profit');
+ assert.equal(scanPrint({...c,period:''}).q,undefined);
+ for(const patch of [{dataAge:'stale'},{dataStatus:'ESTIMATED'},{dataAge:'missing'}] as const)
+   assert.equal(earningsLens(scanPrint({...c,...patch})).lane,'missing');
+});
+test('Stale or failed feeds cannot make an earlier block look cleared',()=>{
+ for(const bad of ['stale','failed']){
+  const delta=compareBuilds([a],now,{at:then,rows:[b],sources:[{state:'ok'}]},[{state:bad}])!;
+  assert.equal(delta.after,1);
+  assert.equal(changeFlags(a,delta.moves[a.key]).ready,false);
+  assert.equal(delta.moves[a.key].uncertain,true);
+ }
+});
+test('Exclusions and additional blocks remain visible in change history',()=>{
+ const rejected={...b,list:'REJECTED' as const,vetoes:[]};
+ const m=compareBuilds([rejected],now,{at:then,rows:[b]})!.moves[b.key];
+ assert.equal(m.cleared,false);
+ assert.equal(changeFlags(rejected,m).risk,true);
+ const moved=compareBuilds([{...b,vetoes:['Event','Stage']}],now,{at:then,rows:[b]})!;
+ assert.equal(moved.moves[b.key].reason,'Stage');
+});

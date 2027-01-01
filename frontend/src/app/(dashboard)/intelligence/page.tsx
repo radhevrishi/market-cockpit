@@ -136,11 +136,12 @@ export default function IntelligencePage() {
           <details data-testid="idea-changes" style={{marginTop:10,fontSize:13,lineHeight:1.6,color:C.text2}}>
             <summary style={{cursor:'pointer',fontWeight:700}}>What changed since the previous ranking{changes ? ' · '+match('any').length+' changes in view' : ''}</summary>
             {changes ? <>
+              {changes.before!=null&&<div style={{color:C.amber}}>Stale or failed feeds · {changes.before} before, {changes.after} now. Newly ready is withheld. Check source coverage before interpreting changes.</div>}
               <div>Compared with {new Date(changes.at).toLocaleString()} · {changes.matched} matched across both markets.
                 Filters below respect the lists above. A missing signal can reflect changed coverage. Check the source dates before acting.</div>
               <div style={{display:'flex',flexWrap:'wrap',gap:6,marginBlock:6}}>
                 {([['ready','Newly ready'],['risk','Lost support or blocked'],['broader','Added evidence families'],['any','All changes']] as const).map(([k,label])=>
-                  <button key={k} aria-pressed={focus===k} onClick={()=>setFocus(focus===k?null:k)} style={chip(focus===k)}>{label} · {match(k).length}</button>)}
+                  <button key={k} aria-pressed={focus===k} disabled={k==='ready'&&changes.before!=null&&focus!==k} onClick={()=>setFocus(focus===k?null:k)} style={chip(focus===k)}>{label} · {k==='ready'&&changes.before!=null?'—':match(k).length}</button>)}
               </div>
             </> : <div>A comparison needs two saved rankings. It appears automatically after the next comparable build.</div>}
           </details>
@@ -284,8 +285,8 @@ function MoveLine({row,move}:{row:IntelRow;move:Movement}) {
   const info = [
     move.from!==row.list && move.from+' → '+row.list,
     move.score!==row.score && 'Score '+move.score+' → '+row.score,
-    move.newBlock && 'New block · '+row.vetoes[0],
-    move.cleared && 'Previous blocks cleared',
+    move.newBlock && 'New block · '+move.reason,
+    move.cleared && (move.uncertain?'Block no longer reported · verify coverage':'Previous blocks cleared'),
     move.gained.length>0 && 'Added '+move.gained.map(f=>FAMILY_WORD[f]).join(', '),
     move.lost.length>0 && 'No longer shown · '+move.lost.map(f=>FAMILY_WORD[f]).join(', '),
   ].filter(Boolean);

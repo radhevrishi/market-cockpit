@@ -42,3 +42,23 @@ export function comparePrints(a:Print,b:Print) {
   return {match,sales:delta(a.sg,b.sg),pat:a.turn||b.turn?null:delta(a.pg,b.pg),
     eps:a.turn||b.turn?null:delta(a.eg,b.eg)};
 }
+
+type ScanInput = Pick<import('../app/(dashboard)/earnings/types').EarningsScanCard,
+ 'symbol'|'period'|'reportType'|'grade'|'revenueYoY'|'patYoY'|'epsYoY'|'isBanking'|'pe'|'dataAge'|'dataQuality'|'dataStatus'> &
+ {quarters: {period:string;pat:number;eps:number}[]};
+export function scanPrint(c:ScanInput):Print {
+ const period=c.period?.trim();
+ const m=/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (20\d\d)$/.exec(period);
+ const now=c.quarters?.find(r=>r.period===period);
+ const prior=m?c.quarters?.find(r=>r.period===m[1]+' '+(Number(m[2])-1)):undefined;
+ const base={t:c.symbol, q:m?[period,c.reportType].filter(Boolean).join(' · '):undefined};
+ if(!m||!now||c.dataQuality==='PRICE_ONLY'||c.dataAge==='stale'||c.dataAge==='missing'||
+   c.dataStatus==='MISSING'||c.dataStatus==='ESTIMATED')return base;
+ const pat=now.pat, prev=prior?.pat;
+ const turn=known(pat)&&pat<0?(known(prev)&&prev>=0?'toloss':'loss'):
+    known(prev)&&prev<0&&known(pat)&&pat>0?'profit':undefined;
+ return {...base,tier:c.grade,fin:c.isBanking,pe:c.pe??undefined,turn,
+   sg:c.revenueYoY??undefined,
+   pg:known(prev)&&prev>0&&known(pat)&&pat>=0?c.patYoY??undefined:undefined,
+   eg:known(prior?.eps)&&prior.eps>0&&known(now.eps)?c.epsYoY??undefined:undefined};
+}

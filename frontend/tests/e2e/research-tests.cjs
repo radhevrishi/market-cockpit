@@ -61,6 +61,14 @@ const {chromium}=require('playwright-core'),es=require('esbuild'),assert=require
   await changes.getByLabel('Event window').selectOption('30');
   await button(changes,/Full quarter after/);
   await shot(changes,'event-proof');
+  if(width===390)for(const box of [changes,bets]){
+   const pinned=await box.locator('.td-scroll').evaluate(scroller=>{
+    const ticker=scroller.querySelector('td'),x=ticker.getBoundingClientRect().left;
+    scroller.scrollLeft=100;
+    return scroller.scrollLeft>0&&Math.abs(ticker.getBoundingClientRect().left-x)<2;
+   });
+   assert.ok(pinned,'issuer stays in view on horizontal scroll');
+  }
   await changes.getByLabel('Evidence market').selectOption('US');
   await changes.getByText(/No events/).waitFor();
   await p.evaluate(()=>window.fail=true);await button(changes,/Refresh evidence/);await changes.getByRole('alert').waitFor();

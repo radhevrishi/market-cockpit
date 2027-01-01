@@ -46,7 +46,7 @@ function Checks({initial}:{initial:string}){
   const allowed=scope&&new Set(scope.symbols);
   const bySymbol=new Map(data.book.rows.filter(r=>typeof r?.t==='string'&&r.t).map(r=>[r.t.toUpperCase(),r]));
   const rows=data.events.items.filter(e=>e?.market===market&&typeof e.ticker==='string'&&typeof e.headline==='string'&&
-   typeof e.sessionDate==='string'&&(!e.quote||typeof e.quote==='string')&&
+   typeof e.sessionDate==='string'&&[e.eventDate,e.quote,e.whatChanged,e.sourceUrl].every(v=>v==null||typeof v==='string')&&
    typeof e.kind==='string'&&Object.prototype.hasOwnProperty.call(next,e.kind)&&(!allowed||allowed.has(e.ticker.toUpperCase())));
   return developments(rows).reverse().map(e=>{
    const x=e.report,r=bySymbol.get(x.ticker.toUpperCase());

@@ -25,10 +25,10 @@ function ScoreHeader({brief:b,source:d,latest}:{brief:IssuerBrief;source:BriefSo
     </button>}
   </div>
   {expanded&&<section aria-label="Concall score breakdown" className="rd-score-panel">
-    {score?<><b>{score.earned} earned · {score.assessed-score.earned} assessed points missed · {100-score.assessed} unassessed</b>
+    {score?<><b>{score.earned} earned · {score.assessed-score.earned} points not earned · {100-score.assessed} unassessed</b>
       {!!score.risks.length&&<div style={{color:'var(--mc-warn)'}}>Review · {score.risks.join(' · ')}</div>}
       {score.factors.map(f=><details key={f.name}>
-       <summary><strong>{f.name}</strong> · {f.available?f.points+' / '+f.available:'Unassessed'} <small>of {f.max} possible</small></summary>
+       <summary><strong>{f.name}</strong> · {f.available?f.points+' / '+f.available:'Unassessed'} <small>· {f.max} possible</small></summary>
        {f.notes.map((note,i)=><div key={i}>{highlight(note)}</div>)}
        {f.available<f.max&&<div>{f.max-f.available} points lack comparable evidence.</div>}
       </details>)}

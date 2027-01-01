@@ -21,7 +21,7 @@ const mocks = {
     jsx: 'automatic',
     write: false,
     alias: { '@': F + '/src' },
-    define: { 'process.env.NODE_ENV': '"production"' },
+    define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
     outfile: 'main.js',
     plugins: [
       {
@@ -123,6 +123,7 @@ const mocks = {
         await (f.path.endsWith('.js')
           ? p.addScriptTag({ content: f.text })
           : p.addStyleTag({ content: f.text }));
+      await p.getByText('Book totals, cash and benchmarks', {exact:true}).click();
       const panel = p.getByRole('region', { name: 'Portfolio benchmarks' });
       await panel.getByText('Open holdings vs NSE indices').waitFor();
       if (n === 1) {
