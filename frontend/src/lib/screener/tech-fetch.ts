@@ -1,5 +1,6 @@
 import { jCurvePrices, type JCurvePrices } from './j-curve';
 import { coversListing, earlyEmaFields, latestRecord, recordIsFresh, TREND_SCREENS_VERSION, type RecordHigh } from './fresh-trends';
+import { barsFromDate, buildIpoCross, ipoHistoryDays, listingDate, type IpoCache } from './ipo-cross-build';
 import { lastCompletedSession } from '../exchange-calendar';
 import { MYB_RULES, multiyearBase, type MultiyearBase } from './multiyear-base';
 import { maFigures, type MaFigures } from './ma-screen';
@@ -40,7 +41,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** zzz983 — `pat` / `patAt` / `patV`: the chart patterns read from the same bars (lib/screener/pine.ts), kept with the figures. */
 /** zzz993 — `scan` (MC-02 status / quality), `scanPx` / `scanAt` / `scanSrc` / `scanEx` (MC-01: the close, date, source and Yahoo
  *  exchange of the bars every figure and pattern here was worked out from); `patW` / `patM` / `scanW` / `scanM` for weekly / monthly. */
-export type TechStored = TechFigures & {
+export type TechStored = TechFigures & IpoCache & {
   jCurve?: JCurvePrices | null;
   ath?: RecordHigh;
   earlyEma?: ReturnType<typeof earlyEmaFields>;
@@ -130,6 +131,8 @@ export async function refreshTech(opts: {
   ern?: (t: string) => ResultsDate | null;
   jCurveFiling?: (t: string) => string | null;
   athEligible?: (t: string) => boolean;
+  listing?: (t: string) => string | undefined;
+  ipoYear?: (t: string) => number | null | undefined;
 }): Promise<Map<string, TechStored>> {
   const key = `screener-tech:${opts.market}`;
   const store = new Map<string, TechStored>();
@@ -156,9 +159,16 @@ export async function refreshTech(opts: {
     const want = Math.floor(Date.parse(`${r.date.slice(0, 10)}T00:00:00Z`) / DAYMS);
     return s.avwapErnR !== want;
   };
+  const batchSession = lastCompletedSession(opts.market, new Date());
+  // Backfill older snapshots after regularly due prices. If a refresh read a live bar
+  // earlier today, the finished session still needs one closing read.
+  const ipoDue = (t: string, s: TechStored) => {
+    const listed = opts.listing?.(t);
+    return !s.ipoCross || (s.d === batchSession && s.ipoCross.session < batchSession) || (!!listed && listed !== s.ipoListed);
+  };
   const firstDueT = (t: string) => { const s = store.get(t); return opts.due(s) || (!!s && s.patV !== PATTERN_SCAN_VERSION) || ernChanged(t, s); };
   const rank = (t: string) => (firstDueT(t) ? 0 : 1);
-  const due = opts.tickers.filter((t) => { const s = store.get(t); return firstDueT(t) || (!!s && (s.setV !== SETUP_VERSION || s.accV !== ACC_VERSION || s.figV !== TECH_FIGURES_VERSION || s.rslV !== RSL_VERSION || s.sesVer !== STRONG_CLOSE_VERSION || s.shV !== STRONG_HISTORY_VERSION || s.sxV !== SELL_HISTORY_VERSION || (opts.athEligible && s.trendsV !== TREND_SCREENS_VERSION) || (opts.market === 'IN' && s.adjV !== IN_ADJ_VERSION) || (s as any).ctrV !== CONTRACTION_VERSION)); })   // zzz1337: VCP score
+  const due = opts.tickers.filter((t) => { const s = store.get(t); return firstDueT(t) || (!!s && (ipoDue(t, s) || s.setV !== SETUP_VERSION || s.accV !== ACC_VERSION || s.figV !== TECH_FIGURES_VERSION || s.rslV !== RSL_VERSION || s.sesVer !== STRONG_CLOSE_VERSION || s.shV !== STRONG_HISTORY_VERSION || s.sxV !== SELL_HISTORY_VERSION || (opts.athEligible && s.trendsV !== TREND_SCREENS_VERSION) || (opts.market === 'IN' && s.adjV !== IN_ADJ_VERSION) || (s as any).ctrV !== CONTRACTION_VERSION)); })   // zzz1337: VCP score
     .sort((a, b) => rank(a) - rank(b) || (store.get(a)?.d || '').localeCompare(store.get(b)?.d || ''));
   if (!due.length) return store;
   const nseOf = opts.nse ? await opts.nse() : null;
@@ -199,26 +209,41 @@ export async function refreshTech(opts: {
   const worker = async () => {
     while (i < due.length && !stopped && Date.now() - t0 < opts.budgetMs) {
       const t = due[i++];
-      const r = await yahooDaily(opts.symbolOf(t));
+      const oldTech = store.get(t);
+      const official = opts.listing?.(t) ?? oldTech?.ipoListed;
+      const symbol = opts.symbolOf(t);
+      const requested = ipoHistoryDays(opts.market, batchSession, HISTORY_DAYS, oldTech, official);
+      const wide = requested > HISTORY_DAYS;
+      const r = await yahooDaily(symbol, requested);
       if ('j' in r) {
         streak = 0;
+        const meta = r.j?.chart?.result?.[0]?.meta;
+        if (String(meta?.symbol ?? '').toUpperCase() !== symbol.toUpperCase() || meta?.dataGranularity !== '1d') { miss++; continue; }
         const got = barsFromYahoo(r.j);
         if (got) {
           const keptDay = opts.market === 'US' ? got.quoteBar ?? store.get(t)?.qb : undefined;
           got.bars = restoreQuoteBar(got.bars, keptDay);
           const merged = nseOf ? overlayNse(got.bars, nseOf(t)) : got.bars;
           const adj = opts.market === 'IN' ? adjustIndiaGapsDaily(merged) : null;   // zzz1336
-          const bars = adj ? adj.bars : merged;
+          // Never feed an extended listing history into legacy period indicators.
+          const all = adj ? adj.bars : merged;
+          const bars = wide ? barsFromDate(all, addDays(histFrom, 1)) : all;
+          if (!bars.d.length) { miss++; continue; }
           // zzz1003 — `market` + `now`: the daily scan reads completed sessions (the market clock confirms Yahoo's own `partial`)
           changed.add(t);
           const observedAt = new Date();
           const entry = techEntry(bars, got.firstTrade, got.partial, bench,
             { src: nseOf ? 'yahoo+nse-bhav' : 'yahoo', ex: got.exchange, market: opts.market, now: observedAt, ern: opts.ern?.(t) ?? null, histFrom });
           const session = lastCompletedSession(opts.market, observedAt);
+          const anchor = listingDate(opts.market, official, got.firstTrade, opts.ipoYear?.(t));
+          const ipo = got.partial && all.d[all.d.length - 1] <= session
+            ? { ipoCross: { session, state: 'incomplete' as const } }
+            : buildIpoCross(all, opts.market, session, anchor, oldTech, wide);
           let ath: RecordHigh | null = null;
           if (opts.athEligible?.(t) && entry.scan?.asOf === session) {
             const recentHigh = latestRecord(bars, session);
             if (coversListing(bars, got.firstTrade)) ath = recentHigh;
+            else if (wide && coversListing(all, got.firstTrade)) ath = latestRecord(all, session);
             else if (recordIsFresh(recentHigh) && got.firstTrade != null && extendedReads < 60 && Date.now() - t0 < opts.budgetMs - 20_000) {
               const old = store.get(t)?.ath;
               const oldClose = old && bars.c[bars.d.indexOf(old.session)];
@@ -254,7 +279,7 @@ export async function refreshTech(opts: {
             // zzz1416 — the owner's sell rule replayed over the same bars
             try { sh = { ...sh, ...sellHistory(doneBars, opts.market, benchDaily) }; } catch { sh.sxV = SELL_HISTORY_VERSION; }
           }
-          store.set(t, { ...entry, ...sh, ...(keptDay && got.bars.d[got.bars.d.length - 1] <= addDays(keptDay[0], 7) ? { qb: keptDay } : {}), ...(opts.athEligible ? { trendsV: TREND_SCREENS_VERSION, ...(ath ? { ath } : {}), jCurve, earlyEma, ...(myb !== undefined ? { myb } : {}), ma } : {}), figV: TECH_FIGURES_VERSION, ...(adj ? { adjV: IN_ADJ_VERSION, adjD: adj.adjusted } : {}),
+          store.set(t, { ...entry, ...ipo, ...sh, ...(keptDay && got.bars.d[got.bars.d.length - 1] <= addDays(keptDay[0], 7) ? { qb: keptDay } : {}), ...(opts.athEligible ? { trendsV: TREND_SCREENS_VERSION, ...(ath ? { ath } : {}), jCurve, earlyEma, ...(myb !== undefined ? { myb } : {}), ma } : {}), figV: TECH_FIGURES_VERSION, ...(adj ? { adjV: IN_ADJ_VERSION, adjD: wide ? adj.adjusted.filter(d => d > bars.d[0]) : adj.adjusted } : {}),
             // zzz1310e — RS line vs the index + past RS scores; version stamped only when the index was read (else re-read later)
             ...rsLineFigures(bars, benchDaily), ...(benchDaily?.size ? { rslV: RSL_VERSION } : {}) });   // price figures + chart patterns from the same bars
           ok++;
