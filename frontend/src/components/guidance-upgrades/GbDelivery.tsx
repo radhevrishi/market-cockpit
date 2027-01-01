@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { R, tint } from './gu-tokens';
-import type { DeliveryLine, GbDelivery, GrowthHurdle } from '@/lib/guidance-board/delivery';
+import type { DeliveryLine, GbDelivery, GrowthHurdle, RevenueScenario } from '@/lib/guidance-board/delivery';
 
 const num=(n:number)=>n.toLocaleString('en-IN',{maximumFractionDigits:4});
 function display(v:number,unit:string){
@@ -72,9 +72,42 @@ function Hurdle({h}:{h:GrowthHurdle}){
     </details>
   </section>;
 }
-export function GbDeliveryPanel({delivery:d,recordId}:{delivery?:GbDelivery;recordId?:string}){
+function Scenario({s}:{s:RevenueScenario}){
+  const money=(n:number)=>display(Number(n.toFixed(2)),s.unit);
+  const mid=s.remaining>0?signed(s.requiredGrowth,'%')+' YoY':'Midpoint reached';
+  const label=s.quarters===2?'H2':s.quarters===3?'Q4':'Q2–Q4';
+  const lo=Math.max(0,s.low-s.ytd),hi=Math.max(0,s.high-s.ytd);
+  const rates=s.implied.map(x=>signed(x,'%'));
+  return <section style={{padding:'12px 0',borderTop:'1px solid '+R.border,fontSize:13,lineHeight:1.55}}>
+    <strong style={{fontSize:15}}>{s.period} revenue scenario · Unscored</strong>
+    <div>{s.assumption}</div>
+    <div style={{margin:'8px 0'}}><strong>{label} needs {money(s.remaining)} · {mid}</strong> to reach the midpoint, versus {money(s.previous)} in the same period last year.</div>
+    <div>{s.priorYear} {s.scope} sales {money(s.priorSales)} → {s.period} scenario {money(s.low)}{s.high!==s.low&&' – '+money(s.high)}</div>
+    <div>Implied full-year growth · {rates[0]}{rates[1]!==rates[0]&&' to '+rates[1]}</div>
+    <div>Through {s.through} · {money(s.ytd)} reported · {signed(s.currentGrowth,'%')} YoY</div>
+    <div>Remaining sales for the lower and upper targets · {money(lo)} – {money(hi)}</div>
+    <div style={{color:R.dim,marginTop:5}}>
+      {s.url?<a href={s.url} target="_blank" rel="noopener noreferrer" style={{color:R.cyan}}>{s.source} ↗</a>:s.source}
+      {' · '}Checked {s.asOf}. The calculation does not establish delivery or affect rankings.
+    </div>
+  </section>;
+}
+
+export function GbDeliveryPanel({delivery:d,recordId,part}:{delivery?:GbDelivery;recordId?:string;part?:'execution'|'history'}){
+  if(part==='history')return <Credibility delivery={d}/>;
   const hurdle=recordId&&d?.hurdles?.[recordId];
-  return <>{hurdle&&<Hurdle h={hurdle}/>}<Credibility delivery={d}/></>;
+  const scenario=recordId&&d?.scenarios?.[recordId];
+  const calls=recordId?d?.priorCalls?.[recordId]:undefined;
+  return <>{hurdle?<Hurdle h={hurdle}/>:scenario?<Scenario s={scenario}/>:null}
+    {!!calls?.length&&<section style={{padding:'12px 0',borderTop:'1px solid '+R.border,fontSize:13,lineHeight:1.55}}>
+      <strong>Earlier commitments discussed in this call · Unscored</strong>
+      {calls.map(x=><div key={x.prior+x.text} style={{paddingTop:7}}>
+        <div><a href={x.prior} target="_blank" rel="noopener noreferrer" style={{color:R.cyan}}>Original · {x.day} ↗</a> {x.text}</div>
+        <div><a href={x.update} target="_blank" rel="noopener noreferrer" style={{color:R.cyan}}>Update · {x.filed} ↗</a> {x.progress}</div>
+      </div>)}
+      <small style={{color:R.dim}}>Check the full {calls[0].period} disclosures before judging delivery.</small>
+    </section>}
+    {part!=='execution'&&<Credibility delivery={d}/>}</>;
 }
 function Credibility({delivery:d}:{delivery?:GbDelivery}){
   if(!d?.timeline.length)return <div style={{color:R.dim,lineHeight:1.5}}><strong>Management credibility · Unscored</strong><br/>No verified target and result for the same period and measure. A guidance revision alone earns no delivery credit.</div>;

@@ -13,6 +13,8 @@ export interface GbDelivery extends DeliveryStats {
   history?:ReturnType<typeof operatingHistory>;
   operational?:DeliveryStats;
   hurdles?:Record<string,GrowthHurdle>;
+  scenarios?:Record<string,RevenueScenario>;
+  priorCalls?:Record<string,{period:string;text:string;day:string;prior:string;progress:string;filed:string;update:string}[]>;
   timeline: DeliveryLine[];
   bases: Record<string,DeliveryBase>;
 }
@@ -119,6 +121,9 @@ function seriesMatch(c:GbChange,f:DeliveryFacts){
   if(!['GAAP','REPORTED','UNSTATED'].includes(c.basis??'')||f.market==='US'&&c.basis==='UNSTATED')return null;
   if(c.pct&&!c.yoy||!c.pct&&c.m==='REVENUE_GROWTH')return null;
   if(/\b(organic|constant.currency|segment|domestic|export\w*|pro.forma|adjusted|non.gaap|cagr|qoq|run.rate|at least|more than|up to|less than|around|approximately|exclud\w*|subsidiar\w*)\b/i.test(c.quote??''))return null;
+  return observedSeries(c,f);
+}
+function observedSeries(c:GbChange,f:DeliveryFacts){
   const fy=fiscal(c.per,f),factor=scale(c,f.market);
   if(!fy?.series||!Array.isArray(fy.series.labels)||!factor)return null;
   const s=fy.series,arr=c.m==='NET_PROFIT'?s.pat:s.sales;
@@ -180,8 +185,69 @@ function growthHurdle(c:GbChange,f:DeliveryFacts,x:NonNullable<ReturnType<typeof
     historicalShare,seasons:prior.length,peak,rating};
 }
 
-export function recordsDelivery(records:readonly GbRecord[],f:DeliveryFacts,today:string):{bases:GbDelivery['bases'];lines:DeliveryLine[];hurdles?:Record<string,GrowthHurdle>} {
-  const bases:GbDelivery['bases']={}, lines:DeliveryLine[]=[],hurdles:Record<string,GrowthHurdle>={};
+// A stated full-year *growth* range does not, by itself, identify a YoY
+// denominator. This helper returns only the published range, never a base.
+const incompatible = /\b(?:organic|constant[- ]currenc\w*|constant fx|cc|segment|vertical|acquisition|merger|net of|underlying|domestic|export\w*|pro[- ]forma|adjusted|non[- ]gaap|cagr|qoq|run[- ]rate|at least|more than|up to|less than|around|approximately|roughly|about|over \d|exclud\w*|includ\w*|subsidiar\w*|quarterly|q[1-4]|h[12]|half[- ]year|per unit|volume|if|unless|subject to|may|could|aim|aspir\w*|potential|withdraw\w*|contingent)\b|[+~≈<>≤≥?]/i;
+function plainAnnual(c:GbChange) {
+  if(c.review||!year(c.per)||!['UNSTATED','REPORTED','GAAP'].includes(c.basis??'UNSTATED')||
+    c.scope==='segment'||!c.quote||incompatible.test(c.quote)||!c.a.every(finite)||c.a[1]<c.a[0])return false;
+  const years=new Set(Array.from(c.quote.matchAll(/\b(?:FY|fiscal(?: year)?)[ '’]*(?:20)?(\d\d)\b/gi),m=>'FY'+m[1]));
+  return years.size===1&&years.has(c.per)&&/\b(?:revenue|sales|turnover|top[- ]line)\b/i.test(c.quote);
+}
+export function annualGrowthRange(c?:GbChange):[number,number]|null {
+  if(!c||!c.pct||c.u!=='%'||c.m!=='REVENUE_GROWTH'||!plainAnnual(c)||
+    !/\b(?:(?:revenue|sales|turnover|top[- ]line) growth|growth in (?:revenue|sales|turnover))\b/i.test(c.quote!)||
+    c.a[0]<=-100)return null;
+  const rates=Array.from(c.quote!.matchAll(/\b(\d+(?:\.\d+)?)\s*%/g),m=>Number(m[1]));
+  return c.a.every(n=>rates.includes(n))?[...c.a]:null;
+}
+
+export type RevenueScenario = GrowthHurdle & {
+  priorYear:string; priorSales:number; assumption:string; implied:[number,number];
+};
+
+// A company may disclose an annual amount AND rounded growth without
+// identifying the accounting scope. Require both endpoints to reconcile
+// to the same previous FY. This still does not prove reporting scope.
+function confirmsAmount(c:GbChange,last:number,factor:number) {
+  if(c.m!=='REVENUE'||c.pct||!c.quote||c.a[0]<=0||c.a[0]===c.a[1])return false;
+  const q=c.quote.replace(/,/g,'');
+  const amounts=Array.from(q.matchAll(/\b(\d+(?:\.\d+)?)\b/g),m=>Number(m[1]));
+  if(!c.a.every(n=>amounts.includes(n)))return false;
+  const rate=/(?:growth of\s+|Revenue\s*\([^)]*YoY growth\)\s*\()(\d+(?:\.\d+)?)\s*%\s*(?:to|[-–—])\s*(\d+(?:\.\d+)?)\s*%\s*(?:over the year|YoY growth|year[- ]on[- ]year)/gi;
+  const pairs=[...q.matchAll(rate)];
+  if(pairs.length!==1||/\b(?:EBITDA?|profit|margin|debt|capex|PAT|PBT)\b/i.test(q.slice(0,pairs[0].index)))return false;
+  return c.a.every((a,i)=>{
+    const text=pairs[0][i+1],step=10**(text.split('.')[1]?.length??0);
+    return Math.round((a*factor/last-1)*100*step)===Math.round(Number(text)*step);
+  });
+}
+
+// Model only the arithmetic of an explicit full-year revision in a primary
+// disclosure. This separate channel never feeds an outcome or scoring base.
+function annualScenario(r:GbRecord,c:GbChange,f:DeliveryFacts,today:string):RevenueScenario|null {
+  if(f.market!=='IN'||r.src.primary!==true||r.review?.length||r.k!=='RAISE'||!c.b||!plainAnnual(c)||
+    !link(f.url)||f.asOf<r.d||!['REVENUE','REVENUE_GROWTH'].includes(c.m))return null;
+  if(!c.b.every(finite)||c.b[0]>c.b[1]||c.a[0]<c.b[0]||c.a[1]<c.b[1]||
+    c.a[0]+c.a[1]<=c.b[0]+c.b[1])return null;
+  const unspecified=!c.scope||c.scope==='unspecified';
+  if(unspecified?f.scope!=='consolidated':c.scope!==f.scope)return null;
+  if(c.pct&&!annualGrowthRange(c))return null;
+  const x=observedSeries(c,f);
+  if(!x||!finite(x.last)||x.last<=0||r.d>=x.fy.end||(!c.pct&&!confirmsAmount(c,x.last,x.factor)))return null;
+  const h=growthHurdle(c,f,x,today);
+  if(!h)return null;
+  const assumptions:string[]=[];
+  if(unspecified)assumptions.push('The disclosure does not specify reporting scope. This calculation assumes consolidated sales.');
+  if(c.pct&&!c.yoy)assumptions.push('The growth comparison is unstated. This calculation uses the previous fiscal year.');
+  if(!c.pct)assumptions.push('Both endpoints match the published growth range after rounding.');
+  if(!assumptions.length)return null;
+  return {...h,rating:null,priorYear:'FY'+String(x.fy.y-1).slice(-2),priorSales:x.last,
+    assumption:assumptions.join(' '),implied:[100*(h.low/x.last-1),100*(h.high/x.last-1)]};
+}
+
+export function recordsDelivery(records:readonly GbRecord[],f:DeliveryFacts,today:string):{bases:GbDelivery['bases'];lines:DeliveryLine[];hurdles?:Record<string,GrowthHurdle>;scenarios?:Record<string,RevenueScenario>} {
+  const bases:GbDelivery['bases']={}, lines:DeliveryLine[]=[],hurdles:Record<string,GrowthHurdle>={},scenarios:Record<string,RevenueScenario>={};
   if(!iso(f.asOf)||f.asOf>today)return {bases,lines};
   for(const r of records){
     if(r.t!==f.ticker||r.m!==f.market||!iso(r.d)||r.d>today||r.k==='UNSURE'||!link(r.src.u))continue;
@@ -205,8 +271,15 @@ export function recordsDelivery(records:readonly GbRecord[],f:DeliveryFacts,toda
         quote:c.quote,resultUrl:f.url,source:f.source,dated:'observed',low,high,actual,verdict:verdict(low,high,actual,f.market==='US')});
     });
     if(candidates.length===1)hurdles[r.id]=candidates[0];
+    if(!candidates.length&&f.market==='IN'){
+      const sales=r.ch.filter(c=>c.m==='REVENUE'||c.m==='REVENUE_GROWTH');
+      if(sales.length===1){
+        const h=annualScenario(r,sales[0],f,today);
+        if(h)scenarios[r.id]=h;
+      }
+    }
   }
-  return Object.keys(hurdles).length?{bases,lines,hurdles}:{bases,lines};
+  return {bases,lines,...(Object.keys(hurdles).length?{hurdles}:{}),...(Object.keys(scenarios).length?{scenarios}:{})};
 
 }
 

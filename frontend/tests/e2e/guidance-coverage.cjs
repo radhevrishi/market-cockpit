@@ -20,6 +20,10 @@ function fixture(){
     ch:[{name:'Sales',per:'FY27',b:r.hasPair?[100,100]:null,a:[110,110],cur:'₹',u:'Cr',pct:false,review:r.k==='UNSURE'?r.reason:undefined}],
     research:{expired:r.status==='expired',score:r.score,confidence:'Low',known:64,revision:10},
   }));
+  if(!process.env.MC_GUIDANCE_FIXTURE){
+    rows[0].ch=[{name:'Sales growth',m:'REVENUE_GROWTH',per:'FY27',pct:true,yoy:true,b:[12,14],a:[15,17],cur:'',u:'%',d:3}];
+    rows[1].ch.push({name:'EBITDA margin',m:'OP_MARGIN',per:'FY27',pct:true,b:[16,16],a:[16.5,16.5],cur:'',u:'%',d:0.5});
+  }
   const us={...rows[0],m:'US',t:'OTHER',n:'Second market',src:{u:null},k:'CUT',newer:null};
   return {rows:[...rows,us],packs:['IN','US'].map(market=>({market,builtAt:'2027-01-01T14:00:00Z',sourceAt:'2027-01-01T12:00:00Z'})),err:{},busy:false};
 }
@@ -30,7 +34,6 @@ async function run(){
     './GuForensic':'export const useGuForensic=()=>()=>null,GuForensicChip=()=>null',
     './GuBoardDetail':'export const GuBoardDetail=({r})=>r.n',
     './GuBoardStudy':'export const GuBoardStudy=()=>null',
-    './GbFilings':'export const GbFilings=()=>null',
     './BoardScores':'export const DecisionText=()=>null,Num=()=>null,PeerText=()=>null',
     '@/components/rotation/bits':'export const saveFile=()=>{}',
   };
@@ -105,7 +108,40 @@ async function run(){
       await button('Include other guidance types').click();
       await button('Upgrades 6').click();
       assert.equal(await rows.count(),6);
+      const floor=p.getByLabel('Minimum upgrade score');
+      await floor.selectOption('75');
+      assert.equal(await rows.count(),0);
+      await p.getByText(/Highest score with other filters/).waitFor();
+      await button('Clear score filter').click();
+      assert.equal(await rows.count(),6);
+      await floor.selectOption('20');
+      assert.ok(await rows.count()>0);
+      await button('Clear score filter').click();
+      if(!process.env.MC_GUIDANCE_FIXTURE){
+        const rate=p.getByLabel('Size of the change');
+        await rate.selectOption('growth2');
+        assert.equal(await rows.count(),1);
+        assert.equal(new URL(p.url()).searchParams.get('rate'),'growth2');
+        assert.match(await rows.innerText(),/FIRM0/);
+        await rate.selectOption('margin50');
+        assert.equal(await rows.count(),1);
+        assert.match(await rows.innerText(),/Matched · EBITDA margin FY27 .*50 bp/);
+        await button(/Clear rate filter/).click();
+      }
+      const search=p.getByLabel('Search company');
+      await search.fill('avalon');
+      assert.equal(await rows.count(),0);
+      await p.getByText('Call 2026-11-13 · Filed 2026-11-19').waitFor();
+      await p.getByText('Around 30%',{exact:true}).waitFor();
+      assert.match(await p.getByRole('link',{name:/Original disclosure/}).getAttribute('href'),/#page=5/);
+      assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'filing overflow');
+      await search.fill('Company 301');
+      await button('Search all guidance in this market and period').click();
+      assert.ok(await rows.count()>0);
+      await search.fill('AVALON');
       await p.getByLabel('Market',{exact:true}).selectOption('US');
+      assert.equal(await p.getByText(/Avalon Technologies/).count(),0);
+      await search.fill('');
       await button('No source link · 1').click();
       await rows.first().click();
       await p.getByRole('dialog',{name:'Guidance research for OTHER'}).waitFor();
