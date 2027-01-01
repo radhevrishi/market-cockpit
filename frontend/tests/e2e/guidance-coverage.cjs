@@ -79,7 +79,14 @@ async function run(){
       assert.equal(await rows.count(),3);
       assert.equal(new URL(p.url()).searchParams.get('levels'),'true');
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'price filter overflow');
-      await level.uncheck();
+      const searchBox=p.getByRole('searchbox',{name:'Search company'});
+      await searchBox.fill(raised[3].t);
+      await p.getByText(/Hidden by price filter/).waitFor();
+      await p.getByText(/Close 100 · 200 EMA 100 · IPO VWAP 100/).waitFor();
+      await button('Show without price filter').click();
+      assert.equal(await level.isChecked(),false);
+      assert.equal(new URL(p.url()).searchParams.get('levels'),'false');
+      await searchBox.fill('');
       await coverage.waitFor();
       assert.equal(await rows.count(),6);
       await coverage.click();

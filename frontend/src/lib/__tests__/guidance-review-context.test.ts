@@ -35,7 +35,7 @@ test('historical context requires dated evidence and unique reading keys',()=>{
   assert.equal(new Set(entries.map(x=>x.id+x.fingerprint)).size,entries.length);
   for(const x of entries){
     assert.ok(x.day<=x.filed&&x.excerpt.length>10&&x.detail.length>20);
-    assert.ok(x.page?x.page>0:x.url.startsWith('https://thewrap.in/'));
+    assert.ok(x.page>0);
     assert.equal(new URL(x.url).protocol,'https:');
   }
 });

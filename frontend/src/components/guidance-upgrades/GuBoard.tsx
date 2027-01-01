@@ -262,6 +262,8 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
   const lookup={...GB_DEFAULT,levels:false,market:f.market,days:f.days,kind:'ALL' as const,q:f.q};
   const emptySearch=rows.length===0&&!!f.q.trim();
   const hidden=emptySearch?filterRows(all,lookup,{held:heldSet,watch,seenAt,now,danger}).length:0;
+  const searched=levels.active&&f.q.trim()?all.filter(r=>(f.market==='ALL'||r.m===f.market)&&r.t===f.q.trim().toUpperCase())
+    .filter((r,i,list)=>i===list.findIndex(x=>x.m===r.m)):[];
   const pages=Math.max(1,Math.ceil(rows.length/PAGE)),at=Math.min(page,pages-1),offset=at*PAGE;
   const shown=rows.slice(offset,offset+PAGE),selected=open?all.find(r=>recordKey(r)===open):undefined;
   const go=(next:number)=>{
@@ -399,6 +401,10 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
       'Revision compares midpoints. Guided growth shows annual targets or year-over-year rates. CC means constant currency. ≈ means approximate. Rate changes use pp and margin moves use bp.'}
       {' '}— means unavailable. <span className={styles.desktop}>J / K to move · Enter for research</span>
     </p>
+    {searched.map(r=><div key={r.m} role="status" style={{fontSize:13,overflowWrap:'anywhere'}}>
+      <strong>{r.t} · {r.m}</strong> · {levels.explain(r.m,r.t)}
+      {!levels.loading&&!levels.pass(r.m,r.t)&&<> · Hidden by price filter. <button className={styles.link} type="button" onClick={()=>levels.setEnabled(false)}>Show without price filter</button></>}
+    </div>)}
     {emptySearch&&f.market!=='US'&&<GbFilings levels={levels} query={f.q} emptySearch/>}
     {!shown.length?<div className={styles.empty}>
       {hidden>0?<>{hidden} {hidden===1?'record matches':'records match'} the search before list and price filters.{' '}

@@ -46,6 +46,18 @@ export function usePriceLevels(active:boolean,market:Market|'ALL'){
   return useMemo(()=>{
     const current=active&&data?.key===key?data:null;
     const map=new Map<string,{label:string;detail:string}>();
+    const explain=(m:Market,t:string)=>{
+      const batch=current?.sets.find(s=>s.market===m);
+      if(!batch)return current?'Price snapshot unavailable':'Checking closing prices…';
+      const row=batch.levels.find(x=>id(m,x[0])===id(m,t));
+      const known=map.get(id(m,t));
+      if(known)return known.detail;
+      if(!row||!row[1])return batch.session+' · Completed close unavailable';
+      const [,close,long,short,vwap]=row;
+      const fmt=(n:number)=>n.toLocaleString(m==='IN'?'en-IN':'en-US',{maximumFractionDigits:4});
+      return [batch.session,'Close '+fmt(close),long?'200 EMA '+fmt(long):short?'50 EMA '+fmt(short):'EMA unavailable',
+        vwap?'IPO VWAP '+fmt(vwap):'IPO VWAP unavailable'].join(' · ');
+    };
     let unknown=0;
     for(const s of current?.sets??[])for(const row of s.levels){
       const [t,close,long,short,vwap]=row;
@@ -59,7 +71,7 @@ export function usePriceLevels(active:boolean,market:Market|'ALL'){
       const detail=[s.session,'Close '+fmt(close),long?'200 EMA '+fmt(long):short?'50 EMA '+fmt(short):'',vwap?'IPO VWAP '+fmt(vwap):''].filter(Boolean).join(' · ');
       map.set(id(s.market,t),{label,detail});
     }
-    return {active,loading:active&&!current,failed:current?.failed??[],unknown,
+    return {active,explain,loading:active&&!current,failed:current?.failed??[],unknown,
       sessions:current?.sets.map(s=>s.market+' '+s.session).join(' · '),retry:()=>retry(n=>n+1),
       pass:(m:Market,t:string)=>!active||map.has(id(m,t)),read:(m:Market,t:string)=>map.get(id(m,t))};
   },[active,data,key]);
