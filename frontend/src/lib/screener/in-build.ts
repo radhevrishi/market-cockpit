@@ -34,6 +34,7 @@ import { rowPatternFields, rowScanFields, resolveInQuote, priceSourceNote, rowTv
 import type { DailyBars, NseDay } from './tech';
 import { completeNseFile } from './nse-file';
 export { completeNseFile } from './nse-file';
+import { earlierTrading, verifiedListing } from './ipo-listing-review';
 import { buildIpoCross } from './ipo-cross-build';
 import { archivedJoins, joinNsePrefix, nseIpoHistory, rollNsePrefixes, type NsePrefix, type NsePrefixes } from './ipo-nse';
 import { NSE_IPO_SPECIAL, previousIpoSession, ipoCoverageNote, type IpoCrossReading } from './ipo-cross';
@@ -384,7 +385,9 @@ export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: Bh
   const currentSession = lastCompletedSession('IN', observedAt);
   const cachedAnchor = tf?.ipoCross?.hit?.anchor ?? tf?.ipoListed;
   const existing = listed && cachedAnchor && listed !== cachedAnchor ? undefined : tf?.ipoCross;
-  const ipoCross = nseIpoCross(t, ipoHistory, currentSession, listed ?? tf?.ipoListed, prefix) ?? existing;
+  const ipoCross: IpoCrossReading | undefined = earlierTrading(t,listed ?? cachedAnchor,tf?.ipoD)
+    ? {session:currentSession,state:'noAnchor',reason:'earlier'}
+    : nseIpoCross(t, ipoHistory, currentSession, listed ?? tf?.ipoListed, prefix) ?? existing;
   const quarter = linkIndiaQuarter(f?.trendQuarter, result?.d, result?.periodEnd, marketDate('IN', observedAt));
   return {
     ...trendSnapshotFields(tf, currentSession, 'IN', close),
@@ -472,6 +475,7 @@ export async function buildInSnapshot(opts: { fundBudgetMs?: number } = {}): Pro
   // older files that lack delivery % per run
   const bhav = await loadBhav(50, notes, 3, 3);
   if (!bhav.length) return { ok: false, rows: 0, notes: [...notes, 'no NSE daily price file could be read'], ms: Date.now() - t0 };
+  for (const t of Object.keys(listings)) listings[t]=verifiedListing(t,listings[t],isins[t]);
   const latest = bhav[0];
   // the universe: listed EQ / BE companies that traded on the latest day
   const universe = Array.from(names.keys()).filter((t) => latest.px[t]).sort();

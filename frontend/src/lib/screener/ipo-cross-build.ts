@@ -155,6 +155,8 @@ export function buildIpoCross(b: DailyBars, market: ScreenMarket, session: strin
   const saveThrough = addDays(session, -8 * 365);
   let previous = out.ipoPrefix?.through ?? '', previousClose = out.ipoPrefix?.c ?? 0, previousVwap = volume ? pv / volume : 0, crossings = 0;
   let observed = previous, noTrades = 0, firstIndication = 0;
+  let priorReclaim: string | null = null;
+  let priorSession = "";
   let hit: IpoCrossEvidence | undefined;
   for (; i < b.d.length && b.d[i] <= session; i++) {
     const d = b.d[i], h = b.h[i], l = b.l[i], c = b.c[i], v = b.v[i];
@@ -194,6 +196,12 @@ export function buildIpoCross(b: DailyBars, market: ScreenMarket, session: strin
     // A mathematical tie must not become a cross through floating-point roundoff.
     const mean = pv / volume;
     const vwap = Math.abs(mean - c) <= 1e-12 * c ? c : mean;
+    // Retain a diagnostic date for rejected names. A history gap cannot
+    // establish a crossing, and the diagnostic never creates a signal.
+    if (d < from && previous && previousClose <= previousVwap && c > vwap) {
+      priorReclaim = d;
+      priorSession = previous;
+    }
     if (d >= from && previous && previousClose <= previousVwap && c > vwap) {
       if (noTrades > 31) return failed('gap');
       hit = { anchor, previous, ...(noTrades ? { idleSessions: noTrades } : {}), previousClose, previousVwap, day: d, close: c, vwap, lastClose: c, lastVwap: vwap,
@@ -206,6 +214,7 @@ export function buildIpoCross(b: DailyBars, market: ScreenMarket, session: strin
     previousVwap = vwap;
   }
   if (previous !== session || anchor === session) return failed('latest');
-  out.ipoCross = { session, state: 'checked', ...(hit ? { hit: { ...hit, lastClose: previousClose, lastVwap: previousVwap } } : {}) };
+  if (priorReclaim && previousIpoSession(market, priorReclaim) !== priorSession) priorReclaim = null;
+  out.ipoCross = { session, state: 'checked', ...(hit ? { hit: { ...hit, lastClose: previousClose, lastVwap: previousVwap } } : priorReclaim ? { priorReclaim } : {}) };
   return out;
 }

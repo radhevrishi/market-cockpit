@@ -732,7 +732,7 @@ const IN_SCREENS: Screen[] = [
     n('px', 'ge', 5), cmp('px', 'ge', 'sma21'), cmp('px', 'ge', 'sma50'), n('avgVol10', 'gt', 100_000), cap('IN', 500e6, null), n('revQYoY', 'gt', 15), n('perf1W', 'gt', 7),
     n('perf1M', 'gt', 0), cmp('sma21', 'ge', 'sma50'), n('chgOpen', 'gt', 0), near('px', 'ema10', 0, 10), n('atrP', 'gt', 3),
   ] },
-  { id: 'in-ipo-winners', name: 'IPO Winners', market: 'IN', builtIn: true, filters: [
+  { id: 'in-ipo-winners', name: 'Growth · listed within 5 years', market: 'IN', builtIn: true, filters: [
     secEx('Finance', 'Health Services', 'Health Technology'), cap('IN', 300e6, 900e9), n('revQYoY', 'gt', 20), n('emp', 'gt', 40), n('gmFY', 'gt', 20), n('de', 'lt', 1.5),
     btw('ps', 1, 80), n('gpQYoY', 'gt', 30), { kind: 'date', key: 'ipoD', op: 'pastYears', v: 5 }, n('perf5Y', 'lt', 500), cmp('sma50', 'ge', 'sma200'), n('revAYoY', 'gt', 10),
   ] },

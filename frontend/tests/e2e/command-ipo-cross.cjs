@@ -29,7 +29,7 @@ function fixture(market) {
   });
   const checked = { session, state: 'checked' };
   const rows = [
-    entry('ALREADY', checked), // Still above, but did not cross in the window.
+    entry('ALREADY', {...checked,priorReclaim:'2026-02-20'}), // Still above, but did not cross in the window.
     entry('ALWAYSUP', { ...checked, hit: { ...hit, previousClose: 101 } }),
     entry('LOST', { ...checked, hit: { ...hit, lastClose: 96 } }),
     entry('ONLINE', { ...checked, hit: { ...hit, lastClose: 100 } }),
@@ -122,10 +122,12 @@ async function run() {
         }
       };
       try {
-        await page.goto('https://fixture.test/command-center?market='+market+'&screen='+screen);
+        await page.goto('https://fixture.test/command-center?market='+market+'&screen='+(width===390?'in-ipo-winners':screen)+'&symbol=ALREADY');
         await page.addScriptTag({ content: bundle.outputFiles[0].text });
         await panel.waitFor();
         await symbols.waitFor();
+        await page.getByLabel('Excluded IPO stock').getByText('ALREADY excluded').waitFor();
+        assert.match(await page.getByLabel('Excluded IPO stock').innerText(),/2026-02-20 predates/);
         const gate = page.getByRole('checkbox',{name:/Above 200 EMA/i});
         const control = name => panel.getByRole('button',{name});
         const checkWindow = async currentMarket => {
@@ -214,6 +216,9 @@ async function run() {
         const search = page.getByLabel('Find symbol, company or industry');
         await search.fill(latest);
         await names([latest]);
+        await search.fill('ALREADY');
+        await names([]);
+        await evidence.waitFor({state:'hidden'});
         await search.fill('OUTSIDE');
         await names([]);
         await control(/Show all 4 reclaims/).click();
@@ -226,7 +231,7 @@ async function run() {
         assert.equal(await gate.isChecked(),true);
         await page.locator('.sf-current').click();
         const finder = page.getByRole('dialog',{name:'Screens'});
-        await finder.getByRole('searchbox').fill('IPO VWAP');
+        await finder.getByRole('searchbox').fill('IPO winners');
         await finder.locator('.sf-item button:first-child').filter({hasText:/IPO VWAP/}).first().press('Enter');
         await finder.waitFor({state:'hidden'});
         await noGate();

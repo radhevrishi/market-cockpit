@@ -59,13 +59,16 @@ function Coverage({
         hit?.previous,
         hit?.previousClose,
         hit?.previousVwap,
-        hit?.day,
+        hit?.day ?? scan.excludedDates.get(symbol),
         hit?.close,
         hit?.vwap,
         hit?.lastClose,
         hit?.lastVwap,
         hit?.source,
         hit?.anchorSource,
+        scan.transitions.get(symbol)?.kind,
+        scan.transitions.get(symbol)?.filed,
+        scan.transitions.get(symbol)?.url,
       ];
     });
     const csv = toCsv([
@@ -86,6 +89,7 @@ function Coverage({
         'Latest VWAP',
         'Price source',
         'Additional IPO source',
+        'Issuer event','SEC filing date','SEC source',
       ],
       ...cells,
     ]);
@@ -115,7 +119,12 @@ function Coverage({
       </label>
       <output aria-live="polite">
         {t && ' ' + t + ' · ' + (audit.get(t) ?? 'Outside this Command Center list')}
+        {scan.excludedDates.has(t) && ' · Earlier reclaim ' + scan.excludedDates.get(t) + ' predates ' + scan.from}
       </output>
+      {scan.transitions.size>0 && <details>
+        <summary>SEC history checks · {scan.transitions.size}</summary>
+        {Array.from(scan.transitions,([ticker,event])=><p key={ticker}><b>{ticker}</b> · {event.kind==='control'?'Control change · review':'Predecessor history · excluded'} · {event.date} {event.url.startsWith('https://www.sec.gov/Archives/') && <a href={event.url} target="_blank" rel="noopener noreferrer">SEC filing ↗</a>}</p>)}
+      </details>}
       <p>
         <button className="mc-cc-btn" type="button" onClick={download}>
           Download coverage CSV
@@ -219,10 +228,10 @@ export function IpoCrossPanel({
           Outside coverage · {count(scan.pending)} pending · {count(scan.noAnchor)} without a verified listing
           anchor · {count(scan.incomplete)} incomplete history · {count(scan.stale)} stale.
         </p>
+        {market === 'IN' && <p>Anchored to the first verified NSE trading history. A move from the SME board to the main board does not restart VWAP. Where earlier trades remain unresolved the stock is excluded.</p>}
         {market === 'US' && (
           <p>
-            US anchors use the first trade in the price series unless a separate IPO source is shown. After a
-            merger the series can include a predecessor.
+            US anchors use the first trade in the price series unless a separate IPO source is shown. Known pre-combination series are excluded. SEC coverage is partial, so unflagged series can still include predecessor trading.
           </p>
         )}
 
@@ -273,6 +282,7 @@ export function IpoCrossEvidence({ market, hit: h }: Evidence) {
         {h.day} · {price(market, h.close)} close &gt; {price(market, h.vwap)} VWAP
       </div>
       <div>
+        {h.transition?.kind==='control' && <div>Control changed {h.transition.date} · check continuity</div>}
         Latest close {price(market, h.lastClose)} · {pct(h.pct)} vs {price(market, h.lastVwap)} on {h.session}
       </div>
       <details>

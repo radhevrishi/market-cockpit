@@ -11,7 +11,7 @@ export interface PickerGroup { id: string; label: string; hint?: string; screens
 export type StockFamilyId = 'start' | 'growth' | 'future' | 'momentum' | 'leaders' | 'volume' | 'short';
 export const STOCK_FAMILIES: ReadonlyArray<{ id: StockFamilyId; label: string; hint: string }> = [
   { id: 'growth', label: 'Growth & quality', hint: 'Sales / profit growth, margins, Rule of 40, PEAD, balance sheet' },
-  { id: 'future', label: 'Future leaders', hint: 'Future NVDIA / Super Scalers recipes, IPO winners and the crash scenario' },
+  { id: 'future', label: 'Future leaders', hint: 'Future NVDIA / Super Scalers recipes, growth in recent listings and the crash scenario' },
   { id: 'leaders', label: 'Trend leaders', hint: 'Minervini, Qullamaggie and liquidity leaders — strong charts with growth' },
   { id: 'momentum', label: 'Momentum & breakouts', hint: 'Gainers, breakouts, episodic pivots, all-time highs, RSI' },
   { id: 'volume', label: 'Volume & accumulation', hint: 'Heavy buying read from price and volume' },
