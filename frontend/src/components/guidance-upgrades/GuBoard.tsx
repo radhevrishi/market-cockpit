@@ -13,6 +13,7 @@ import {
 import { isNum } from '@/lib/guidance-board/normalise';
 import { scoreCells, SCORE_CSV, type ScoreMap } from '@/lib/guidance-board/scores';
 import { DecisionText, Num, PeerText } from './BoardScores';
+import {usePriceLevels,LevelControl,LevelMatch} from '@/components/SnapshotTrendFilter';
 import { useBoard } from './use-board';
 import { GuForensicChip, useGuForensic } from './GuForensic';
 import type { GbKind, GbPayload, GbRow } from '@/lib/guidance-board/types';
@@ -222,7 +223,9 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
     catch{setFallback(url);setNotice('Copy the link below. Personal filters use the viewer’s lists.');}
   };
   const sectors=useMemo(()=>Array.from(new Set(all.filter(r=>f.market==='ALL'||r.m===f.market).map(r=>r.sec).filter((s):s is string=>!!s))).sort(),[all,f.market]);
-  const scope=useMemo(()=>filterRows(all,{...f,kind:'ALL',evidence:undefined},{held:heldSet,watch,seenAt,now,danger}),[all,f,heldSet,watch,seenAt,now,danger]);
+  const levels=usePriceLevels(!!f.levels,f.market);
+  const eligible=useMemo(()=>levels.active?all.filter(r=>levels.pass(r.m,r.t)):all,[all,levels]);
+  const scope=useMemo(()=>filterRows(eligible,{...f,kind:'ALL',evidence:undefined},{held:heldSet,watch,seenAt,now,danger}),[eligible,f,heldSet,watch,seenAt,now,danger]);
   const coverage=useMemo(()=>boardCoverage(scope),[scope]);
   const summary=useMemo(()=>boardSummary(scope,now),[scope,now]);
   const rows=useMemo(()=>sortBoard(scope.filter(r=>matchesKind(r,f.kind)&&(!f.evidence||hasEvidence(r,f.evidence))),by,asc,scores),[scope,f.kind,f.evidence,by,asc,scores]);
@@ -277,6 +280,7 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
       <input type="search" aria-label="Search company" maxLength={120} className={styles.control} placeholder="Company or ticker" value={f.q} onChange={e=>filter({q:e.target.value})}/>
       <button type="button" className={styles.mobile} aria-expanded={expanded} onClick={()=>expand(!expanded)}>{expanded?'Hide filters':'Filters'}{f.screens.length?' · '+f.screens.length:''}</button>
     </div>
+      <LevelControl levels={levels} toggle={()=>filter({levels:f.levels?undefined:true})}/>
     <div className={styles.filters+' gu-noprint'} data-open={expanded}>
     <div className={styles.tools}>
       <select aria-label="Market" className={styles.control} value={f.market} onChange={e=>filter({market:e.target.value as GbFilter['market'],sector:''})}>
@@ -350,7 +354,7 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
       {' '}— means unavailable. <span className={styles.desktop}>J / K to move · Enter for research</span>
     </p>
     {!shown.length?<div className={styles.empty}>
-      {busy?'Checking remaining markets…':f.watch&&!watch.size?'No site or chart watchlist found on this device.':!all.length?'No disclosures found in the current snapshot.':'No guidance matches this combination.'}
+      {levels.loading?'Checking closing prices…':levels.failed.length?'Some price levels are unavailable. Retry or clear this option.':busy?'Checking remaining markets…':f.watch&&!watch.size?'No site or chart watchlist found on this device.':!all.length?'No disclosures found in the current snapshot.':'No guidance matches this combination.'}
       {' '}<button type="button" className={styles.link} onClick={()=>set({...startView,visible})}>Clear filters</button>
     </div>:<div ref={scroller} className={styles.table} tabIndex={0} onKeyDown={move} aria-label="Guidance board" role="region">
       <table className="gub-main"><thead><tr>{visibleKeys.map(k=><th key={k} title={tips[k]} aria-sort={by===k?(asc?'ascending':'descending'):undefined}>
@@ -365,6 +369,7 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
             <span className={styles.ticker}>{r.t}</span><span className={styles.muted}>{r.m}</span>
             {' '}<span className={styles.marker} style={{color:r.newer||r.research?.expired?R.dim:KIND_TONE[r.k]}}>{KIND_WORD[r.k]}{r.newer?' · Superseded':r.research?.expired?' · Expired':''}</span>
             <small className={styles.ellipsis}>{r.n}</small>
+            {levels.active&&<LevelMatch levels={levels} m={r.m} t={r.t}/>}
             <small className={styles.metric}>{metric}{r.ch.length>1?' +'+(r.ch.length-1):''}</small>
             {r.k==='UNSURE'&&<small className={styles.reason}>{checkText(r)}</small>}
             {r.k==='RAISE'&&r.newer&&<small className={styles.reason}>Replaced · {r.newer}</small>}

@@ -23,6 +23,12 @@ export type IpoCrossReading = {
   session: string;
   state: 'checked' | 'noAnchor' | 'incomplete';
   hit?: IpoCrossEvidence;
+  /** Validated level for non-crossing stocks. Gap marker survives the
+   * snapshot's null-pruning serializer and prevents legacy fallbacks. */
+  levelGap?: 1;
+  latest?: { anchor: string; close: number; vwap: number; transition?: IpoCrossEvidence['transition'] };
+  /** Seeded only from complete first-to-last daily closes, never VWAP sums. */
+  shortEMA?: { n: number; ema50: number };
   priorReclaim?: string;
   reason?: 'earlier' | 'listing' | 'truncated' | 'basis' | 'gap' | 'volume' | 'bar' | 'latest';
 };

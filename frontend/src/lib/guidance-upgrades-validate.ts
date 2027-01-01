@@ -143,7 +143,18 @@ export function notAnAmount(metric: GuMetric, p: GuGuidancePoint | null | undefi
  */
 const FORWARD_WORD = /expect|guid|outlook|forecast|anticipat|target|project|\bnow\b|rais|previous|prior|\baims?\b|confident|\bwill\b|\bplan|between|\brange|upgrad|revis/i;
 const RESULT_WORD = /\b(?:was|were|totall?ed|reported)\s+(?:approximately\s+|~\s?)?[$₹€]?\d|\b(?:increased|decreased|rose|grew|declined|fell|expanded|expands)\b[^;\n]{0,24}?\bto\s+[$₹€]?\d/i;
-export function readsLikeResult(raw: string | null | undefined): boolean { const t = String(raw ?? ''); return RESULT_WORD.test(t) && !FORWARD_WORD.test(t); }
+// "Turning now to capacity" and "previous quarter" describe the discussion
+// and comparator, not a forecast. Check completed-period language first.
+const PAST_CHANGE = /\b(?:improved|increased|rose|grew|expanded|declined|decreased|fell|dropped|contracted|recovered|climbed|stood)\b[^;?!]{0,40}?\b(?:from|to|at|by)\s*(?:(?:INR|USD|Rs\.?)\s*)?[$₹€£]?\s*\d/i;
+const PAST_PERIOD = /\b(?:(?:last|prior|preceding|previous|same|corresponding)\s+(?:fiscal\s+)?(?:quarter|year|period|half)|(?:quarter|year)[- ](?:over|on)[- ](?:quarter|year)|yoy|qoq|(?:in|during)\s+(?:the\s+)?(?:Q[1-4]|H[12]|(?:first|second|third|fourth) quarter))\b/i;
+const FORECAST = /\b(?:guidance|guiding|outlook|forecast\w*|anticipat\w*|target\w*|expect\w*|estimate\w*|project(?:s|ed|ing|ions?)?|aim\w*|will|plan\w*|predict\w*|revis\w*|upgrad\w*)\b/i;
+export function periodResult(raw?: string | null): boolean {
+  return !!raw && PAST_CHANGE.test(raw) && PAST_PERIOD.test(raw) && !FORECAST.test(raw);
+}
+export function readsLikeResult(raw: string | null | undefined): boolean {
+  const t = String(raw ?? '');
+  return periodResult(t) || (RESULT_WORD.test(t) && !FORWARD_WORD.test(t));
+}
 
 /** Every check that applies to ONE comparison (old -> new). */
 export function validateChange(c: GuChange, x: { announcementDate: string; market: GuMarket }): GuValidationIssue[] {

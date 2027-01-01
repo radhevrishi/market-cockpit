@@ -1,3 +1,4 @@
+import { periodResult } from '../guidance-upgrades-validate';
 // zzz1429 — turns the engine's events into board records: the kind is decided by the numbers, never by the headline; the same raise told
 // twice is kept once; an old figure that is not the newest one we hold is replaced by the newest. Pure.
 import type { GuChange, GuGuidancePoint, GuidanceEvent, GuMetric, GuReviewItem } from '../guidance-upgrades-types';
@@ -92,7 +93,7 @@ const SAME = /\b(maintain\w*|reiterat\w*|reaffirm\w*|remain\w* (?:confident|on t
 /** Do the company's own words support that THIS guide moved? A different old and new number alone does not: the engine can pair the growth of
  *  one business with the target of another (found in 30 of 53 Indian moves on 22 Dec 2026). */
 export function stated(c: GuChange, market: string): boolean {
-  const x=c.before,t=evidence(c.after),old=evidence(x); if (!x || repeated.test(t) || OUTCOME.test(t)) return false;
+  const x=c.before,t=evidence(c.after),old=evidence(x); if (!x || periodResult(t) || periodResult(old) || repeated.test(t) || OUTCOME.test(t)) return false;
   const y = previousInCurrentUnits(c,pair(x)), z = pair(c.after); if (!y || !z) return false;
   const move = mid(z) - mid(y), up = move > 0, word = (up ? UP : DOWN).test(t), hard = (up ? HARD_UP : HARD_DOWN).test(t), size = !c.after.isGrowthRate && mid(y) > 0 ? Math.abs(move / mid(y)) * 100 : 0;
   const nums = (t.replace(/,/g, '').match(/\d+(?:\.\d+)?/g) || []).map(Number), inText = (v: number) => nums.some((n) => near(n, v)), point = z[0] === z[1];

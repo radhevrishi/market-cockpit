@@ -1,5 +1,6 @@
 'use client';
 import { PeerCheck } from '@/components/rotation/PeerCheck';
+import {usePriceLevels,LevelControl,LevelMatch,levelLabel} from '@/components/SnapshotTrendFilter';
 import {useTrendGate,TrendControl} from '@/components/conviction/Transformations';
 import { bookDay, nextDay, readHandoff, saveHoldingReview } from '@/lib/holding-review';
 import { chartVenues, chartPick, copyChartTicker, readChartList, type ChartList } from '@/lib/command-center/chart-list';
@@ -60,6 +61,7 @@ import {normTicker} from '@/lib/screener/pine-handoff';
 import { NEW_SETUPS_ID, setupsInWindow, type SetupEntry } from '@/lib/command-center/new-setups';
 // zzz1402 — 'My portfolio' screen (India portfolio / US Portfolio Book)
 const PORTFOLIO_ID = 'my-portfolio';
+import { useCompanyFullscreen } from './useCompanyFullscreen';
 import { ChartFigures } from './ChartFigures';
 import { chartFundamentals, dayChangeStat, type ChartFilingFigures } from '@/lib/command-center/chart-fundamentals';
 import { keyStats } from '@/lib/command-center/key-stats';
@@ -476,7 +478,11 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   }, [trendScreen, ssScreen, rows]);
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => { const h = setInterval(() => setNowTick(Date.now()), 60_000); return () => clearInterval(h); }, []);
-  const ctx: CcCtx = useMemo(() => { const now = new Date(nowTick); return { market: m, now, sessionDone: sessionDone(m, now), smallMid: L.smallMid, liquidOnly: L.liquidOnly }; }, [m, nowTick, L.smallMid, L.liquidOnly]);
+  const [useLevels,setUseLevels]=useKept('mc:cc:above-ema-or-ipo:v1',false);
+  const allowLevels=!hidden&&!supportLens&&!ipoScreen&&!commoditiesMode&&!SHORT_SCREENS.has(L.screen);
+  const levels=usePriceLevels(allowLevels&&useLevels,m);
+  const levelPass=useCallback((t:string)=>levels.pass(m,t),[levels,m]);
+  const ctx: CcCtx = useMemo(() => { const now = new Date(nowTick); return { market: m, now, pricePass:ccScreen&&levels.active?levelPass:undefined, sessionDone: sessionDone(m, now), smallMid: L.smallMid, liquidOnly: L.liquidOnly }; }, [m, nowTick, L.smallMid, L.liquidOnly,ccScreen,levelPass,levels.active]);
   const open = marketOpen(m, ctx.now);
   const setupsToday = marketDate(m, ctx.now);
   const newRead = setupHistory?.market === m ? setupHistory : null;
@@ -508,7 +514,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     for (const id of ['PUTS', 'PROOF']) {
       evidence.push(...datedShortlistEntries('ai:' + id, (aiRead?.hits ?? []).filter(h => h.source === id).map(h => ({ ticker: h.ticker, date: evidenceDate(m, h.date) })), setupsToday));
     }
-    const datedPrice = ccDatedSignals(rows ?? [], { ...ctx, smallMid: false, liquidOnly: false }, setupsToday);
+    const datedPrice = ccDatedSignals(rows ?? [], { ...ctx, pricePass:undefined, smallMid: false, liquidOnly: false }, setupsToday);
     for (const entry of setupsInWindow([...(newRead?.entries ?? []), ...evidence, ...datedPrice], setupsToday)) {
       if (source && entry.source !== source) continue;
       const ticker = normalizeDecisionSymbol(entry.ticker);
@@ -553,7 +559,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     if (portfolio) return heldList.map(t => marketRowsByTicker.get(normalizeDecisionSymbol(t)) ?? { t, n: t } as ScreenRow);
     if (ibdLeaders) return (ibdReference ? IBD_REFERENCE : ibdList ?? []).map(({ ticker }) =>
       marketRowsByTicker.get(ticker) ?? { t: ticker, n: '' } as ScreenRow);
-    if (shortlist) return (cbList ? shortlistHits ?? [] : firstPassing(shortlistHits ?? [], SHORTLIST_LIMIT, h => marketRowsByTicker.get(normalizeDecisionSymbol(h.ticker)))).map(h => marketRowsByTicker.get(normalizeDecisionSymbol(h.ticker))
+    if (shortlist) return (cbList || levels.active ? shortlistHits ?? [] : firstPassing(shortlistHits ?? [], SHORTLIST_LIMIT, h => marketRowsByTicker.get(normalizeDecisionSymbol(h.ticker)))).map(h => marketRowsByTicker.get(normalizeDecisionSymbol(h.ticker))
       ?? { t: h.ticker, n: h.name ?? h.ticker } as ScreenRow);
     if (otherSetups) return rows.filter(r => otherByTicker.has(r.t) && (!L.smallMid || inCapBand(r, m)) && (!L.liquidOnly || liquid(r, m)))
       .sort((a, b) => otherByTicker.get(b.t)!.length - otherByTicker.get(a.t)!.length || a.t.localeCompare(b.t));
@@ -578,7 +584,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
       return matches.filter((x) => (!L.smallMid || inCapBand(x, m)) && (!L.liquidOnly || liquid(x, m)));
     }
     return [];
-  }, [supportLens,volumeCut,isBse,ipoScreen,ipoScan,rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research,newSetups,recentByTicker,aiSetups,aiByTicker,otherSetups,otherByTicker,reviewUniverse,shortlist,cbList,shortlistHits,marketRowsByTicker,infoByTicker,ibdLeaders,ibdReference,ibdList,commoditiesMode,portfolio,heldList,trendScreen,selection]);
+  }, [levels.active,supportLens,volumeCut,isBse,ipoScreen,ipoScan,rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research,newSetups,recentByTicker,aiSetups,aiByTicker,otherSetups,otherByTicker,reviewUniverse,shortlist,cbList,shortlistHits,marketRowsByTicker,infoByTicker,ibdLeaders,ibdReference,ibdList,commoditiesMode,portfolio,heldList,trendScreen,selection]);
   const poolKey = useMemo(() => {
     const t = snapResult.filter(r=>!isBse(r.t)).filter(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).slice(0, LIVE_MAX - 1).map((r) => r.t);
     if (sym && sym.m === m && sym.x!=='BSE' && !commoditySpec(sym.t) && !t.includes(sym.t)) t.push(sym.t);
@@ -644,23 +650,23 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
       if (portfolio || ipoScreen) { keep.push(r); continue; }
       if (absent && !lines.has(r0.t)) { waiting++; continue; }
       const why = trendGate(r);
-      if (gate.enabled && why === 'under' && !shortScreen) under++; else if (why === 'stretched') stretched++; else keep.push(r);
+      if (!levels.active && gate.enabled && why === 'under' && !shortScreen) under++; else if (why === 'stretched') stretched++; else keep.push(r);
     }
     return { keep, under, stretched, waiting };
-  }, [ipoScreen,listed, lines, marketRowsByTicker, portfolio, shortScreen,gate.enabled]);
+  }, [ipoScreen,listed, lines, marketRowsByTicker, portfolio, shortScreen,gate.enabled,levels.active]);
   const [localEma,setKeptEma]=useKept('mc:cc:both-ema:v1',false);
   const [localSales,setKeptSales]=useKept('mc:cc:quarter-sales-20:v1',false);
   const [ipoSales,setIpoSales]=useState(false);
   const keptEma=supportLens?support.bothEMA:localEma, keptSales=supportLens?support.salesOnly:localSales;
-  const emaOnly=!ipoScreen && !portfolio && keptEma, salesOnly=ipoScreen ? ipoSales : !portfolio && keptSales;
+  const emaOnly=!ipoScreen && !portfolio && keptEma && !levels.active, salesOnly=ipoScreen ? ipoSales : !portfolio && keptSales;
   const setEmaOnly=supportLens?(enabled:boolean)=>saveSupport({bothEMA:enabled}):setKeptEma;
   const setSalesOnly=ipoScreen ? setIpoSales : supportLens?(enabled:boolean)=>saveSupport({salesOnly:enabled}):setKeptSales;
   const salesOf=useCallback((row:ScreenRow)=>marketRowsByTicker.get(normalizeDecisionSymbol(row.t))?.revQYoY ?? row.revQYoY,[marketRowsByTicker]);
   const sales=useMemo(()=>salesOnly?quarterlySales(gated.keep,salesOf):null,[salesOnly,gated.keep,salesOf]);
   const salesRows=sales?.matches??gated.keep;
   const quickRows=useMemo(()=>emaOnly?salesRows.filter(aboveBothEMA):salesRows,[emaOnly,salesRows]);
-  const trendPass=gate.pass;
-  const result=useMemo(()=>showTrend?quickRows.filter(r=>isBse(r.t)||trendPass(r.t)):quickRows,[showTrend,quickRows,isBse,trendPass]);
+  const trendPass=levels.active?levelPass:gate.pass;
+  const result=useMemo(()=>showTrend?quickRows.filter(r=>isBse(r.t)?!levels.active:trendPass(r.t)):quickRows,[showTrend,quickRows,isBse,trendPass,levels.active]);
   const leftOut = [gated.under && `${gated.under.toLocaleString()} below the 200-day EMA`, gated.stretched && `${gated.stretched.toLocaleString()} stretched`].filter(Boolean).join(' · ');
 
   // ── active symbol + charts ──
@@ -794,8 +800,9 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     ] : ccScreen ? ccSteps(r, ccScreen, ctx)
       : ssScreen ? [...explainRow(r0, ssScreen.filters, m, ctx.now).map(c => ({ label: c.label, ok: c.pass, detail: c.detail })), ...(trendScreen ? [] : switchSteps(r0, ctx))]
       : [{ label: 'Picked by this list', ok: has(listed), detail: has(listed) ? undefined : 'this list comes from its own source, not from rules on this page' }, ...(otherSetups && !reviewUniverse || aiSetups ? switchSteps(r0, ctx) : [])];
-    if (!portfolio && !ipoScreen) steps.push(...(ccScreen || shortScreen || !gate.enabled ? [] : [underStep(line)]), stretchStep(line));
-    if(showTrend&&gate.enabled&&!isBse(r0.t))steps.push({label:'Above daily EMA 200',ok:gate.pass(r0.t),detail:gate.state(r0.t)==='unknown'?'EMA unavailable':'Latest daily snapshot'});
+    if (!portfolio && !ipoScreen) steps.push(...(levels.active || ccScreen || shortScreen || !gate.enabled ? [] : [underStep(line)]), stretchStep(line));
+    if(levels.active)steps.push({label:levelLabel,ok:!isBse(r0.t)&&levelPass(r0.t),detail:levels.read(m,r0.t)?.detail||'No verified match on the last completed close'});
+    else if(showTrend&&gate.enabled&&!isBse(r0.t))steps.push({label:'Above daily EMA 200',ok:gate.pass(r0.t),detail:gate.state(r0.t)==='unknown'?'EMA unavailable':'Latest daily snapshot'});
     if(emaOnly) steps.push({label:'Above both 50/200 EMA',ok:aboveBothEMA(line),detail:'Price must exceed both daily EMAs. Both values are required.'});
     if(salesOnly){
       const value=salesOf(r0);
@@ -964,6 +971,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const selectedConvergence = sym?.m===m ? convergenceOf.get(sym.t) : undefined;
   const selectedSupport=supportLens&&liveRow&&lensMatches(liveRow,L.screen,ctx)?supportEvidence(liveRow,L.screen):null;
   const commodityChart = commoditiesMode || !!commoditySpec(sym?.t ?? '');
+  const companyScreen = useCompanyFullscreen(chartsRef, !!sym && !commodityChart && !listFull);
   const symBuy = liveRow && (!convergence || selectedConvergence) ? (buyOf.get(liveRow.t) || buyScore(liveRow, rsOf(liveRow))) : null;
   const checkpoint = reviewMap[selectedReview]?.check;
   const today = bookDay(sym?.m??m);
@@ -1200,7 +1208,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
                 if(!enabled&&sort?.k==='salesYoY')setSort(null);
               }}/> Sales YoY &gt; 20% · quarterly
             </label>
-            {!ipoScreen && <label className="mc-mchk" style={{cursor:'pointer',fontWeight:650}} title="Price must be strictly above both the 50-day and 200-day exponential moving averages. Both EMAs are required.">
+            {!levels.active && !ipoScreen && <label className="mc-mchk" style={{cursor:'pointer',fontWeight:650}} title="Price must be strictly above both the 50-day and 200-day exponential moving averages. Both EMAs are required.">
               <input type="checkbox" disabled={portfolio} checked={emaOnly} onChange={e=>{
                 const enabled=e.target.checked;
                 setEmaOnly(enabled);
@@ -1253,14 +1261,16 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
             <TableGuide/>
           </div>
           {showTrend&&<div style={{maxHeight:'24vh',overflow:'auto',flexShrink:0}}>
-            <TrendControl gate={gate} symbols={trendSymbols}/>
+            {allowLevels&&<LevelControl levels={levels} toggle={()=>setUseLevels(v=>!v)}/>}
+            {levels.active&&sym&&sym.m===m&&!levelPass(sym.t)&&<small>{sym.t} remains selected outside this filter.</small>}
+            {!levels.active&&<><TrendControl gate={gate} symbols={trendSymbols}/>
             {gate.enabled&&bseCount>0&&<small>BSE chart-only listings are outside the EMA filter.</small>}
-            {gate.enabled&&sym&&sym.m===m&&sym.x!=='BSE'&&!gate.pass(sym.t)&&<small>{sym.t} remains selected outside the EMA filter.</small>}
+            {gate.enabled&&sym&&sym.m===m&&sym.x!=='BSE'&&!gate.pass(sym.t)&&<small>{sym.t} remains selected outside the EMA filter.</small>}</>}
           </div>}
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
             onKeyDown={(e) => { if(!shortcutAllowed(e.target))return; handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
             {!rows && !err && <div className="dim" style={{ padding: 12 }}>Loading the screener…</div>}
-            {rows && sorted.length === 0 && (!ipoScreen || !!ipoScan?.matched.length) && <div className="dim" style={{ padding: 12 }}> {showTrend&&gate.enabled&&quickRows.length>0&&!result.length?'No verified matches above EMA 200. Clear the checkbox to see this list.':(salesOnly||emaOnly)&&gated.keep.length>0&&(!result.length||(stageOf!==0&&!result.some(r=>r.mybSt===stageOf)))?<>No companies pass the selected filters {stageOf?'in this stage':'on this screen'}. <button type="button" className="mc-cc-btn" onClick={()=>{setEmaOnly(false);setSalesOnly(false);if(sort?.k==='salesYoY')setSort(null)}}>Clear quick filters</button></>:rowQuery.trim()?<>No matching companies. <button className="mc-cc-btn" onClick={()=>setLookup({key:lookupKey,text:''})}>Clear search</button></>:!result.length && gated.waiting > 0 ? `Checking the 200-day line of ${gated.waiting} companies…` : !result.length && leftOut ? `The screen found ${(gated.under + gated.stretched).toLocaleString()} companies, but this page leaves them all out: ${leftOut}. Stretched means ${STRETCH_TEXT}.` : ipoScreen ? 'No active reclaims match these filters.' : trendScreen ? emptyTrendText(rows, trendScreen) ?? 'No company passes every rule today.' : ibdLeaders ? 'No names match this view.' : newSetups ? (!newRead || researchLoading ? 'Reading the seven-day window…' : 'No dated or newly observed setups match this view.') : shortlist ? (!shortlistHits && !(m === 'US' && shortlist.id === 'transformation-radar') ? 'Loading shortlist…' : shortlistResult?.why ?? 'No stocks meet this shortlist.') : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
+            {rows && sorted.length === 0 && (!ipoScreen || !!ipoScan?.matched.length) && <div className="dim" style={{ padding: 12 }}> {levels.active&&!result.length?(levels.loading?'Checking closing prices…':levels.failed.length?'Price levels unavailable. Retry or clear this option.':'No verified matches. Clear the price filter or try a different screen.'):showTrend&&gate.enabled&&quickRows.length>0&&!result.length?'No verified matches above EMA 200. Clear the checkbox to see this list.':(salesOnly||emaOnly)&&gated.keep.length>0&&(!result.length||(stageOf!==0&&!result.some(r=>r.mybSt===stageOf)))?<>No companies pass the selected filters {stageOf?'in this stage':'on this screen'}. <button type="button" className="mc-cc-btn" onClick={()=>{setEmaOnly(false);setSalesOnly(false);if(sort?.k==='salesYoY')setSort(null)}}>Clear quick filters</button></>:rowQuery.trim()?<>No matching companies. <button className="mc-cc-btn" onClick={()=>setLookup({key:lookupKey,text:''})}>Clear search</button></>:!result.length && gated.waiting > 0 ? `Checking the 200-day line of ${gated.waiting} companies…` : !result.length && leftOut ? `The screen found ${(gated.under + gated.stretched).toLocaleString()} companies, but this page leaves them all out: ${leftOut}. Stretched means ${STRETCH_TEXT}.` : ipoScreen ? 'No active reclaims match these filters.' : trendScreen ? emptyTrendText(rows, trendScreen) ?? 'No company passes every rule today.' : ibdLeaders ? 'No names match this view.' : newSetups ? (!newRead || researchLoading ? 'Reading the seven-day window…' : 'No dated or newly observed setups match this view.') : shortlist ? (!shortlistHits && !(m === 'US' && shortlist.id === 'transformation-radar') ? 'Loading shortlist…' : shortlistResult?.why ?? 'No stocks meet this shortlist.') : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
               <table className={ipoScreen ? "mc-cc-tbl ipo-list" : "mc-cc-tbl"}>
                 <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}><button type="button" className="rt-h" aria-label="Restore screen order">#</button></th>{th('t', 'Symbol', false)}
@@ -1300,6 +1310,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
                         <td className="rt-name" title={[r.t,r.n,sourceDetail].filter(Boolean).join(' · ')}>{reviewMap[reviewId(m,r.t)]?.flag ? <span title={'Flag '+reviewMap[reviewId(m,r.t)]?.flag} style={{color:REVIEW_COLORS[reviewMap[reviewId(m,r.t)].flag!-1],marginRight:4}}>⚑</span> : null}<b>{r.t}</b>{shortScreen || ipoScreen ? null : trendMark(r)}
                           <div className="nm">{r.n}{sourceDetail?' · '+sourceDetail:''}</div>
                           <div className="rt-tags">
+                            {levels.active&&<LevelMatch levels={levels} m={m} t={r.t}/>}
                             {review.isHeld(r.t)&&<small data-held="true">HELD</small>}
                             {review.isBench(r.t)&&<small title="Conviction Beats">CB</small>}
                             {watchKeys.has(itemKey({m,t:r.t}))&&<small title="Watchlist">WL</small>}
@@ -1356,10 +1367,21 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
         <div className="mc-cc-split" role="separator" aria-orientation="vertical" aria-label="Resize screener" onPointerDown={drag('l')} />
 
         {/* ── charts ── */}
-        <section className="mc-cc-charts" aria-label="Charts" ref={chartsRef}>
+        <section className="mc-cc-charts" aria-label={companyScreen.expanded ? 'Company detail' : 'Charts'} ref={chartsRef}
+          data-company-full={companyScreen.expanded || undefined}
+          role={companyScreen.expanded ? 'dialog' : undefined} aria-modal={companyScreen.expanded || undefined}>
+          {companyScreen.expanded && <div className="mc-cc-company-head">
+            <b>{sym?.t}</b>
+            <button type="button" className="mc-cc-btn" onClick={()=>chartsRef.current?.scrollTo({top:0})}>Overview</button>
+            <button type="button" className="mc-cc-btn" onClick={()=>chartsRef.current?.querySelector('.mc-mgrid')?.scrollIntoView({block:'start'})}>Chart</button>
+            <button type="button" ref={companyScreen.done} className="mc-cc-btn" onClick={companyScreen.exit} title="Return to the list and company (Esc)">Exit full screen</button>
+          </div>}
           <button type="button" className="mc-cc-btn mc-cc-back" onClick={() => rootRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>↑ Back to the list</button>
           {commodityChart && <div className="mc-cc-plain dim">Buy, Volume and VCP scores are worked out for listed stocks only — futures are not scored.</div>}
           {sym && !commodityChart && <div className="mc-cc-nav">
+            <button type="button" className="mc-cc-btn mc-cc-company-expand" ref={companyScreen.trigger}
+              onClick={companyScreen.enter} title="Fill the window with this company, call review, results and charts"
+              aria-haspopup="dialog"><span aria-hidden="true">⛶ </span>Full screen company</button>
             {/* zzz1405 — Buy score always visible beside Volume / VCP (it sat only in the folded stock details) */}
             <span title={symBuy ? `${symBuy.verdict}${symBuy.cap ? ' · ' + symBuy.cap : ''}\n${partsText(symBuy.parts)}` : 'Not in the current screener snapshot, so the Buy score cannot be worked out'}
               style={{display:'inline-flex',alignItems:'center',gap:5,whiteSpace:'nowrap',fontSize:12,lineHeight:1.3,padding:'4px 8px',border:'1px solid var(--mc-border-2,#94a3b8)',borderRadius:5}}>
@@ -1584,6 +1606,33 @@ const CC_CSS = `
   .mc-cc-back { display: inline-block; }
   .mc-cc-details:not([hidden]) { max-height: 60vh; }
 }
+.mc-cc-charts[data-company-full] {
+  position: fixed; inset: 0; z-index: 1000; box-sizing: border-box;
+  background: var(--mc-bg-0, #fff); overflow: auto; overscroll-behavior: contain;
+  padding: 0 max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  scroll-padding-top: calc(60px + env(safe-area-inset-top));
+}
+.mc-cc-charts[data-company-full] > * { flex-shrink: 0; min-width: 0; }
+.mc-cc-charts[data-company-full] .mc-cc-details:not([hidden]) { flex: none; max-height: none; overflow: visible; }
+.mc-cc-charts[data-company-full] .mc-cc-company-expand, .mc-cc-charts[data-company-full] .mc-cc-back { display: none; }
+.mc-cc-charts[data-company-full] .mc-cc-nav { overflow-wrap: anywhere; }
+.mc-cc-charts[data-company-full] .mc-cc-company-head {
+  position: sticky; top: 0; order: -1; z-index: 12; display: flex; align-items: center;
+  font-size: 13px; gap: 6px; padding: max(7px, env(safe-area-inset-top)) 0 7px;
+  background: var(--mc-bg-0, #fff); border-bottom: 1px solid var(--mc-border-2);
+}
+.mc-cc-company-head b { margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-cc-company-head button { flex-shrink: 0; min-height: 34px; }
+.mc-cc-company-head button:last-child, .mc-cc-company-expand { color: var(--mc-accent); }
+@media (min-width: 901px) {
+  .mc-cc-charts[data-company-full] .mc-mgrid { min-height: max(560px, calc(100dvh - 92px)); flex: 1 0 auto; }
+  .mc-cc-charts[data-company-full] .mc-mgrid[data-n="4"] { min-height: max(840px, calc(100dvh - 92px)); }
+}
+@media (max-width: 900px) {
+  .mc-cc-charts[data-company-full] .mc-mgrid { grid-template-rows: none; grid-auto-rows: auto; }
+  .mc-cc-company-head .mc-cc-btn { padding: 4px 6px; font-size: 12px; }
+}
+
 @media (max-width: 700px) {
   .mc-cc-optbtn { display: inline-block; }
   .mc-cc-top:not(.opts) > .mc-mlink, .mc-cc-top:not(.opts) > .mc-mchk, .mc-cc-top:not(.opts) > .mc-mseg:not([aria-label="Market"]) { display: none; }
