@@ -86,7 +86,10 @@ export function HiddenStrengthPanel({scan,active,selected,linked,onSwitch,onPick
   const info=HIDDEN_RULES[active];
   const chosen=matches.find(x=>x.row.t===selected);
   const count=totals.get(active);
-  const pending=(k:HiddenKey)=>!!data&&(data.sessions??Infinity)<({crash:61,rising:84,multiple:121,earnings:4,guidance:2,failed:63})[k];
+  const sourcePending=(k:HiddenKey)=>data?.notes.some(note=>
+    (k==='guidance'&&note.startsWith('Guidance unavailable'))||
+    (k==='earnings'&&note.startsWith('Results unavailable')));
+  const pending=(k:HiddenKey)=>!!sourcePending(k)||!!data&&(data.sessions??Infinity)<({crash:61,rising:84,multiple:121,earnings:4,guidance:2,failed:63})[k];
   const level=levelName[active];
   const showLevel=level&&matches.some(x=>x.signal.level!=null);
   const [link,setLink]=useState(false);
@@ -117,17 +120,19 @@ export function HiddenStrengthPanel({scan,active,selected,linked,onSwitch,onPick
       {data&&<div className={css.meta}>{[['Prices',data.snapshotAt],['Guidance',data.guidanceAt],['Earnings',data.earningsAt]].map(([label,s])=>s&&<div key={label}>{label} · {s}</div>)}</div>}
     </details>
     {data?.notes.map((n,i)=><div key={i} className={css.warning}>{n}</div>)}
+    {data?.sessions!=null&&data.sessions<245&&!pending(active)&&(active==='rising'||active==='failed')&&
+      <div role="status" className={css.warning}>Provisional · {data.sessions} of 245 sessions loaded. Older prices can change {active==='rising'?'the initial EMA and crossing dates':'which breakdowns qualify'}.</div>}
     {!data&&!scan.error&&<p role="status">Reading completed sessions and disclosures…</p>}
     {data&&<>
-      {linked&&!data.rows.some(r=>r.t===linked&&r.signals[active])&&<div role="status">{linked} has no verified match on this screen.</div>}
+      {linked&&!pending(active)&&!data.rows.some(r=>r.t===linked&&r.signals[active])&&<div role="status">{linked} has no verified match on this screen.</div>}
       <div className={css.line}>
         <input aria-label="Search Hidden Strength" type="search" placeholder="Company or ticker" value={query} onChange={e=>scan.search(e.target.value)}/>
-        <span aria-live="polite">{query?matches.length+' of ':''}{count} {count===1?'match':'matches'}</span>
+        <span aria-live="polite">{pending(active)?'Waiting for data':<>{query?matches.length+' of ':''}{count} {count===1?'match':'matches'}</>}</span>
         {!!matches.length&&<button type="button" onClick={copy}>{copied?'Copied':'Copy list'}</button>}
         <button type="button" onClick={()=>setLink(!link)}>Link</button>
       </div>
       {link&&<input key={active} readOnly aria-label="Link to selected screen" value={location.origin+hiddenHref(active,selected??undefined)} onFocus={e=>e.target.select()}/>}
-      {pending(active)?<p role="status">Building the required price history. This screen updates automatically.</p>:count===0?<p role="status">{!data.priced?'No completed prices are available.':'No verified matches in the available data.'} Check coverage before interpreting this as a market signal.</p>:
+      {sourcePending(active)?<p role="status">Waiting for a fresh {active==='guidance'?'guidance':'earnings'} update.</p>:pending(active)?<p role="status">Building the required price history. This screen updates automatically.</p>:count===0?<p role="status">{!data.priced?'No completed prices are available.':'No verified matches in the available data.'} Check coverage before interpreting this as a market signal.</p>:
         !matches.length?<p role="status">No names match this search. <button type="button" onClick={()=>scan.search('')}>Clear search</button></p>:<>
           {chosen&&<Evidence match={chosen} active={active} onChart={onChart}/>}
           <table className={css.table} aria-label={info.title}>
