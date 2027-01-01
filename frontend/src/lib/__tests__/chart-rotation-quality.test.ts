@@ -136,3 +136,22 @@ test('Recent listings contribute only to completed return windows and retain raw
   assert.equal(members[1].s.p.rs[1], 0);
   assert.equal(groupStats('x', 'x', '', 'theme', 'x', members, null).e1, null);
 });
+
+test('rotation uses one labelled sector mapping when the direct field is absent across India', async () => {
+  const members = Array.from({length: 12}, (_,i) => ({
+    t:'X'+i, n:'Firm '+i, sec:null, ind:i<6?'Bank':'Software', tvSec:i===11?null:i<6?'Finance':'Technology Services',
+    px:100, mc:900, adv$:50, sesD:20800, perf6M:i<6?11:3,
+  } as unknown as ScreenRow));
+  const score = (rows:ScreenRow[]) => scoreAll(rows,'IN',{m6:5},async()=>{});
+  const result = await score(members);
+  const groups = buildGroups(result,'IN',null);
+  const sectors = groups.filter(g=>g.kind==='sector');
+  assert.deepEqual(sectors.map(s=>[s.name,s.n,s.x6]),[['Finance',6,6],['Technology Services',5,-2]]);
+  assert.equal(groups.filter(g=>g.kind==='industry').length,2);
+  assert.equal(result[11].s.sec,null);
+  assert.equal(result[0].s.sectorEstimated,true);
+  const direct = await score(members.map((r,i)=>({...r,sec:i===0?null:'Financial services'})));
+  assert.equal(direct[1].s.sec,'sec:Financial services');
+  assert.equal(direct[0].s.sec,null);
+  assert.ok(!direct[1].s.sectorEstimated);
+});

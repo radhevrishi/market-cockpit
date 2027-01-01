@@ -3,7 +3,7 @@
 // a higher score did better afterwards; until that record says so the page calls the score "not proven".
 export type Mkt = 'US' | 'IN';
 
-export const ENGINE_VERSION = 3;   // session-aligned sectors and per-window coverage
+export const ENGINE_VERSION = 4;   // session-aligned sectors and per-window coverage
 
 /** Points per part; they add up to 100. */
 export const WEIGHTS = { rs: 35, stage: 20, inst: 20, base: 15, growth: 10 } as const;

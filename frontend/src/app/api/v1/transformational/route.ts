@@ -30,8 +30,10 @@ export async function GET(req: NextRequest) {
     const decided = board.needsCheck.filter((x: any) => x.verify);
     // zzz1310b — the Next PGEL read per company (an extra field; nothing else on the board changes)
     // zzz1341 — and the Next Cupid read, and each company's scores after every reported quarter
-    const { pgel, cupid, hist, changes } = await patternReadsForItems(board.items);
-    const track = await import('@/lib/kv').then((k) => k.kvGet(TRACK_KV)).catch(() => null);
+    const [{ pgel, cupid, hist, changes }, track] = await Promise.all([
+      patternReadsForItems(board.items),
+      import('@/lib/kv').then((k) => k.kvGet(TRACK_KV)).catch(() => null),
+    ]);
     return NextResponse.json({
       ok: true, ...board, track,
       needsCheck: board.needsCheck.filter((x: any) => !x.verify),

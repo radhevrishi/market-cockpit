@@ -465,6 +465,14 @@ export default function PortfolioPage() {
     if (quoteSymbols.every(t => classified.has(t) || classified.has(normalizeTicker(t).toUpperCase()))) return;
 
     const cacheKey = 'mc:cap-map:v1';
+    // The full quotes request already includes indexGroup. Reuse its
+    // projection instead of refetching the same market for unmapped names.
+    if (classified.size >= 500) {
+      const map = Object.fromEntries(quotes.filter(q => q.indexGroup).map(q => [q.ticker.toUpperCase(), q.indexGroup!]));
+      setCapMap(map);
+      try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), map })); } catch { /* optional */ }
+      return;
+    }
     try {
       const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
       if (cached?.map && Date.now() - cached.ts < 6 * 3600_000 && Object.keys(cached.map).length >= 500) {
@@ -474,8 +482,7 @@ export default function PortfolioPage() {
     } catch { /* a storage failure should not stop the quote */ }
 
     const ctrl = new AbortController();
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    const load = async (attempt: number) => {
+    const load = async () => {
       const { data } = await fetchJson<{ stocks?: { ticker: string; indexGroup: string }[] }>(
         '/api/market/quotes?market=india&fields=ticker,indexGroup', { signal: ctrl.signal, ttlMs: 0, timeoutMs: 12_000 },
       );
@@ -485,12 +492,11 @@ export default function PortfolioPage() {
         const map = Object.fromEntries(caps.map(q => [q.ticker.toUpperCase(), q.indexGroup]));
         setCapMap(map);
         try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), map })); } catch { /* optional cache */ }
-      } else if (attempt < 4) {
-        retry = setTimeout(() => { void load(attempt + 1); }, 4000);
       }
     };
-    void load(0);
-    return () => { ctrl.abort(); clearTimeout(retry); };
+    // A subsequent quote poll retries naturally if the market is still cold.
+    void load();
+    return () => ctrl.abort();
   }, [wantsQuotes, prices.isFetched, quoteSymbols, quotes]);
 
   // AUDIT_100 #28 — bulk CSV import. Pastes / drops a broker-export CSV with

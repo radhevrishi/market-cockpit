@@ -32,6 +32,10 @@ export const GroupPanel = React.memo(function GroupPanel({ p, sel, onSel, period
   const [hover, setHover] = useState<string | null>(null);
   const [sort, setSort] = useState<[GroupSort, 1 | -1]>(['rank', 1]);
   const all = useMemo(() => p.groups.filter((g) => g.kind === kind), [p, kind]);
+  const sectors = useMemo(() => ({
+    estimated: p.stocks.some(s => s.sectorEstimated),
+    classified: p.stocks.filter(s => s.sec).length,
+  }), [p]);
   const ordered = useMemo(() => sortGroups(all, period, -1).filter(g => g[period] != null), [all, period]);
   const ranks = useMemo(() => {
     const result = new Map<string, number>();
@@ -84,6 +88,12 @@ export const GroupPanel = React.memo(function GroupPanel({ p, sel, onSel, period
           setQuad(quad === q ? null : q);
         }}>{q} {count[q] || 0}</Chip>)}
       </header>
+      {kind === 'sector' && <div className="rot-note" aria-label="Sector coverage">
+        <b>{sectors.estimated ? 'Estimated sectors' : 'Screener sectors'}</b>
+        {' · '}{sectors.classified}/{p.stocks.length} classified · {p.stocks.length - sectors.classified} unclassified · {p.session}.
+        {sectors.estimated && ' Direct coverage is low. The screener maps industries to sector groups, so individual classifications may differ from exchange labels.'}
+        {' '}Groups need at least five liquid stocks.
+      </div>}
       <div className="rot-tools" role="group" aria-label="Momentum window">
         <b>Momentum vs {p.benchName}</b>
         {(Object.keys(WINDOWS) as MomentumWindow[]).map(k =>
@@ -91,7 +101,8 @@ export const GroupPanel = React.memo(function GroupPanel({ p, sel, onSel, period
         <span>{ordered.length}/{all.length} ranked</span>
       </div>
       <div className="rot-tools">
-        {!ordered.length && <span className="rot-note">Relative returns unavailable for this window.</span>}
+        {!all.length ? <span className="rot-note">No eligible groups for this classification. Try another grouping.</span>
+          : !ordered.length && <span className="rot-note">Relative returns unavailable for this window.</span>}
         {[ordered[0], ordered.length > 1 && ordered.at(-1)].map((g, i) => g &&
           <Chip key={g.id} on={sel === g.id} onClick={() => { setQuad(null); pick(g.id); }}>
             {i ? 'Lowest' : 'Highest'} · {g.name} {n1(g[period])} pp
