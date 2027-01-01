@@ -10,7 +10,7 @@ const ctx={now:'2027-01-01T12:00:00Z',held:new Set(['IN:A']),watch:new Set(['US:
 const row=(t:string,extra:Partial<GbRow>={}):GbRow=>({
   id:t,t,n:'Acme '+t,k:'RAISE',d:'2026-12-31',first:'2026-12-31T12:00:00Z',m:'IN',head:0,mc:1200,sec:'Energy',
   ch:[{name:'Sales',per:'FY27',m:'REVENUE',b:[900,1100],a:[1150,1250],d:20,pct:false,cur:'₹',u:'Cr'}],
-  px:{pre:100,last:98},delivery:{n:4,score:75},research:{cash:1.2,stalePrice:false,growth:50,revision:20,marginBps:10,score:66,known:75,confidence:'Moderate',
+  px:{pre:100,last:98},delivery:{n:4,periods:4,score:75},research:{cash:1.2,stalePrice:false,growth:50,revision:20,marginBps:10,score:66,known:75,confidence:'Moderate',
     dual:true,limited:true,afterCut:true,momentum:true,reasonable:true,streak:2,pe:13,reaction:0},
   src:{u:'https://example.test/filing'},...extra,
 } as GbRow);
@@ -49,6 +49,7 @@ test('all screen predicates combine, small samples cannot pass high credibility'
   for(const key of all)assert.equal(select([a[0]],{screens:[key]}).length,1);
   assert.equal(select(a,{screens:['limited']}).length,2);
   assert.equal(select(a,{screens:['trusted']}).length,2);
+  assert.equal(select([row('thin',{delivery:{...a[0].delivery!,periods:1}})],{screens:['trusted']}).length,0);
 });
 test('null values sort last in both directions and ties are deterministic',()=>{
   const a=[patch('A',{score:null}),patch('B',{score:0}),patch('C',{score:88})];

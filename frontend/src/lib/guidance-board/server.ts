@@ -1,7 +1,7 @@
 // zzz1429 — Guidance board: the server builder, one run per market. Reads the engine's own 120-day answer (never extracts again), adds what
 // the site already holds (graded US results, screener snapshot, daily prices, estimate history) and keeps its own record, so the history
 // grows past 120 days and the facts of the day stay as they were first seen. No AI, no paid source.
-import { reviewedRates } from './filing-checks';
+import { withReviewedRates } from './filing-checks';
 import { marketDate } from '../exchange-calendar';
 import { readDeliveries } from './delivery-server';
 import type { GbDelivery } from './delivery';
@@ -162,7 +162,7 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
       r.review=[...(r.review??[]),'Original disclosure or comparable guidance wording unavailable'];
     }
   }
-  const td=tidy(m==='IN'?[...automatic,...reviewedRates(automatic,today,first)]:automatic);
+  const td=tidy(m==='IN'?withReviewedRates(automatic,today,first):automatic);
   await yieldToServer();
   // Re-read raw disclosures under the current comparison rules. Preserve v1
   // separately and reuse dated prices only, never its old classifications.

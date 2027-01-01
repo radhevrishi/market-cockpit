@@ -27,7 +27,7 @@ export function eurM(r: Pick<GbRow, 'm' | 'mc'>, fx: GbPayload['fx']): number | 
 }
 export const eurText = (v: number | null) => (v == null ? '' : v >= 1000 ? `€${(v / 1000).toFixed(v >= 10_000 ? 0 : 1)}B` : `€${Math.round(v)}M`);
 export const currentRaise=(r:GbRow)=>r.k==='RAISE'&&!r.newer&&!r.research?.expired;
-export const trustworthy=(r:GbRow)=>!!r.delivery && r.delivery.n>=4 && (r.delivery.score??0)>=75;
+export const trustworthy=(r:GbRow)=>!!r.delivery && r.delivery.periods>=4 && r.delivery.n>=4 && (r.delivery.score??0)>=75;
 export const upgradeScore=(r:GbRow)=>currentRaise(r)?r.research?.score??null:null;
 export const amountRevision=(r:GbRow)=>{
   const c=r.ch[r.head];

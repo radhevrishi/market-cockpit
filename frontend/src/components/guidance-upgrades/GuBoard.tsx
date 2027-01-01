@@ -50,7 +50,7 @@ const screenTips:Record<Screen,string>={
   overlooked:'Revenue target raised over 10%, latest price up less than 5% or down versus the pre-announcement close.',
   cashBacked:'Operating cash flow at least equal to net profit in the latest available year.',
   dual:'Upgrades to both revenue and margin.', streak:'At least two consecutive upgrades.',
-  trusted:'Delivery score of at least 75 with four or more matched outcomes.',
+  trusted:'Delivery score of at least 75 with four or more distinct matched periods.',
   limited:'Within ±3% in two sessions and ±5% since the pre-announcement close. Requires current prices.',
   afterCut:'An upgrade following a previous downgrade.', momentum:'EPS growth is higher than sales growth, and both are positive year over year.',
   reasonable:'Positive trailing P/E at or below the median of at least five industry or sector peers.',
@@ -258,7 +258,7 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
       <div><dt>Upgrades</dt><dd>{summary.total}</dd><small>{summary.companies} companies</small></div>
       <div><dt>Last 7 days</dt><dd>{summary.recent}</dd><small>By announcement</small></div>
       <div title={tips.revision}><dt>Median revision</dt><dd>{sgn(summary.median,'%',2)}</dd><small>{summary.n} amounts</small></div>
-      <div title={screenTips.trusted}><dt>High credibility</dt><dd>{summary.trusted}</dd><small>75+ · n ≥ 4</small></div>
+      <div title={screenTips.trusted}><dt>High credibility</dt><dd>{summary.trusted}</dd><small>75+ · 4+ periods</small></div>
       <div title={screenTips.dual}><dt>Sales + margin</dt><dd>{summary.dual}</dd><small>Both raised</small></div>
       <div title={summary.sectors.slice(0,5).map(([s,n])=>s+' · '+n).join('\n')}><dt>Top sector</dt>
         <dd className={styles.industry}>{leader?<button type="button" className={styles.link} onClick={()=>filter({sector:leader[0],kind:'RAISE'})}>{leader[0]}</button>:'—'}</dd>

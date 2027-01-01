@@ -115,3 +115,16 @@ test('Questions and conditions cannot become numerical upgrades',()=>{
     assert.match(comparisonIssue(c,[15,15],[20,20],'IN','2026-10-12')??'',/Question|Conditional/);
   }
 });
+
+import {withReviewedRates} from '../guidance-board/filing-checks';
+test('Unrelated lines cannot hide a verified measure and conflicting results remain unranked',()=>{
+  const latest='2027-01-01',base=reviewedRates([],latest,'')[0];
+  const unrelated={...base,id:'a',ch:[sale],k:'UNSURE' as const};
+  const add=reviewedRates([unrelated],latest,'').filter(r=>r.t===base.t);
+  assert.equal(add[0].ch.length,2);
+  const partial={...base,id:'b',ch:[base.ch[0]]};
+  assert.equal(reviewedRates([partial],latest,'')[0].ch[0].name,base.ch[1].name);
+  const bad={...base,id:'c',d:'2026-11-04',ch:[{...base.ch[0],a:[18,19] as [number,number]}]};
+  const disputed=withReviewedRates([bad],latest,'').filter(r=>r.t===base.t);
+  assert.equal(disputed.length,2);assert.ok(disputed.every(r=>r.k==='UNSURE'&&r.review?.length));
+});
