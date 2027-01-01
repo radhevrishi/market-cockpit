@@ -1,3 +1,4 @@
+import { periodResult } from '../guidance-upgrades-validate';
 // zzz1429 — Guidance board: the server builder, one run per market. Reads the engine's own 120-day answer (never extracts again), adds what
 // the site already holds (graded US results, screener snapshot, daily prices, estimate history) and keeps its own record, so the history
 // grows past 120 days and the facts of the day stay as they were first seen. No AI, no paid source.
@@ -48,7 +49,15 @@ export function mergeRecords(old: readonly GbRecord[], now: readonly GbRecord[],
     return { ...r, ch, first: o.first, initialPe:o.initialPe, beat: o.beat ?? r.beat, jv: o.jv, est: o.est ?? r.est, px: o.d === r.d ? o.px : undefined };
   });
   const ids = new Set(now.map((r) => r.id));
-  for (const r of old) if (!ids.has(r.id) && (r.d < from || !whole)) out.push(r);
+  for (const r of old) if (!ids.has(r.id) && (r.d < from || !whole)) {
+    // Older entries may have left the extraction window. Preserve the
+    // disclosure and price observations, but retire a false comparison.
+    const reported = (c:GbChange) => periodResult(c.quote) || periodResult(c.priorQuote);
+    if (r.k==='UNSURE' || !r.ch.some(reported)) { out.push(r); continue; }
+    const reason='Reported quarterly or annual performance';
+    out.push({...r,k:'UNSURE',review:[...new Set([...(r.review??[]),reason])],
+      ch:r.ch.map(c=>reported(c)?{...c,review:reason,d:null,e:null,bps:null,absolute:null,streak:undefined}:c)});
+  }
   return out.filter((r) => daysBetween(r.d, today) <= KEEP_DAYS).sort((a, b) => b.d.localeCompare(a.d) || a.t.localeCompare(b.t));
 }
 

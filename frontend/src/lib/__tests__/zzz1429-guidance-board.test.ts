@@ -215,3 +215,28 @@ describe('page rows', () => {
     assert.equal(tides(a.rows, '2026-12-22').all.up, 2); assert.ok(Array.isArray(studyRows(a.rows, 0.2))); assert.ok(partTests(a.rows).every((p) => p.st === 'EARLY'));
   });
 });
+
+test('KSHINTL and other historical operating comparisons do not constitute guidance',()=>{
+  const text="Turning now to capacity: Based on available capacity, total utilization in Q2 of FY '27 improved to 76% from 73% last quarter.";
+  for(const raw of [text,'Sales in Q3 rose to INR 135 crore from INR 110 crore in the previous quarter.',
+    'Turning now to margins, EBITDA margin contracted from 20% to 17% year-on-year.',
+    'Revenue increased to $110 million from $100 million in the prior year.']){
+    assert.ok(readsLikeResult(raw),raw);
+  }
+  for(const raw of ['We increased guidance to 76% from the 73% target announced last quarter.',
+    'We now expect sales to rise 20% year on year.','Our outlook for utilisation improved to 76% from the previous quarter forecast of 73%.']){
+    assert.equal(readsLikeResult(raw),false,raw);
+  }
+  const cap=(n:number,raw:string)=>pt('CAPACITY_UTIL',n,n,{period:'FY27',raw,unit:'%',currency:'',isGrowthRate:true});
+  const c=gc('CAPACITY_UTIL',cap(73,'73%'),cap(76,text));
+  assert.equal(stated(c,'IN'),false);
+  const event=fromEvent({ticker:'KSHINTL',market:'IN',verification:'VERIFIED',classification:'RAISE',
+    announcement_date:'2026-11-09',changes:[c]} as any,'2027-01-02')!;
+  assert.equal(event.k,'UNSURE');assert.equal(event.ch[0].d,null);
+  assert.match(event.ch[0].review!,/Reported/);
+  const legacy=rec({ch:[ch({quote:text})]});
+  const [retired]=mergeRecords([legacy],[],'2027-01-02');
+  assert.equal(retired.k,'UNSURE');assert.equal(retired.ch[0].d,null);
+  assert.equal(retired.ch[0].quote,text);assert.equal(legacy.k,'RAISE');
+  assert.deepEqual(mergeRecords([retired],[],'2027-01-02'),[retired]);
+});
