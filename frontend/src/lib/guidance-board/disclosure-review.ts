@@ -5,7 +5,9 @@ import checked from './india-disclosures.json';
 // The primary key also includes the extracted figures. A parser fix, changed
 // target or amended disclosure invalidates this exact historical decision.
 export function readingKey(r:GbRecord){
-  const payload=r.ch.map(c=>[c.m,c.per,c.b,c.a,c.quote]);
+  // Ranking may permute two equally significant metrics. Canonicalize
+  // only their order. A changed value, quote, period or count still fails.
+  const payload=r.ch.map(c=>JSON.stringify([c.m,c.per,c.b,c.a,c.quote])).sort();
   return createHash('sha256').update(JSON.stringify(payload)).digest('hex').slice(0,28);
 }
 // A filing can have two parses under one event ID (live and archive links).

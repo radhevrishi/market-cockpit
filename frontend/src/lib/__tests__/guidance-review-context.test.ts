@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collapseReviews,reviewDisclosure} from '../guidance-board/disclosure-review';
+import {collapseReviews,reviewDisclosure,readingKey} from '../guidance-board/disclosure-review';
 import entries from '../guidance-board/india-disclosures.json';
 import {boardCoverage,boardQuery,parseBoard,startView} from '../guidance-board/view';
 import type {GbRecord,GbRow} from '../guidance-board/types';
@@ -51,4 +51,13 @@ test('future issuers cannot turn prior questions, volume or profit growth into s
     const c={metric:p.metric,before:{...p,raw},after:{...p,raw:'We raised FY28 sales growth guidance to 22%'}} as GuChange;
     assert.ok(comparisonIssue(c,[15,15],[22,22],'IN','2027-04-04'));
   }
+});
+
+test('same transcript in a different metric order retains review, any changed evidence reopens it',()=>{
+  const base=park(12);
+  const a=base.ch[0],b={...a,per:'Q2 FY27',quote:'Management outlook'};
+  const key=readingKey({...base,ch:[a,b]});
+  assert.equal(readingKey({...base,ch:[b,a]}),key);
+  for(const ch of [[b,a,a],[a],[{...b,per:'FY27'},a],[a,{...b,quote:'New outlook'}]])
+    assert.notEqual(readingKey({...base,ch}),key);
 });

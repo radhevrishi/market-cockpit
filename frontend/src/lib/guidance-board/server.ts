@@ -294,8 +294,10 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
         const data=results.get(row.id);
         if(!data)continue;
         row.reportedResult=data;
-        // Only a raise without reported EPS growth can use a turnaround.
-        if(data.retained||row.k!=='RAISE'||row.research?.eps!=null)continue;
+        // Re-evaluate the earnings contribution after matching a named
+        // basis, or if a prior loss prevented a conventional EPS rate.
+        const scope=row.ch[row.head]?.scope;
+        if(row.k!=='RAISE'||(scope!=='standalone'&&scope!=='consolidated'&&row.research?.eps!=null))continue;
         const s=snap.get(row.t);
         row.research=researchFor(row,s,today,peers(s),snapD?.builtAt);
       }

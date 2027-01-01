@@ -123,8 +123,8 @@ export function GbResearchPanel({r,all}:{r:GbRow;all:readonly GbRow[]}){
           <div style={line}>Trailing P/E <b>{mult(a.pe)}</b>{peer&&<> · {peer.group} median <b>{mult(peer.pe)}</b> ({peer.n} profitable peers)</>}
             {r.initialPe&&r.initialPe.at!==a.asOf?.slice(0,10)&&<div style={small}>First observed {r.initialPe.at} · {mult(r.initialPe.value)}</div>}
           </div>
-          <div style={line}>Quarterly sales YoY <b>{sign(a.sales)}</b> · EPS YoY <b>{sign(a.eps)}</b><br/>Trailing operating margin <b>{a.margin==null?'—':a.margin.toFixed(1)+'%'}</b> · CFO/PAT <b>{mult(a.cash)}</b>
-            <div style={small}>Latest available fundamentals{a.asOf&&' · snapshot '+a.asOf.slice(0,10)}</div>
+          <div style={line}>{a.earningsBasis&&<div style={small}>{a.earningsBasis}</div>}Quarterly sales YoY <b>{sign(a.sales)}</b> · EPS YoY <b>{sign(a.eps)}</b><br/>Trailing operating margin <b>{a.margin==null?'—':a.margin.toFixed(1)+'%'}</b> · CFO/PAT <b>{mult(a.cash)}</b>
+            <div style={small}>{a.earningsBasis?'Trailing ratios from company snapshot':'Latest available fundamentals'}{a.asOf&&' · snapshot '+a.asOf.slice(0,10)}</div>
           </div>
           {scenario?<div style={line}>
             <b>{scenario.period} {scenario.metric} · sensitivity</b>
