@@ -39,6 +39,11 @@ async function run(){
     if(u.pathname.endsWith('/results-calls')){
      const ticker=u.searchParams.get('ticker');
      calls.push([req.method(),u.searchParams.get('brief'),u.searchParams.get('market'),ticker]);
+     if(ticker==='KNSA')return route.fulfill({json:{market:'US',ticker,warnings:[],
+      result:{t:ticker,c:'Kiniksa Pharmaceuticals',tier:'STRONG',pts:78,q:'Q3 FY26',fd:'2026-10-27',sg:58.1},
+      resultReview:{earned:13,assessed:20,risks:[],factors:[{name:'Acceleration',points:13,available:20,notes:['Sales YoY 55.4% → 58.1%']}]},
+      documents:[{day:'2026-10-27',kind:'RESULTS_RELEASE',url:'https://example.test/filing',scan:{entries:[],lines:0,limited:true},excerptOnly:true,
+        release:{lead:['Revenue rose to $286.0 million.'],points:[{title:'Profitability',body:'Net income was $47.3 million.',kind:'Reported'}]}}]}});
      if(ticker==='HARSHA'){
       const documents=require('../../src/lib/india-call-index.json').sources.filter(x=>x.ticker===ticker).map(x=>{
        const notes=require('../../src/lib/reviewed-call-notes.json').find(y=>x.pdfSha256===y.pdfSha256);
@@ -198,6 +203,9 @@ async function run(){
    await harsha.getByRole('button',{name:/Concall score · 18 \/ 41 assessed/}).click();
    const panelScore=harsha.getByLabel('Concall score breakdown');
    assert.match(await panelScore.innerText(),/59 unassessed/);
+   assert.match(await panelScore.innerText(),/Next-quarter revenue guidance/);
+   assert.match(await panelScore.innerText(),/EPS vs analyst consensus/);
+   assert.match(await panelScore.innerText(),/Earlier target matched to this result/);
    assert.match(await panelScore.innerText(),/Sales slowing/);
    assert.match(await panelScore.innerText(),/14 \/ 15/);
    await panelScore.locator('summary').first().click();
@@ -215,6 +223,15 @@ async function run(){
    assert.match(await orders.innerText(),/₹476 crore in orders, another ₹939 crore in bids/);
    await tab(mac,'Q&A').click();
    await mac.getByText(/Rupesh Mehta/).first().waitFor();
+   await launch('market=US&ticker=KNSA');
+   const knsa=page.getByRole('region',{name:'KNSA call and transformations'});
+   await knsa.getByText(/Sales trend · 13 \/ 20/).waitFor();
+   assert.match(await knsa.innerText(),/STRONG/);
+   assert.match(await knsa.innerText(),/47.3 million/);
+   assert.doesNotMatch(await knsa.innerText(),/Concall score|No separate takeaway/);
+   await knsa.locator('.rd-result summary').click();
+   assert.match(await knsa.innerText(),/55.4%/);
+   assert.ok(await knsa.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    assert.deepEqual(errors,[]);
    console.log(market,width,'navigation, ungraded call, numbers, 15 patterns, keyboard, issuer switch, missing source and request counts passed');
    await page.close();

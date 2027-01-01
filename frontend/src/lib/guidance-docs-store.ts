@@ -1,3 +1,5 @@
+import {usReleaseBrief} from './us-release-brief';
+import {usCallKind} from './us-call-kind';
 import {generateBrief} from './call-auto-generate';
 import {scanCall} from './call-brief';
 import {readVoice} from './call-evidence';
@@ -37,6 +39,7 @@ import {readVoice} from './call-evidence';
 // so tests never load the network client.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import {exchangeCallTiming,forwardedTranscript} from './exchange-call-proof';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import type { GuidanceDoc, GuidanceDocIndex, GuidanceDocIndexRow, GuidanceDocKind } from './guidance-docs-types';
 
@@ -266,22 +269,29 @@ export function validateDoc(raw: any, collector: string): { ok: true; doc: Guida
   if (raw.collectedAt != null && !isIsoish(raw.collectedAt)) return { ok: false, reason: 'collectedAt invalid' };
   const text = selectGuidancePassages(raw.text);
   const urlHost = hostOf(raw.url)!;
-  const callScan=raw.kind==='TRANSCRIPT'?scanCall(raw.text):undefined;
+  const kind=raw.market==='US'&&raw.kind==='TRANSCRIPT'?usCallKind(raw):raw.kind;
+  const callScan=kind==='TRANSCRIPT'?scanCall(raw.text):undefined;
+  const filedAt=new Date(raw.filedAt).toISOString();
+  const exchangeCall=callScan&&raw.market==='IN';
+  const timing=exchangeCall&&raw.ticker?exchangeCallTiming(raw.ticker,filedAt.slice(0,10),raw.url,raw.text):undefined;
   const doc: GuidanceDoc = {
+    ...(exchangeCall&&forwardedTranscript(raw.text)?{forwarded:true}:{}),
+    ...(timing?{timing}:{}),
     docId: raw.docId,
     market: raw.market,
     ticker: raw.ticker,
     ...(raw.bseCode != null ? { bseCode: raw.bseCode } : {}),
     ...(raw.cik != null ? { cik: raw.cik } : {}),
     company: raw.company.trim(),
-    kind: raw.kind,
+    kind,
     title: raw.title.trim(),
     url: raw.url,
     sourceHost: urlHost.replace(/^www\./, ''),  // derived, never trusted from the caller
-    filedAt: new Date(raw.filedAt).toISOString(),
+    filedAt,
     periodHint: raw.periodHint ?? null,
     textChars: text.length,
     originalChars: raw.text.length,
+    ...(raw.market==='US'&&kind==='RESULTS_RELEASE'?{releaseBrief:usReleaseBrief(raw.text)}:{}),
     ...(callScan?{callVoice:readVoice(raw.text),callScan,callBrief:generateBrief(raw.text,callScan)}:{}),
     text,
     collectedAt: raw.collectedAt ? new Date(raw.collectedAt).toISOString() : new Date().toISOString(),
@@ -375,7 +385,7 @@ export function validIntimation(x: any): IntimationEntry | null {
 // ── pure merges ─────────────────────────────────────────────────────────────
 
 export function toIndexRow(d: GuidanceDoc, extracted?: boolean, textBytes?: number): GuidanceDocIndexRow {
-  return { docId: d.docId, market: d.market, ticker: d.ticker, company: d.company, kind: d.kind, filedAt: d.filedAt, url: d.url, textChars: d.textChars, ...(textBytes != null ? { textBytes } : {}), ...(extracted ? { extracted: true } : {}) };
+  return { ...(d.timing?{timing:d.timing}:{}), ...(d.forwarded?{forwarded:true}:{}), docId: d.docId, market: d.market, ticker: d.ticker, company: d.company, kind: d.kind, filedAt: d.filedAt, url: d.url, textChars: d.textChars, ...(textBytes != null ? { textBytes } : {}), ...(extracted ? { extracted: true } : {}) };
 }
 
 /** Merge new rows into the index: dedupe by docId (new data wins, the

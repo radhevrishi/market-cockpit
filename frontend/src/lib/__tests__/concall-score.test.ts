@@ -25,3 +25,13 @@ test('Reported growth alone and inconsistent point totals never produce a score'
  assert.equal(concallScore({...a,earned:99},result,doc),undefined);
  assert.equal(concallScore({...a,earned:1,coverage:20,parts:a.parts.map((p,i)=>i?{available:0,points:0,notes:[]}:p)},result,doc),undefined);
 });
+
+import {resultReview} from '../concall-score';
+import type {BookRow} from '../results-book';
+test('KNSA release can explain sales trend without a transcript rating',()=>{
+ const actual=resultReview({t:'KNSA',fd:'2026-10-27',q:'Q3 FY26',sg:58.1,prevSalesYoy:55.4} as BookRow,'US');
+ assert.equal(actual.assessed,20);
+ assert.equal(actual.earned,13);
+ assert.deepEqual(actual.factors.map(x=>x.name),['Acceleration']);
+ assert.equal(concallScore(a,result,{...doc,kind:'RESULTS_RELEASE'}),undefined);
+});

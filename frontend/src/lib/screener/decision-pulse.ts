@@ -62,6 +62,12 @@ export function decisionPulse(
     total: scan.total,
     checked: scan.checked,
     active: scan.matched.length,
+    // Use the scanner's verified transition day, never a quote timestamp.
+    // These are independent of stage and EMA availability.
+    sessionReclaims: scan.matched.filter(hit => hit.day === scan.session).map(
+      ({t, day, close, vwap, pct, previous, previousClose, previousVwap, anchor, source}) =>
+        ({t, day, close, vwap, pct, previous, previousClose, previousVwap, anchor, source}),
+    ),
     latest: latest ? { ticker: latest.t, day: latest.day, pct: latest.pct } : null,
     observed,
     above,

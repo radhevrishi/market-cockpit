@@ -30,7 +30,7 @@ import {
   usEasternDate, snapshotFresh, normalizeUsTicker, afterHoursAnnouncementDate,
   countExclusion, mergeExclusions, formatExclusions, type ExclusionCounts,
 } from '@/lib/us-earnings-dates';
-import { snapshotEstimates } from '@/lib/us-estimate-snapshot';
+import { snapshotEstimates, followCalendarEstimates } from '@/lib/us-estimate-snapshot';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -246,6 +246,8 @@ export async function GET(req: Request) {
       const soon = Array.from(new Set(
         lastYearScheduleTickers(schedules, today).slice(0, 300)));
       if (soon.length) void snapshotEstimates(soon).catch(() => {});
+      const todays=lastYearScheduleTickers(schedules.filter(s=>s?.d===today),today);
+      void followCalendarEstimates(today,todays).catch(()=>{});
     }
 
     const byDate = new Map<string, DayEntry>();

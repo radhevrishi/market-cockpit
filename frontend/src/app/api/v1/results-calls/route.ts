@@ -1,3 +1,9 @@
+import {usReleaseBrief} from '@/lib/us-release-brief';
+import {indiaComparisons,indiaEstimateKey,type Trail} from '@/lib/india-call-consensus';
+import {usCallKind,secVoice} from '@/lib/us-call-kind';
+import {followUpEnd,readAnnualTrail} from '@/lib/us-annual-trail';
+import {usEasternDate} from '@/lib/us-earnings-dates';
+import {inCallWindow} from '@/lib/call-window';
 import {RankingCache,rankingVersion,requestedSymbols,selectRanking} from '@/lib/call-ranking-cache';
 import {isSecondary} from '@/lib/call-secondary';
 import {matchesSource} from '@/lib/call-source';
@@ -12,7 +18,7 @@ import {checkRateLimit} from '@/lib/rateLimit';
 import {readTextStore} from '@/lib/ai-screeners/text-store';
 import {hasSiteSession} from '@/lib/site-session';
 import {autoKey,currentBrief,generateBrief,storedBrief,type AutoBrief} from '@/lib/call-auto';
-import {concallScore} from '@/lib/concall-score';
+import {concallScore,resultReview} from '@/lib/concall-score';
 import {readArchiveBriefs} from '@/lib/call-backfill';
 import {readCallPdf} from '@/lib/call-auto-pdf';
 import {kvSetNX,kvSetDurable,kvGet,kvMGet,kvSet,kvExistsMany,kvBackend} from '@/lib/kv';
@@ -53,8 +59,8 @@ async function issuerBrief(m:BookMarket,ticker:string){
  const choices=calls.filter((x,i)=>calls.findIndex(y=>y.filedAt.slice(0,10)===x.filedAt.slice(0,10))===i).slice(0,3);
  // Check alternative exchange copies for the same dates as well.
  for(const x of calls)if(choices.length<6&&!choices.includes(x)&&choices.some(y=>y.filedAt.slice(0,10)===x.filedAt.slice(0,10)))choices.push(x);
- for(const kind of ['PRESENTATION','RESULTS_RELEASE']){
-  const d=sorted.find(x=>x.kind===kind);
+ for(const kind of ['PRESENTATION','RESULTS_RELEASE',...(m==='US'?['OTHER_COMPANY_DOC']:[])]){
+  const d=sorted.find(x=>x.kind===kind&&(kind!=='OTHER_COMPANY_DOC'||usCallKind({url:x.url,title:x.label})==='OTHER_COMPANY_DOC'));
   if(d&&!choices.some(c=>c.url===d.url))choices.push(d);
  }
  const bundled=choices.map(d=>storedBrief(m,d));
@@ -72,8 +78,9 @@ async function issuerBrief(m:BookMarket,ticker:string){
   ]);
   const doc=stored&&matchesSource(m,d,stored)?stored:null;
   const excerpts=g&&matchesSource(m,d,g)&&g.status==='ok'&&Array.isArray(g.rows)?g.rows.map(x=>x?.quote):[];
-  const transcript=d.kind==='TRANSCRIPT';
-  let full=usefulScan(pdf?.scan)?pdf?.scan:usefulScan(doc?.callScan)?doc?.callScan:undefined;
+  const kind=m==='US'&&d.kind==='TRANSCRIPT'?usCallKind({url:d.url,title:doc?.title||d.label,text:doc?.text}):d.kind;
+  const transcript=kind==='TRANSCRIPT';
+  let full=!transcript?undefined:usefulScan(pdf?.scan)?pdf?.scan:usefulScan(doc?.callScan)?doc?.callScan:undefined;
   const eligible=transcript&&!isSecondary(d.url);
   const saved=byKey.get(autoKey(m,d));
   const recovered=restored.get(autoKey(m,d));
@@ -96,32 +103,34 @@ async function issuerBrief(m:BookMarket,ticker:string){
   }
   const text=[doc?.text,...excerpts,...(d.excerpts||[]),...(pdf?.lines||[]),
     ...(doc?.callScan?.entries??[]).map(x=>x.text),...(pdf?.scan?.entries??[]).map(x=>x.text),
-    doc?.callVoice?.management?.quote,pdf?.voice?.management?.quote].filter(Boolean).join('\n\n');
-  const scan=full??scanCall(text,transcript);
+    m==='US'&&transcript?secVoice(ticker,day,d.url)?.management?.quote:undefined,doc?.callVoice?.management?.quote,pdf?.voice?.management?.quote].filter(Boolean).join('\n\n');
+  const rawFiling=!transcript&&m==='US'&&doc?.text&&!doc.text.includes('\n[…]\n')&&(!doc.originalChars||doc.originalChars<=doc.text.length)?doc.text:undefined;
+  const release=m==='US'&&kind==='RESULTS_RELEASE'?doc?.releaseBrief??usReleaseBrief(doc?.text??text,{ticker,day,url:d.url}):undefined;
+  const scan=full??scanCall(rawFiling??text,transcript);
   const canEnrich=eligible&&(!automated||(automated===recovered&&!automated.questions.length))&&exchangePdf(d.url)&&((m==='US')===(new URL(d.url).hostname==='www.sec.gov'));
   // Only rank complete, attributed sentences from partial scans. Never pair
   // analyst and management snippets that have lost their original order.
   if(!automated&&eligible&&scan.entries.length)consider('',scan);
   const source={...d,label:[d.label,doc?.title,doc?.periodHint].filter(Boolean).join(' ')};
-  const periodMismatch=!!r&&validDay(day)&&day>=r.fd&&Date.parse(day)-Date.parse(r.fd)<=30*86400000&&!inResultWindow(source,r.fd,r.q||null);
-  return {day,url:d.url,kind:d.kind,scan,periodMismatch,automated,canEnrich,
+  const periodMismatch=!!r&&validDay(day)&&day>=r.fd&&inCallWindow(day,r.fd,r.q,source.timing)&&!inResultWindow(source,r.fd,r.q||null);
+  return {day,timing:d.timing,url:d.url,kind,scan,release,periodMismatch,automated,canEnrich,
    signals:m==='IN'&&transcript&&!periodMismatch?reviewedSignals(ticker,day,d.url):undefined,
-   notes:m==='IN'&&transcript&&!periodMismatch?reviewedNotes(ticker,day,d.url):undefined,excerptOnly:!full,canRead:transcript&&exchangePdf(d.url)&&!full};
+   notes:m==='IN'&&transcript&&!periodMismatch?reviewedNotes(ticker,day,d.url):undefined,excerptOnly:!full&&!rawFiling,canRead:transcript&&exchangePdf(d.url)&&!full};
  }));
- const priority=(d:typeof candidates[number])=>Number(!isSecondary(d.url)&&!d.excerptOnly&&!d.periodMismatch)*16+Number(!!d.notes)*8+Number(!d.periodMismatch)*4+Number(!d.excerptOnly)*2+Number(!!d.scan.entries.length)+Number(!!d.automated?.questions.length)*0.5;
- const documents:IssuerBrief["documents"]=candidates.sort((a,b)=>b.day.localeCompare(a.day)||priority(b)-priority(a)).filter((d,i,all)=>all.findIndex(x=>x.kind===d.kind&&x.day===d.day)===i);
+ // Use the same evidence and revision rules as the ranking, even when
+ // Command Center opens directly and the market cache is still cold.
+ const call=book&&r?(await build({...book,rows:[r]},[],sorted,records)).rows[0]:undefined;
+ const scored=candidates.map(d=>({...d,score:concallScore(call,r,d)}));
+ const priority=(d:typeof scored[number])=>Number(!!d.score)*32+Number(!isSecondary(d.url)&&!d.excerptOnly&&!d.periodMismatch)*16+Number(!!d.notes)*8+Number(!d.periodMismatch)*4+Number(!d.excerptOnly)*2+Number(!!d.scan.entries.length)+Number(!!d.automated?.questions.length)*0.5;
+ const documents:IssuerBrief["documents"]=scored.sort((a,b)=>b.day.localeCompare(a.day)||priority(b)-priority(a)).filter((d,i,all)=>all.findIndex(x=>x.kind===d.kind&&x.day===d.day)===i);
  const release=m==='IN'&&r?reviewedFiling(ticker,r.fd):undefined;
  if(release){
   const same=documents.findIndex(doc=>doc.url===release.url);
   const old=same<0?undefined:documents.splice(same,1)[0];
   documents.unshift(old?.scan.entries.length?{...release,scan:old.scan}:release);
  }
- // Use the same evidence and revision rules as the ranking, even when
- // Command Center opens directly and the market cache is still cold.
- const call=book&&r?(await build({...book,rows:[r]},[],sorted,records)).rows[0]:undefined;
- for(const doc of documents)doc.score=concallScore(call,r,doc);
  const ledger=call?{checks:call.checks,pending:call.pending,comparisons:call.comparisons}:undefined;
- const body:IssuerBrief={market:m,ticker,documents,ledger,warnings:[...warning],result:r?listItem(r):undefined};
+ const body:IssuerBrief={market:m,ticker,documents,ledger,resultReview:r?resultReview(r,m):undefined,warnings:[...warning],result:r?listItem(r):undefined};
  return Response.json(body,{headers:{'Cache-Control':'private, no-store'}});
 }
 
@@ -166,7 +175,9 @@ async function build(book:BookAnswer,timing:string[],found?:CallSource[],records
   const t=callIssuer(market,d.ticker),r=results.get(t);
   if(!t||!r||keys.has(d.docId)||!['TRANSCRIPT','PRESENTATION','RESULTS_RELEASE'].includes(d.kind))continue;
   const day=d.filedAt.slice(0,10),fd=r.fd;
-  const doc:Document={day,kind:d.kind,url:d.url,rows:[],lines:d.excerpts};
+  const kind=market==='US'&&d.kind==='TRANSCRIPT'?usCallKind({url:d.url,title:d.label}):d.kind;
+  const doc:Document={day,timing:d.timing,kind,url:d.url,rows:[],lines:d.excerpts};
+  if(market==='US'&&kind==='TRANSCRIPT')doc.voice=secVoice(t,day,d.url);
   if(day.length===7){
    const links=months.get(t)??[];
    if(links.length<3){links.push(doc);months.set(t,links);}
@@ -174,7 +185,7 @@ async function build(book:BookAnswer,timing:string[],found?:CallSource[],records
   }
   if(!inResultWindow(d,fd,r.q||null))continue;
   const list=selected.get(t)??[];
-  if(list.filter(x=>x.kind===d.kind&&Math.abs(Date.parse(day)-Date.parse(x.day))<35*86400000).length>=3||
+  if(list.filter(x=>x.kind===kind&&Math.abs(Date.parse(day)-Date.parse(x.day))<35*86400000).length>=3||
     (day<fd&&list.filter(x=>x.day<fd).length>=12))continue;
   identity.set(d.docId,d);list.push(doc);keys.set(d.docId,doc);selected.set(t,list);
  }
@@ -221,20 +232,24 @@ async function build(book:BookAnswer,timing:string[],found?:CallSource[],records
    }
    verified.add(id);
    const text=d.text??(d.textGz?decodeText(d.textGz):'');
+   if(market==='US'){
+    doc.kind=usCallKind({url:d.url,title:d.title,text});
+    if(doc.kind!=='TRANSCRIPT'){doc.voice=undefined;return}
+   }
    const raw=retainedText(d,text);
    const cached=raw&&!usefulScan(d.callScan)?scanStoredText(market,d.ticker,doc.day,d.url,raw):undefined;
    const scan=usefulScan(d.callScan)?d.callScan:cached?.scan;
    if(usefulScan(scan))freshScans.add(id);
    else pending.push({...d,text:undefined,textGz:undefined});
    doc.statements=scan?.entries;
-   doc.voice=d.callVoice??(cached?cached.voice:raw?readVoice(raw):undefined);
+   doc.voice=doc.voice??d.callVoice??(cached?cached.voice:raw?readVoice(raw):undefined);
    doc.lines=[...transcriptLines(text),...((scan??d.callScan)?.entries??[]).map(x=>x.text),...(doc.lines??[])];
   }catch{warning.add('Some transcript passages could not be read.')}
  });
- const calls=[...keys.keys()].filter(id=>keys.get(id)?.kind==='TRANSCRIPT');
  const transcripts=async()=>{
+ await texts;
+ const calls=[...keys.keys()].filter(id=>keys.get(id)?.kind==='TRANSCRIPT');
  if(calls.length){
-  await texts;
   // The text archive contains the entire market. Only verified documents
   // without a current scan consume those older excerpts.
   const textArchive=pending.length?readTextStore(market).catch(()=>null):null;
@@ -262,7 +277,12 @@ async function build(book:BookAnswer,timing:string[],found?:CallSource[],records
    });
    await batch<Recovered>(eligible,id=>variants.get(id)![i],applyPdf);
   }
-  for(const id of calls)if(!freshScans.has(id)&&!keys.get(id)?.recovered){
+  for(const id of calls){
+   const doc=keys.get(id)!;
+   if(freshScans.has(id)||doc.recovered){
+    if(!doc.voice&&!excluded.has(doc))doc.voice=publicEvidence(market,identity.get(id)!)?.voice;
+    continue;
+   }
    const evidence=publicEvidence(market,identity.get(id)!);
    if(evidence)applyPdf(id,evidence);
   }
@@ -291,13 +311,41 @@ async function build(book:BookAnswer,timing:string[],found?:CallSource[],records
  }
  };
  const annual=new Map<string,Annual[]>();
- // Only collect history for a dated annual observation or a result still inside the post-print window.
- const eligible=market==='US'?book.rows.filter(r=>r.callPrint?.annual||Date.now()-Date.parse(r.fd)<=22*86400000).map(r=>symbolKey(r.t)):[];
-
- const estimates=batch<Record<string,{annualTrail?:Annual[]}>>(eligible,t=>'us-est:v2:'+t,(t,idx)=>{
-  const trail=idx[Object.keys(idx).sort().pop()||'']?.annualTrail;
-  if(Array.isArray(trail))annual.set(t,trail.filter(x=>typeof x?.day==='string'&&typeof x.end==='string'));
- });
+ const indiaPrints=new Map<string,import('@/lib/call-evidence').PrintEvidence>();
+ // An older print can already have a complete before/after pair, even
+ // when the graded row has no release-day estimate. Test PG keys in bulk.
+ const estimates=(async()=>{
+  if(market==='IN'){
+   const names=[...selected.keys()];
+   const today=new Date(Date.now()+19800000).toISOString().slice(0,10);
+   const mask=kvBackend()==='pg'&&names.length>75?await kvExistsMany(names.map(indiaEstimateKey)).catch(()=>null):null;
+   await batch<Trail>(names.filter((_,i)=>!mask||mask[i]),indiaEstimateKey,(t,data)=>{
+    const row=results.get(t);
+    if(!row||!Array.isArray(data.observations)||!Array.isArray(data.history))return;
+    const matched=indiaComparisons(row,data,today);
+    if(matched){
+     annual.set(t,matched.annual);
+     indiaPrints.set(t,matched.print);
+    }
+   });
+   return;
+  }
+  const today=usEasternDate();
+  const eligible=new Map(book.rows.map(r=>[symbolKey(r.t),r]));
+  const names=[...eligible.keys()];
+  const key=(t:string)=>'us-est:v2:'+t;
+  const mask=kvBackend()==='pg'&&names.length>75?await kvExistsMany(names.map(key)).catch(()=>null):null;
+  const due=new Map<string,string>();
+  await batch<Record<string,{ticker:string;annualTrail?:Annual[]}>>(names.filter((_,i)=>!mask||mask[i]),key,(t,idx)=>{
+   const trail=readAnnualTrail(idx,t);
+   if(!trail.length)return;
+   annual.set(t,trail);
+   const r=eligible.get(t)!;
+   const end=followUpEnd(r.callPrint?.annual?[...trail,r.callPrint.annual]:trail,r.fd,today);
+   if(end)due.set(t,end);
+  },200);
+  if(due.size)void import('@/lib/us-estimate-snapshot').then(m=>m.followAnnualEstimates(due)).catch(()=>{});
+ })();
  await Promise.all([measured('guides',guides,timing),measured('texts',texts,timing),
   measured('transcripts',transcripts(),timing),estimates]);
  mark('archive');
@@ -316,7 +364,8 @@ async function build(book:BookAnswer,timing:string[],found?:CallSource[],records
     Object.assign(better,{rows:d.rows,guidanceUrl:d.url});
    }
   }
-  const item=reviewCall(r,market,docs,annual.get(t),records.get(t),market==='IN'?reviewedLedger(t,r.fd,r.q):undefined);
+  const print=indiaPrints.get(t);
+  const item=reviewCall(print?{...r,callPrint:{...print,...r.callPrint}}:r,market,docs,annual.get(t),records.get(t),market==='IN'?reviewedLedger(t,r.fd,r.q):undefined);
   if(market==='IN'&&!item.call)item.related=relatedDisclosure(t,r.fd);
   for(const d of months.get(t)??[])item.links.push({day:d.day,url:d.url,kind:d.kind});
   rows.push(item);

@@ -46,7 +46,7 @@ function withoutMargins(text: string): string {
   }).join('\n')).join('\n\f\n');
 }
 
-function turns(raw: string): Turn[] {
+export function speakerTurns(raw: string): Turn[] {
   // A surname can wrap below a name in a narrow left-hand speaker column.
   // Join only if the complete name occurs independently in the printed roster.
   const roster = ' ' + keyOf(raw.slice(0, 8000)) + ' ';
@@ -122,7 +122,7 @@ function excerptPage(turn: Turn, excerpt: string): number {
 
 export function autoQuestions(text: string): Pair[] {
   if (typeof text !== 'string' || !text || /\[(?:…|\.{3}|truncated|omitted)\]/i.test(text)) return [];
-  const all = turns(text.slice(0, 500_000));
+  const all = speakerTurns(text.slice(0, 500_000));
   const paged = text.includes('\f');
   const head = ' ' + keyOf(text.slice(0, 12000)) + ' ';
   const hosts = new Set<string>(), analysts = new Set<string>(), management = new Set<string>();

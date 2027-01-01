@@ -12,7 +12,7 @@
 //      files carry no item codes; efts `_source.items` does (see frontend/src/lib/us-edgar.ts).
 //   2. keep plain 8-K (not 8-K/A) with Item 2.02 or 7.01.
 //   3. read the filing's own -index.htm document table, take EX-99.1 / EX-99.2 (.htm/.html/.txt).
-//   4. HTML -> text (no dependency), keep the document only if it carries a guidance cue outside the safe-harbor paragraph.
+//   4. HTML -> text (no dependency), retain calls, quantified quarterly releases and documents with substantive guidance.
 //   5. build a GuidanceDoc (frontend/src/lib/guidance-docs-types.ts), POST in batches to /api/v1/guidance-docs/ingest
 //      with `coverage` rows for the days finished in that batch.
 //   Optional: when UPSTASH_REDIS_REST_URL/TOKEN are set, the per-day coverage is ALSO merged straight into the KV key
@@ -234,7 +234,12 @@ export function periodHintOf(text) {
 }
 
 /** Kind of the company document: a 2.02 release is RESULTS_RELEASE; a 7.01-only exhibit is a deck / transcript / other company doc by its own wording. */
-export function kindOf(items, exhibit) {
+export function kindOf(items, exhibit, text='') {
+  // Many EX-99 exhibits carry only a generic filename. Require a real
+  // dialogue, so links to a future webcast cannot create a transcript.
+  if (/\b(?:operator|moderator)\s*[:|]/i.test(text) &&
+      /\b(?:first|next) question (?:for today )?(?:(?:comes?|is|will come|is coming) )?from (?:the line of )?[A-Z][\w'.-]+ [A-Z][\w'.-]+/i.test(text) &&
+      /\b(?:earnings|financial results|quarterly results)\b/i.test(text.slice(0,6000)))return 'TRANSCRIPT';
   const it = parseItems(items);
   const words = `${exhibit?.description || ''} ${exhibit?.name || ''}`;
   if (/transcript|prepared[-_\s]*remarks|conference[-_\s]*call/i.test(words)) return 'TRANSCRIPT';
@@ -242,6 +247,15 @@ export function kindOf(items, exhibit) {
   if (it.includes('2.02')) return 'RESULTS_RELEASE';
   if (/press[-_\s]*release|news[-_\s]*release|earnings|results/i.test(words)) return 'RESULTS_RELEASE';
   return 'OTHER_COMPANY_DOC';
+}
+
+export function keepEarningsDocument(items,exhibit,text){
+  const kind=kindOf(items,exhibit,text);
+  if(kind==='TRANSCRIPT'||hasGuidanceCue(text))return true;
+  if(kind!=='RESULTS_RELEASE'||!parseItems(items).includes('2.02'))return false;
+  const head=text.slice(0,10000);
+  return /\b(?:quarter ended|three months ended|(?:first|second|third|fourth) quarter|Q[1-4])\b/i.test(head)&&
+    /\b(?:revenues?|net sales|net income|net loss|diluted earnings per share)\b[^.!?]{0,80}\$\s*\d/i.test(head);
 }
 
 /** Build the GuidanceDoc (contract: frontend/src/lib/guidance-docs-types.ts). Text capped at TEXT_CAP characters. */
@@ -255,7 +269,7 @@ export function buildGuidanceDoc({ filing, exhibit, text, ticker, now }) {
     ticker: ticker || null,
     cik: filing.cik || null,
     company: filing.company,
-    kind: kindOf(items, exhibit),
+    kind: kindOf(items, exhibit, t),
     title: `${filing.company}: ${label} (8-K item${items.filter((i) => i !== '9.01').length > 1 ? 's' : ''} ${items.filter((i) => i !== '9.01').join(', ')})`.slice(0, 300),
     url: exhibit.url,
     sourceHost: 'sec.gov',
@@ -449,7 +463,7 @@ async function main() {
         if (!r.ok) { if (r.status !== 404) exFail++; continue; }
         const text = htmlToText(r.body);
         if (text.length < 200) { empty++; continue; }
-        if (kindOf(f.items, ex) !== 'TRANSCRIPT' && !hasGuidanceCue(text)) { noCue++; continue; }
+        if (!keepEarningsDocument(f.items, ex, text)) { noCue++; continue; }
         docs.push(buildGuidanceDoc({ filing: f, exhibit: ex, text: text.slice(0, textCap), ticker: tickers.get(f.cikNum) || f.tickerHint, now: new Date() }));
       }
     }

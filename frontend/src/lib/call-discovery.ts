@@ -1,3 +1,5 @@
+import {inCallWindow,type CallTiming} from './call-window';
+import {manifestTiming,forwardedTranscript,forwardedUrls,exchangeCallTiming} from './exchange-call-proof';
 import {createHash} from 'node:crypto';
 import type {ExpectedSource} from './call-source';
 import type {BookMarket} from './results-book';
@@ -10,7 +12,7 @@ import {resolveTicker} from './bse-nse-mapping';
 import {quarter} from './call-review';
 import {symbolKey} from './transformation-rank';
 
-export type CallSource=ExpectedSource & {label?:string; excerpts?:string[]};
+export type CallSource=ExpectedSource & {timing?:CallTiming; label?:string; excerpts?:string[]};
 export function callIssuer(market:BookMarket,symbol:string|null|undefined){
  const s=String(symbol??'').trim().toUpperCase();
  if(market==='US')return /^(?:NSE|BSE):|\.(?:NS|BO)$/.test(s)?'':s.replace(/^(NYSE|NASDAQ):/,'');
@@ -63,7 +65,12 @@ export function archivedCall(m:BookMarket,x:ArchiveInput,today:string):CallSourc
  const day=publication(x.date,url,m);
  if(!day||day>today)return null;
  const filedAt=x.monthOnly?day.slice(0,7):day;
- return archivePointer(ticker,filedAt,url,[x.title,x.detail].filter(Boolean).join(' '));
+ const label=[x.title,x.detail].filter(Boolean).join(' ');
+ if(m==='IN'&&(forwardedUrls.has(url)||forwardedTranscript(label)))return null;
+ const pointer=archivePointer(ticker,filedAt,url,label);
+ const timing=m==='IN'&&!x.monthOnly?exchangeCallTiming(ticker,filedAt,url,label):undefined;
+ if(timing)pointer.timing=timing;
+ return pointer;
 }
 
 function archivePointer(ticker:string,filedAt:string,url:string,label:string):CallSource{
@@ -73,11 +80,15 @@ function archivePointer(ticker:string,filedAt:string,url:string,label:string):Ca
 
 // For the server-bundled manifest only. A link to an issuer website does not
 // authorize server-side fetching. POST still requires an exchange PDF.
-export function manifestCall(row:{ticker:string;url:string;day:string},today:string){
+export function manifestCall(row:{ticker:string;url:string;day:string;pdfSha256?:string},today:string){
+ if(forwardedUrls.has(row.url))return;
  const ticker=callIssuer('IN',row.ticker);
  const date=row.day.length===7?row.day+'-01':row.day;
  if(!ticker||!validDay(date)||date>today||!/^https:\/\//i.test(row.url))return;
- return archivePointer(ticker,row.day,row.url,'Earnings call transcript');
+ const source=archivePointer(ticker,row.day,row.url,'Earnings call transcript');
+ const timing=manifestTiming(row);
+ if(timing)source.timing=timing;
+ return source;
 }
 
 // Validate each fact too. Old ledgers may contain statements filed under a
@@ -129,7 +140,8 @@ export function distinctCalls(m:BookMarket,entries:CallSource[]){
   const winner=a>0||(!a&&d.filedAt>old.filedAt)?d:old;
   const loser=winner===d?old:d;
   const sameDate=!loser.filedAt.slice(7)||loser.filedAt.slice(0,10)===winner.filedAt.slice(0,10);
-  found.set(key,{...winner,label:[winner.label,loser.label].filter(Boolean).join(' '),excerpts:sameDate?
+  const timing=winner.timing??(sameDate?loser.timing:undefined);
+  found.set(key,{...winner,...(timing?{timing}:{}),label:[winner.label,loser.label].filter(Boolean).join(' '),excerpts:sameDate?
     [...new Set([...(winner.excerpts??[]),...(loser.excerpts??[])])].slice(0,8):winner.excerpts});
  }
  return [...found.values()].sort((a,b)=>b.filedAt.localeCompare(a.filedAt)||
@@ -141,7 +153,11 @@ export function inResultWindow(d:CallSource,fd:string,q:string|null){
  if(!validDay(day)||!validDay(fd))return false;
  const offset=(Date.parse(day)-Date.parse(fd))/86400000;
  if(offset<0)return offset<=-35&&offset>=-400&&d.kind==='TRANSCRIPT';
- if(offset>30)return false;
+ if(!inCallWindow(day,fd,q,d.kind==='TRANSCRIPT'?d.timing:undefined))return false;
+ return matchesQuarterLabel(d,q);
+}
+
+export function matchesQuarterLabel(d:CallSource,q:string|null){
  const expected=quarter(q);
  const stated=d.label?.replace(/[-’]/g,' ').match(/\b(?:Q[1-4]\s*(?:FY|CY)\s*'?(?:20)?\d{2}|(?:FY|CY)\s*'?(?:20)?\d{2}\s*Q[1-4])\b/gi)??[];
  return !stated.length||!!expected&&stated.every(t=>{

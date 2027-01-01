@@ -12,6 +12,7 @@ import { currentRegime, REGIME_EVENT } from '@/lib/current-regime';
 import { exitHomeLine } from '@/lib/exit-home';
 import StrongCloses from './StrongCloses';   // zzz1409
 import EmaReclaims from './EmaReclaims';
+import HomeIpoReclaims from './HomeIpoReclaims';
 import BookRisk, { SinceLast, eur, type EurPos, type HomeRisk } from './BookRisk';   // zzz1407
 import { completeQuotes, eurPositions, norm, prevOf, readIndia, readIndiaCash, readQuotes, readUs, usCashNow, usDroppedNow, type Held, type Px } from './book-read';   // zzz1428
 import HomeTools from './HomeTools';
@@ -26,7 +27,8 @@ import DayNote from './DayNote';
 import CashEntry from './CashEntry';
 import { Scorecard, Mirror, Links } from './CheckYourself';
 import { useDecisions } from './useDecisions';
-import ActionList, { inScope, useActionList } from '@/components/action-list/ActionList';   // zzz1474
+import TodayActions from './TodayActions';
+import { inScope, useActionList } from '@/components/action-list/ActionList';   // zzz1474
 import { ACT_WORD, sentence, splitRows } from '@/lib/action-list';
 import { waitingRisk } from '@/lib/screener/sell-history';
 import { independentSources, SOURCE_WORD } from '@/lib/evidence-sources';
@@ -189,6 +191,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const [fx, setFx] = useState<{ eurUsd: number; usdInr: number; live: boolean; asOf: string | null } | null | undefined>(undefined);
   const [usResults, setUsResults] = useState<any[] | null>(null);
   // holdings whose reason has a newly broken rule. Judged here with the reasons of this browser, so "Seen, I keep it" counts at once.
+  const [bookRead,setBookRead]=useState(0);
   const [reasons, setReasons] = useState<ThesisAlert[] | null>(null);
   useEffect(() => {
     let off = false;
@@ -199,7 +202,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
       gate('Reasons', !!j?.ok && !j.failed.length, j?.ok ? `why you own it: ${j.failed.join(', ')} not read` : 'why you own each holding could not be checked');
     });
     return () => { off = true; };
-  }, [gate]);
+  }, [gate,bookRead]);
   const [since0, setSince0] = useState<{ at: string; changes: Change[] } | null>(null);
   const [now, setNow] = useState<Date | null>(null);
   const [held, setHeld] = useState<Held[] | null>(null);
@@ -236,7 +239,6 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
 
   useEffect(() => { setNow(new Date()); const t = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(t); }, []);
 
-  const [bookRead,setBookRead]=useState(0);
   const [completeRead,setCompleteRead]=useState({IN:false,US:false});
   useEffect(()=>{
     const update=()=>setBookRead(n=>n+1);
@@ -586,14 +588,23 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const openSells = useMemo(() => (planRows ? planRows.old.map(asAction) : []), [planRows]);
   const gaps = useMemo(() => gateProblems(Object.values(gates)).filter((g) => mk === 'BOTH' || !/^(US|India)/.test(g.source) || g.source.startsWith(mk === 'IN' ? 'India' : 'US')), [gates, mk]);
   const actionCount = actionItems.length;
-  const [actionsOpen, setActionsOpen] = useState(false);
+  const [actionRequest, requestActions] = useState(0);
+  const openActions=()=>requestActions(n=>n+1);
+  const retryBook=()=>{
+    plan.again();
+    setHeld(null);setExits(null);setGrades(null);setSoon(null);setReasons(null);setUsResults(null);
+    setBookRead(n=>n+1);
+  };
   const [exitsAll, setExitsAll] = useState(false);
   const [sellTab, setSellTab] = useState<'rule' | 'dead'>('rule');
   useEffect(() => { try { if (localStorage.getItem('mc:home:sell-tab:v1') === 'dead') setSellTab('dead'); } catch { /* ignore */ } }, []);
   const pickSellTab = (t: 'rule' | 'dead') => { setSellTab(t); try { localStorage.setItem('mc:home:sell-tab:v1', t); } catch { /* ignore */ } };
   const actionsReady = plan.state !== 'loading' && held != null && exits != null && grades != null && soon != null && usResults != null && reasons != null;
+  // A verified plan can open while slower, unrelated Home feeds finish.
+  const listReady=!!plan.list||actionsReady;
+  const incomplete=gaps.length>0||plan.state==='failed'||!!plan.list?.stale||!!plan.list?.failed.length;
   // zzz1379 — the installed Mac / phone app shows this number on its Dock / home-screen icon
-  useEffect(() => { if (actionsReady) setDockBadge(actionCount); }, [actionsReady, actionCount]);
+  useEffect(() => { if (listReady) setDockBadge(actionCount); }, [listReady, actionCount]);
   // zzz1428 — one small record of this page (offline page, past days, glance, ⌘K answers, briefing PDF). Written only once everything
   // was asked for; a source that failed is named in it, never left out silently.
   const [risk, setRisk] = useState<HomeRisk | null>(null);
@@ -619,7 +630,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   }, [homeState]);
   // "/?show=actions" and "/?show=risk": Dock menu, notices and the glance window open the right part
   const wantShow = useSearchParams()?.get('show') ?? null;
-  useEffect(() => { if (wantShow === 'actions' && actionsReady) { setActionsOpen(true); document.querySelector('[data-testid="morning-brief"]')?.scrollIntoView({ block: 'start' }); } }, [wantShow, actionsReady]);
+  useEffect(() => { if (wantShow === 'actions') requestActions(n=>n+1); }, [wantShow]);
   // zzz1407 — "since your last visit": compared with the state saved at least 4 hours ago, so a reload does not wipe the diff
   const snapDone = useRef(false);
   useEffect(() => {
@@ -637,60 +648,54 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   }, [exits, regimeFallback, regimes, gates]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div data-testid="morning-brief" style={{ display: 'grid', gap: 14, marginBottom: 18, fontFamily: 'Inter, "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif', lineHeight: 1.45 }}>
+    <div data-testid="morning-brief" style={{ minWidth:0, gridTemplateColumns:'minmax(0,1fr)', display: 'grid', gap: 14, marginBottom: 18, fontFamily: 'Inter, "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif', lineHeight: 1.45 }}>
       {/* ── header + market ── */}
-      <section style={{ ...card, display: 'grid', gap: 10 }}>
+      <section style={{ ...card, gridTemplateColumns:'minmax(0,1fr)', display: 'grid', gap: 10 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '4px 14px' }}>
           <h1 style={{ margin: 0, fontSize: 26, fontWeight: 900, color: 'var(--mc-text-1)' }}>{hello}, Rishi</h1>
           <span style={{ fontSize: 14.5, color: 'var(--mc-text-3)' }}>{berlin} Kassel · {ist} India · {ny} New York</span>
-          {!actionsReady ? <span style={{ marginLeft: 'auto', fontSize: 14, color: 'var(--mc-text-4)' }}>checking your book…</span> : actionCount ? (
-            <button type="button" data-testid="home-actions-toggle" onClick={() => setActionsOpen((v) => !v)} aria-expanded={actionsOpen}
-              style={{ marginLeft: 'auto', fontSize: 14.5, fontWeight: 800, color: 'var(--mc-warn)', background: 'transparent', border: '1px solid var(--mc-warn)', borderRadius: 999, padding: '3px 12px', cursor: 'pointer' }}>
-              {actionCount} thing{actionCount === 1 ? '' : 's'} need{actionCount === 1 ? 's' : ''} you today {actionsOpen ? '▲' : '▼'}
-            </button>
-          ) : gaps.length ? <span style={{ marginLeft: 'auto', fontSize: 14.5, fontWeight: 800, color: 'var(--mc-warn)' }}>Nothing new found, but the check is incomplete</span>
-            : <span style={{ marginLeft: 'auto', fontSize: 14.5, fontWeight: 800, color: 'var(--mc-bullish)' }}>Nothing new today{openSells.length ? ` · ${openSells.length} sell signal${openSells.length === 1 ? '' : 's'} still open` : ''}</span>}
-          <span role="group" aria-label="Market" style={{ display: 'inline-flex', border: '1px solid var(--mc-border-2)', borderRadius: 999, overflow: 'hidden' }}>
+          <span role="group" aria-label="Market" style={{ marginLeft: 'auto', maxWidth: '100%', display: 'inline-flex', border: '1px solid var(--mc-border-2)', borderRadius: 999, overflow: 'hidden' }}>
             {([['BOTH', '🌐 Both'], ['IN', '🇮🇳 India'], ['US', '🇺🇸 USA']] as const).map(([v, label]) => (
-              <button key={v} type="button" data-testid={`home-mk-${v}`} onClick={() => pickMk(v)}
-                style={{ border: 0, padding: '4px 12px', fontSize: 14, fontWeight: 800, cursor: 'pointer',
+              <button key={v} type="button" data-testid={`home-mk-${v}`} onClick={() => pickMk(v)} aria-pressed={mk===v}
+                style={{ border: 0, padding: '6px clamp(4px,1vw,12px)', fontSize: 14, minHeight: 36, fontWeight: 800, cursor: 'pointer',
                   background: mk === v ? 'var(--mc-cyan)' : 'transparent', color: mk === v ? '#000' : 'var(--mc-text-2)' }}>{label}</button>
             ))}
           </span>
         </div>
-        {gaps.length ? <div role="alert" data-testid="home-gaps" style={{ fontSize: 14, color: 'var(--mc-warn)', border: '1px solid var(--mc-warn)', borderRadius: 10, padding: '6px 10px' }}>⚠ Not everything could be checked: {gaps.map((g) => g.detail).join(' · ')}. <button type="button" onClick={() => setBookRead(n=>n+1)} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>Try again</button></div> : null}
-        <EmaReclaims scope={mk} owned={(m,t)=>heldSet.has(`${m}:${norm(t)}`)}/>
-        {show('IN') && <RecentEarnings feed={recent} held={heldSet} watched={ticker => mineOf(ticker) === 'watch'} />}
-        <InvestorOverview scope={mk} actions={actionItems} ready={actionsReady}
-          incomplete={gaps.length>0||plan.state==='failed'||!!plan.list?.stale||!!plan.list?.failed.length}
-          ideas={ideas} ideaAt={intel?.at} soon={soonHeld} book={book} now={now} priceAt={pxAt} complete={completeRead}
-          onActions={()=>{setActionsOpen(true);requestAnimationFrame(()=>document.querySelector('[data-testid="action-list"],[data-testid="home-actions-list"],#home-act')?.scrollIntoView({block:'start'}));}}/>
-        <DayNote now={now} />
-        <SinceLast changes={since0?.changes ?? null} at={since0?.at ?? null} />
-        <ActionList read={{...plan, again:()=>{plan.again();setHeld(null);setExits(null);setBookRead(n=>n+1)}}} scope={mk} open={actionsOpen} />
+        {gaps.length ? <div role="alert" data-testid="home-gaps" style={{ fontSize: 14, color: 'var(--mc-warn)', border: '1px solid var(--mc-warn)', borderRadius: 10, padding: '6px 10px' }}>⚠ Not everything could be checked: {gaps.map((g) => g.detail).join(' · ')}. <button type="button" onClick={retryBook} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>Try again</button></div> : null}
+        <TodayActions scope={mk} read={{...plan,again:retryBook}} items={actionItems} older={openSells.length}
+          ready={listReady} incomplete={incomplete} request={actionRequest}>
         {!plan.list && plan.state==='failed' && actionCount ? (
           <div data-testid="home-actions-list" style={{ border: '1px solid var(--mc-warn)', borderRadius: 12, padding: '6px 12px 8px', background: 'var(--mc-bg-2, transparent)' }}>
             <div style={{ fontSize: 13, color: 'var(--mc-text-3)', margin: '4px 0 2px' }}>
               Review these updates while the action list reloads. Confirm holdings before acting.
             </div>
-            {(actionsOpen ? actionItems : actionItems.slice(0, 3)).map((a, i) => (
+            {actionItems.map((a, i) => (
               <Line key={a.key} href={a.href} color={a.color}
                 left={<><span style={{ color: 'var(--mc-text-3)', fontWeight: 700 }}>{i + 1}.</span> <Flag m={a.m} /> {a.sym} · <span style={{ color: a.color }}>{a.kind}</span> {a.act === 'SELL_NEW' ? null : <> — {a.head.replace(/^warning — /, '')}</>}</>}
                 right={<span style={{ color: a.color }}>{a.eur != null ? <span style={{ color: 'var(--mc-text-3)', fontWeight: 700, marginRight: 8 }}>{eur(a.eur)}</span> : null}{a.right}</span>}
                 sub={a.sub} />
             ))}
-            {actionItems.length > 3 ? <button type="button" onClick={() => setActionsOpen((v) => !v)} aria-expanded={actionsOpen} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontWeight: 800, fontSize: 14, padding: '6px 0', cursor: 'pointer' }}>{actionsOpen ? 'Show the first 3 only' : `Show all ${actionItems.length}`}</button> : null}
-            {openSells.length ? <div style={{ fontSize: 13.5, color: 'var(--mc-text-3)', marginTop: 8 }}>Plus {openSells.length} older sell signal{openSells.length === 1 ? '' : 's'} you still hold through ({eur(openSells.reduce((x, y) => x + (y.eur ?? 0), 0))}): {openSells.map((x) => x.sym).join(', ')} — see “Sell rule” below.</div> : null}
           </div>
         ) : null}
+        </TodayActions>
+        <InvestorOverview scope={mk} actions={actionItems} ready={listReady}
+          incomplete={incomplete}
+          ideas={ideas} ideaAt={intel?.at} soon={soonHeld} book={book} now={now} priceAt={pxAt} complete={completeRead}
+          onActions={openActions}/>
         <nav aria-label="Home sections" className="mc-swipe-mobile" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 14 }}>
           {([['home-strong', '🔥 Strong closes'], ['home-book', '💼 Book'], ['home-act', '1 · Act on your book'], ['home-ideas', '2 · New opportunities'], ['home-change', '3 · Businesses changing'], ['home-news', '4 · News'], ['home-check', '5 · Check yourself']] as const).map(([id, t]) => (
             <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
               style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '2px 11px', fontWeight: 700, color: 'var(--mc-text-2)', textDecoration: 'none' }}>{t}</a>
           ))}
         </nav>
+        <EmaReclaims scope={mk} owned={(m,t)=>heldSet.has(`${m}:${norm(t)}`)}/>
+        <HomeIpoReclaims scope={mk} />
+        {show('IN') && <RecentEarnings feed={recent} held={heldSet} watched={ticker => mineOf(ticker) === 'watch'} />}
+        <DayNote now={now} />
+        <SinceLast changes={since0?.changes ?? null} at={since0?.at ?? null} />
         <HomeTools state={homeState} copyAt={copyAt} />
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 10 }}>
           {mkOrder.filter(show).map((m) => {
             const r0 = regimeOf(m);
             const lp = panel[m];
@@ -737,7 +742,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
           stale={!!now && ((inOpen && show('IN') && !!pxAt.IN && now.getTime() - pxAt.IN > 5 * 60_000) || (usOpen && show('US') && !!pxAt.US && now.getTime() - pxAt.US > 5 * 60_000))}
           unpriced={(held || []).filter((h) => show(h.market) && !px.get(`${h.market}:${h.sym}`)).map((h) => h.sym).concat(show('US') ? usDropped : [])} euro={decisions?.euro ?? null} usEuro={decisions?.us?.euro ?? null} /> : null}
         {held && held.length === 0 ? <Empty>No holdings found in this browser or the US book.</Empty> : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 12 }}>
             {mkOrder.filter(show).map((m) => {
               const b = book?.[m];
               if (!b || b.n === 0) return null;

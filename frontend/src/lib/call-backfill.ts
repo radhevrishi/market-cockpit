@@ -1,3 +1,4 @@
+import {probeLateCover,recordCover,coverIndexKey,type CoverIndex} from './call-cover-index';
 import {autoKey,currentBrief,generateBrief,storedBrief,type AutoBrief} from './call-auto';
 import {createHash} from 'node:crypto';
 import {overlapTail} from './doc-search/chunker';
@@ -23,7 +24,7 @@ export function recoveryQueue(book:BookAnswer,entries:CallSource[]){
  for(const d of entries){
   if(d.kind!=='TRANSCRIPT'||!exchangePdf(d.url)||publicEvidence(book.market,d))continue;
   const r=rows.get(callIssuer(book.market,d.ticker));
-  if(!r||!inResultWindow(d,r.fd,r.q))continue;
+  if(!r||!inResultWindow(d,r.fd,r.q)&&!(book.market==='IN'&&probeLateCover(d,r.fd,r.q)))continue;
   (d.filedAt.slice(0,10)<r.fd?prior:current).push(d);
  }
  // Alternate backfills with new calls. A busy results day must not starve older evidence.
@@ -34,7 +35,7 @@ export function recoveryQueue(book:BookAnswer,entries:CallSource[]){
  }
  return queue;
 }
-async function recover(d:CallSource,key:string){
+async function recover(d:CallSource,key:string,covers:CoverIndex){
  const doc=d.docId.startsWith('archive:')?null:await getDoc(d.docId);
  let text:string|undefined;
  if(doc){
@@ -50,6 +51,12 @@ async function recover(d:CallSource,key:string){
   }
  }
  if(!text)return 'retry';
+ const proof=recordCover(covers,d,text);
+ if(proof){
+  // Persist the guard before making any newly parsed evidence available.
+  await kvSetDurable(coverIndexKey,covers,480*86400);
+  if(proof.forwarded)return 'stored';
+ }
  const parsed=scanStoredText('IN',d.ticker,d.filedAt.slice(0,10),d.url,text);
  if(!usefulScan(parsed.scan))return 'retry';
  await kvSetDurable(key,{...parsed,lines:transcriptLines(text)},180*86400);
@@ -59,7 +66,11 @@ export async function refreshCallEvidence(book:BookAnswer){
  if(book.market!=='IN'||!await kvSetNX('call:backfill:lock',1,480))return;
  const started=Date.now(),warning=new Set<string>();
  const entries=await sources(book,warning,undefined,undefined,true);
+ const names=entries.filter(d=>d.kind==='TRANSCRIPT'&&!isSecondary(d.url)).map(d=>callIssuer('IN',d.ticker));
+ void import('./india-call-snapshots').then(m=>m.collectIndiaEstimates(names)).catch(()=>console.warn('[india-call-estimates] pass unavailable'));
  const queue=recoveryQueue(book,entries);
+ const covers=await kvGet<CoverIndex>(coverIndexKey)??{};
+ for(const [key,c] of Object.entries(covers))if(!validDay(c.day)||Date.now()-Date.parse(c.day)>481*86400000)delete covers[key];
  const cursorKey='call:backfill:cursor';
  const last=await kvGet<string>(cursorKey);
  const resume=last?queue.findIndex(d=>d.docId===last)+1:0;
@@ -76,7 +87,7 @@ export async function refreshCallEvidence(book:BookAnswer){
    const key=keys[j];
    if(!await kvSetNX(key+':checked',1,6*3600))continue;
    cursor=batch[j].docId;
-   const result=await recover(batch[j],key).catch(()=>'retry' as const);
+   const result=await recover(batch[j],key,covers).catch(()=>'retry' as const);
    counters[result]++;
    if(result==='stored')await kvSetDurable(key+':checked',1,7*86400);
    if(counters.saved+counters.retry>=24||counters.stored>=150||Date.now()-started>120000)break;

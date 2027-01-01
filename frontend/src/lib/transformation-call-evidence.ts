@@ -23,7 +23,9 @@ export function callTopics(market:BookMarket,ticker:string,fd:string,q:string|nu
  const recent=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&s>=fd&&Date.parse(s)<=at&&Date.parse(s)-Date.parse(fd)<=30*86400000;
  if(market==='IN'){
   const today=new Date(at).toISOString().slice(0,10);
-  const sources=(indexed.get(ticker)??[]).filter(s=>recent(s.day)).sort((a,b)=>b.day.localeCompare(a.day));
+  // manifestCall checks publication availability. inResultWindow also
+  // admits an on-time event with a verified short filing lag.
+  const sources=(indexed.get(ticker)??[]).filter(s=>s.day>=fd&&Date.parse(s.day)<=at).sort((a,b)=>b.day.localeCompare(a.day));
   for (const source of sources) {
    const d=manifestCall(source,today);
    if(!d||d.ticker!==ticker||!inResultWindow(d,fd,q))continue;

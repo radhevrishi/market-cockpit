@@ -75,7 +75,16 @@ export function useActionList(): ActionListRead {
     // A book change invalidates the server cache by itself. Only a manual
     // rebuild should request fresh market data.
     const update = () => reload(false);
-    const storage = (e: StorageEvent) => { if (!e.key || e.key === 'mc_portfolio_holdings') update(); };
+    const storage = (e: StorageEvent) => {
+      if (!e.key || e.key === 'mc_portfolio_holdings') update();
+      else if(e.key===DECIDED_KEY)setDecided(readMarks());
+    };
+    const restored=(e:Event)=>{
+      const keys=(e as CustomEvent).detail?.keys;
+      if(keys?.includes('mc_portfolio_holdings'))update();
+      else if(keys?.includes(DECIDED_KEY))setDecided(readMarks());
+    };
+    window.addEventListener('mc:vault:restored', restored);
     refresh.current = () => reload(true);
     window.addEventListener('storage', storage);
     window.addEventListener('mc:portfolio:updated', update);
@@ -83,6 +92,7 @@ export function useActionList(): ActionListRead {
     return () => {
       stop();
       window.removeEventListener('storage', storage);
+      window.removeEventListener('mc:vault:restored', restored);
       window.removeEventListener('mc:portfolio:updated', update);
     };
   }, []);
@@ -134,7 +144,7 @@ export default function ActionList({ read, scope, open = false }: { read: Action
   // Leave the records mounted after the first expansion so nested details
   // and a read already in flight survive closing and reopening the panel.
   const [recordsRequested, requestRecords] = useState(false);
-  useEffect(() => { if (open) setAll(true); }, [open]);
+  useEffect(() => { setAct('ALL'); setAll(open); }, [open,scope,list?.at]);
   const rows = useMemo(() => inScope(list?.rows || [], scope), [list, scope]), s = useMemo(() => splitRows(rows, decided), [rows, decided]);
   const box: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadius: 12, padding: '10px 14px', background: 'var(--mc-bg-2, transparent)', minWidth: 0 };
   if (!list) return <div data-testid="action-list" style={{ ...box, fontSize: 14.5, color: 'var(--mc-text-3)' }}>{state === 'loading' ? 'Working out today’s list from your holdings, results, guidance and danger scores…' : <>Today’s list could not be worked out. <button type="button" onClick={again} style={btn}>Try again</button></>}</div>;
@@ -148,13 +158,15 @@ export default function ActionList({ read, scope, open = false }: { read: Action
         <button type="button" onClick={again} disabled={state === 'loading'} style={{ ...btn, marginLeft: 'auto' }}>{state === 'loading' ? 'Working…' : 'Work out again'}</button>
       </div>
       <div className="mc-swipe-mobile" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '8px 0 6px' }}>
+        <button type="button" aria-pressed={act==='ALL'||!count(act)} onClick={()=>setAct('ALL')}
+          style={{...btn,fontWeight:800,whiteSpace:'nowrap',borderColor:act==='ALL'||!count(act)?'var(--mc-cyan)':'var(--mc-border-2)'}}>All {s.today.length}</button>
         {ACT_ORDER.map((a) => { const n = count(a), on = act === a && n > 0; return <button key={a} type="button" disabled={!n} aria-pressed={on} onClick={() => setAct(on ? 'ALL' : a)}
           style={{ ...btn, whiteSpace: 'nowrap', opacity: n ? 1 : 0.55, color: on ? '#000' : COLOR[a], borderColor: COLOR[a], background: on ? COLOR[a] : 'transparent' }}>{a === 'WAIT' ? 'Wait, but look' : ACT_WORD[a]} {n}</button>; })}
       </div>
-      {state==='failed' && <p role="status">Refresh missed. Showing the last list above. Retrying automatically.</p>}
+      {state==='failed' && <p role="status">Refresh failed. Showing the last verified list while we retry.</p>}
       {list.failed.length ? <div role="alert" style={{ fontSize: 14, color: 'var(--mc-warn)', marginBottom: 6 }}>⚠ Not read, so the list may be incomplete: {list.failed.join(', ')}.</div> : null}
       {shown.length ? shown.map((r) => <Row key={r.id} r={r} decide={decide} />) : <div style={{ fontSize: 15, color: 'var(--mc-text-2)', padding: '6px 0' }}>{list.failed.length ? 'Nothing found to do, but not everything could be checked.' : `Nothing to do today. ${s.quiet.length} holding${s.quiet.length === 1 ? '' : 's'} can wait.`}</div>}
-      {pick.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} style={{ ...btn, color: 'var(--mc-cyan)', margin: '4px 0 8px' }}>{all ? 'Show the first 5' : `Show all ${pick.length}`}</button> : null}
+      {!open && pick.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} style={{ ...btn, color: 'var(--mc-cyan)', margin: '4px 0 8px' }}>{all ? 'Show the first 5' : `Show all ${pick.length}`}</button> : null}
       <Fold title={`${s.old.length} older sell signal${s.old.length === 1 ? '' : 's'} you still hold through`} rows={s.old} decide={decide} />
       <Fold title={`${watch.length} new name${watch.length === 1 ? '' : 's'} for later`} rows={watch} note="Rows marked Buy also qualify today but rank below the first five. For the others the row says what is missing." />
       <Fold title={`Wait: ${s.quiet.length} holding${s.quiet.length === 1 ? '' : 's'} with nothing to do`} rows={s.quiet} />

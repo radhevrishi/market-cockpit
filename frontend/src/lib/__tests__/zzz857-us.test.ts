@@ -234,3 +234,13 @@ describe('8. queue: "numbers not found" documents are handed to the AI extractor
     assert.equal(ind.doc_id, guidanceDocIdOf('https://x.test/a.pdf'), 'without a resolved url the queued link is the document');
   });
 });
+
+test('US discovery retains unlabelled Q&A and quantified quarterly results even without guidance',()=>{
+ const ex={name:'ex991.htm',description:'Exhibit 99.1'};
+ const script='Operator: Welcome to the earnings call. Our first question comes from Jane Smith of ABC.';
+ assert.equal(B.kindOf(['2.02'],ex,script),'TRANSCRIPT');
+ assert.equal(B.keepEarningsDocument(['2.02'],ex,script),true);
+ assert.equal(B.keepEarningsDocument(['2.02'],ex,'Third quarter results. Total revenue was $12 million.'),true);
+ assert.equal(B.keepEarningsDocument(['2.02'],ex,'Conference call today to discuss earnings.'),false);
+ assert.equal(B.kindOf(['2.02'],ex,'Links to our conference call today.'),'RESULTS_RELEASE');
+});

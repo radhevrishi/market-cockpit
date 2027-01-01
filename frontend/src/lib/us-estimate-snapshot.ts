@@ -34,7 +34,9 @@
 // than inventing one.
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { kvGet, kvSet } from './kv';
+import { kvGet, kvGetStrict, kvMGet, kvSet, kvSetNX } from './kv';
+import { annualObservation, followUpEnd, readAnnualTrail } from './us-annual-trail';
+import { addDaysIso, usEasternDate } from './us-earnings-dates';
 import { yahooForwardEstimates, pooled } from './us-prices';
 
 // ── ONE KEY PER TICKER, NOT ONE PER PERIOD ────────────────────────────────
@@ -105,15 +107,14 @@ export async function snapshotEstimates(tickers: string[]): Promise<number> {
     try {
       const fwd = await yahooForwardEstimates(t);
       // ONE read and ONE write per ticker, whatever the vendor returns.
-      const idx: SnapshotIndex = (await kvGet<SnapshotIndex>(key(t)).catch(() => null)) || {};
+      const idx: SnapshotIndex = (await kvGetStrict<SnapshotIndex>(key(t))) || {};
       // Preserve same-year observations on the newest quarterly record. No extra vendor or KV requests.
-      const last=idx[Object.keys(idx).sort().pop()||''];
-      const annual=fwd.find(f=>f.period==='+1y'&&f.end_date&&/^\d{4}-\d{2}-\d{2}$/.test(f.end_date));
-      const day=new Date().toISOString().slice(0,10);
-      const trail=Array.isArray(last?.annualTrail)?last.annualTrail.slice(-39):[];
-      if(annual?.end_date&&(Number.isFinite(annual.eps)||Number.isFinite(annual.revenue))){
+      const day=usEasternDate();
+      const annual=annualObservation(fwd,day);
+      const trail=readAnnualTrail(idx,t).slice(-39);
+      if(annual){
         if(trail.at(-1)?.day===day)trail.pop();
-        trail.push({day,end:annual.end_date,eps:annual.eps,revenue:annual.revenue});
+        trail.push(annual);
       }
       let changed = false;
       for (const f of fwd) {
@@ -132,7 +133,7 @@ export async function snapshotEstimates(tickers: string[]): Promise<number> {
         changed = true;
         written++;
       }
-      if (changed) {
+      if (changed || (annual && Object.keys(idx).length)) {
         const ends = Object.keys(idx).sort().slice(-MAX_PERIODS);
         const trimmed: SnapshotIndex = {};
         for (const e of ends) trimmed[e] = idx[e];
@@ -173,4 +174,62 @@ export async function readEstimateSnapshot(
     if (d <= MATCH_DAYS && d < bestD) { best = snap; bestD = d; }
   }
   return best;
+}
+
+
+// Read the same forward consensus after the result without overwriting
+// quarterly pre-print values or asking the vendor during ranking. A missed
+// observation can retry on another day while the comparison window is open.
+export async function followAnnualEstimates(due:Map<string,string>) {
+  const today=usEasternDate();
+  const names=[...due.keys()].filter(t=>/^[A-Z0-9.-]{1,24}$/.test(t));
+  if(!names.length)return;
+  const offset=(Math.floor(Date.now()/21_600_000)*48)%names.length;
+  const selected=[...names.slice(offset),...names.slice(0,offset)].slice(0,48);
+  await pooled(selected,3,async t=>{
+    if(!await kvSetNX('us-est-post:v1:'+today+':'+t,1,86_400))return;
+    const fwd=await yahooForwardEstimates(t);
+    if(usEasternDate()!==today||!fwd.length)return;
+    const idx=await kvGetStrict<SnapshotIndex>(key(t));
+    if(!idx)return;
+    const trail=readAnnualTrail(idx,t);
+    const end=due.get(t);
+    if(!end||!trail.some(a=>a.end===end)||trail.some(a=>a.day===today&&a.end===end))return;
+    const annual=annualObservation(fwd,today,end);
+    const last=Object.keys(idx).sort().pop();
+    if(!annual||!last||idx[last]?.ticker!==t)return;
+    const merged={...idx,[last]:{...idx[last],annualTrail:[...trail.slice(-39),annual]}};
+    for(const k of Object.keys(merged))if(k!==last&&merged[k].annualTrail){
+      merged[k]={...merged[k]};
+      delete merged[k].annualTrail;
+    }
+    await kvSet(key(t),merged,TTL_S);
+  });
+}
+
+// Persist today's schedule for later calendar sweeps, including automated
+// requests that only ask for future dates. A calendar date merely schedules
+// capture; scoring always checks the actual result date independently.
+export async function followCalendarEstimates(today:string,scheduled:string[]){
+  const prefix='us-est-due:v1:';
+  if(scheduled.length)await kvSet(prefix+today,[...new Set(scheduled)].slice(0,300),22*86400);
+  if(!await kvSetNX('us-est-sweep:v1:'+today,1,6*3600))return;
+  const days=[2,4,7,10].map(n=>addDaysIso(today,-n));
+  const pending=await kvMGet<string[]>(days.map(d=>prefix+d));
+  const filings=new Map<string,string>();
+  pending.forEach((names,i)=>{
+    if(Array.isArray(names))for(const t of names)if(!filings.has(t))filings.set(t,days[i]);
+  });
+  const tickers=[...filings.keys()];
+  const due=new Map<string,string>();
+  for(let i=0;i<tickers.length;i+=100){
+    const part=tickers.slice(i,i+100);
+    const indexes=await kvMGet<SnapshotIndex>(part.map(key));
+    indexes.forEach((idx,j)=>{
+      const t=part[j];
+      const end=idx&&followUpEnd(readAnnualTrail(idx,t),filings.get(t)!,today);
+      if(end)due.set(t,end);
+    });
+  }
+  await followAnnualEstimates(due);
 }

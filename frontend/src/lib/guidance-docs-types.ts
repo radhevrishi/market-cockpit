@@ -27,6 +27,9 @@ export type GuidanceDocKind =
   | 'OTHER_COMPANY_DOC';  // other company-authored disclosure
 
 export interface GuidanceDoc {
+  releaseBrief?:import('./us-release-brief').ReleaseBrief;
+  timing?:import('./call-window').CallTiming;
+  forwarded?:true;
   callBrief?:import("./call-auto-generate").AutoBrief;
   callScan?:import('./call-brief').CallScan;
   callVoice?:import('./call-evidence').Voice;
@@ -59,6 +62,8 @@ export interface GuidanceDoc {
 }
 
 export interface GuidanceDocIndexRow {
+  timing?:import('./call-window').CallTiming;
+  forwarded?:true;
   docId: string; market: 'IN' | 'US'; ticker: string | null; company: string;
   kind: GuidanceDocKind; filedAt: string; url: string; textChars: number;
   extracted?: boolean;           // set once an extract result exists

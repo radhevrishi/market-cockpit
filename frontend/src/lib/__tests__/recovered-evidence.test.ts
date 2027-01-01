@@ -81,6 +81,13 @@ test('page notes never cross issuers, filing dates, revisions or source URLs',()
   for(const p of points){
    assert.ok(p.title&&p.body&&p.anchor.trim()&&Number.isInteger(p.page)&&p.page>0);
   }
+  if(isCallNotice(url)){
+   // A parent may forward a different issuer's call. A legacy review does
+   // not make those figures attributable to the exchange filer.
+   assert.equal(reviewedNotes(ticker,day,url),undefined);
+   assert.equal(verifiedEvidence(ticker,day,url),undefined);
+   continue;
+  }
   const {callDay,lead,questions}=review;
   assert.deepEqual(reviewedNotes(ticker,day,url),{
    points:points.map(p=>({title:p.title,body:p.body,page:p.page,...('extraPages' in p&&{extraPages:p.extraPages})})),watch,
