@@ -44,3 +44,10 @@ test('a new indexed call carries only distinct, paged operating context, with da
   }
   linkContext([r],[d],'2027-01-01');assert.deepEqual(r.context,revisionContext);
 });
+test('the previous quarter growth rate remains a percentage and never a cash amount',()=>{
+  const r=get('CPPLUS');
+  r.reportedResult={period:'Q2 FY27',end:'2026-09-30',filed:'2026-11-05',basis:'consolidated',source:'https://example.test/filing',
+    sourceKind:'Filing',financial:false,sales:13.4,salesCr:339,patCr:153,pat:-5,margin:20,marginPp:3,eps:-4.8,previousSalesYoy:32.8};
+  const text=renderToStaticMarkup(React.createElement(GbOperatingContext,{r})).replace(/<[^>]+>/g,' ');
+  assert.match(text,/Previous quarter · sales \+32.8% YoY/);assert.doesNotMatch(text,/₹32.8/);
+});

@@ -27,7 +27,7 @@ function Result({r}:{r:GbRow}){
       </div>)}
     </div>}
     {q.note&&<div style={{...fine,marginTop:4}}>{q.note}</div>}
-    {q.previousSales!=null&&q.salesCr!=null&&<div style={fine}>Prior-year {q.financial?'income':'sales'} {money(q.previousSales)}{q.previousSource&&<> · <a style={link} href={q.previousSource} target="_blank" rel="noreferrer">Source ↗</a></>}</div>}
+    {q.previousSalesYoy!=null&&q.sales!=null&&<div style={fine}>Previous quarter · {q.financial?'income':'sales'} {signed(q.previousSalesYoy)} YoY{q.previousSource&&<> · <a style={link} href={q.previousSource} target="_blank" rel="noreferrer">Source ↗</a></>}</div>}
   </section>;
 }
 export function GbOperatingContext({r}:{r:GbRow}){

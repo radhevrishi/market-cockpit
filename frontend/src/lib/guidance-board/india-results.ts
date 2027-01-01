@@ -15,7 +15,7 @@ export interface IndiaResult {
   sales:number|null; pat:number|null; eps:number|null;
   margin:number|null; marginPp:number|null;
   salesCr:number|null; patCr:number|null;
-  previousSales:number|null; previousSource?:string; note?:string;
+  previousSalesYoy:number|null; previousSource?:string; note?:string;
 }
 
 type History = NonNullable<GbDelivery['history']>;
@@ -93,7 +93,7 @@ function read(record:GbRecord,row:BookRow,today:string,history?:History):IndiaRe
   if(!ref)return;
   const financial=!!row.fin;
   const result:IndiaResult={period,end,filed:row.fd,basis,...ref,financial,
-    sales:null,pat:null,eps:null,margin:null,marginPp:null,salesCr:null,patCr:null,previousSales:null};
+    sales:null,pat:null,eps:null,margin:null,marginPp:null,salesCr:null,patCr:null,previousSalesYoy:null};
   // Keep the mismatch visible, but do not show group results alongside a
   // parent-only commitment (or the reverse).
   if(change.scope&&change.scope!=='unspecified'&&change.scope!==basis)
@@ -132,7 +132,7 @@ function read(record:GbRecord,row:BookRow,today:string,history?:History):IndiaRe
     notes.push('PAT turned positive from a loss a year earlier.');
   if(!half&&num(row.prevSalesYoy)){
     const prev=proof(row.prevSalesSource,row.t);
-    if(prev){result.previousSales=row.prevSalesYoy;result.previousSource=prev.source;}
+    if(prev){result.previousSalesYoy=row.prevSalesYoy;result.previousSource=prev.source;}
   }
   if(notes.length)result.note=notes.join(' ');
   return result;

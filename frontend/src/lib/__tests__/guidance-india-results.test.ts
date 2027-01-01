@@ -101,5 +101,5 @@ test('keep zeroes and negative actuals, exclude lender operating margins and uns
   const bad=read(record(),[row({pg:120,prevSalesYoy:77})]);
   assert.equal(bad?.pat,null);
   assert.match(bad?.note??'',/conflicts/);
-  assert.equal(bad?.previousSales,null);
+  assert.equal(bad?.previousSalesYoy,null);
 });
