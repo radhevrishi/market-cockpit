@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getUniverseBundle, type GuServiceDeps } from '../guidance-universe-service';
-import { mergeStored, type GuSeedRow, type GuStoredPoint, type GuStoredDoc } from '../guidance-universe';
+import { buildUniverse, mergeStored, type GuSeedRow, type GuStoredPoint, type GuStoredDoc } from '../guidance-universe';
 import { validGuStored } from '../growth-guidance-ledger';
 import { UNIVERSE_LASTGOOD_KEY } from '../guidance-config';
 
@@ -100,4 +100,17 @@ test('market-specific stored rows keep reporting lag and respect a company-state
   const quarter=mergeStored(null,[q],new Date('2026-12-29')).doc;
   assert.equal(mergeStored(quarter,[],now).doc.rows.length,1);
   assert.equal(mergeStored(quarter,[],new Date('2027-03-01')).doc.rows.length,0);
+});
+
+test('future statements cannot replace a known guide before publication in each market',()=>{
+  const existing={...seed,sourceDate:'2026-10-01',growthLow:31,growthHigh:31,statement:'Management guides revenue growth of 31% for FY27.'};
+  const dated={...stored,primarySourceRead:true,src:{...stored.src,rank:1,date:seed.sourceDate}};
+  const at=(d:string)=>buildUniverse([],null,[existing,seed],new Date(d),{stored:[dated]}).defaultRecords??[];
+  const previous=at('2026-11-17T17:00:00Z');
+  assert.equal(previous.length,1);
+  assert.equal(previous[0].points[0].low,31);
+  const india=at('2026-11-17T19:00:00Z');
+  assert.equal(india.length,1);
+  assert.equal(india[0].points[0].low,40);
+  assert.equal(at('2026-11-18T16:00:00Z').length,2);
 });

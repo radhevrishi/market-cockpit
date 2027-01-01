@@ -37,6 +37,8 @@ import type { ExtractedGuidance, GuidanceExtractResult, GuidanceMetricX } from '
 import { actualKey, priorPeriodOf, universeUnitOf, baseFyFor, type PriorActual } from './guidance-extract-reader';
 import { cagrPct, isLowBoundOnly, isOpenHorizonLabel, multipleOf, nextYearsOf, perYearStated, scopeIssueOf, scopeConflictOf, metricFromQuote, fcfIssueOf, LONG_TERM_LABEL, totalToAnnual, lastCompletedFy, spacIssueOf, fiscalYearNamedIn } from './guidance-horizon';   // zzz916 · zzz931
 
+import { marketDate } from './exchange-calendar';
+
 export const GU_VERSION = 'zzz849-gu-v2';
 const DAY = 86_400_000;
 const METRICS: GgMetric[] = ['REVENUE', 'PAT', 'EPS', 'EBITDA', 'FCF'];
@@ -372,7 +374,7 @@ const xPeriod = (p: string): string => normPeriod(String(p || '').trim().replace
 const crText = (v: number, unit: string): string => (unit === '₹ Cr' ? `₹${v.toLocaleString('en-US')} crore` : amountText({ value: v, unit }));
 interface XCand { r: GuidanceExtractResult; row: ExtractedGuidance; growth: ExtractedGuidance | null; metric: GgMetric; period: string; date: string; notes: string[] }
 export function itemsFromExtracted(results: GuidanceExtractResult[] | null | undefined, actuals: Map<string, PriorActual> | null, now: Date): Item[] {
-  void now;
+  const cutoff={IN:marketDate('IN',now),US:marketDate('US',now)};
   const chains = new Map<string, XCand[]>();
   const rowImplausible = (r: GuidanceExtractResult, row: ExtractedGuidance, metric: GgMetric, period: string): boolean => {
     const u = universeUnitOf(row.currency, row.unit); if (!u || row.unit === '%' || row.metric === 'REVENUE_GROWTH') return false;
@@ -385,6 +387,9 @@ export function itemsFromExtracted(results: GuidanceExtractResult[] | null | und
   for (const r of results || []) {
     if (!r || (r.market !== 'IN' && r.market !== 'US') || r.status !== 'ok' || !Array.isArray(r.rows)) continue;
     const date = String(r.filedAt || '').slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    // Filter before grouping. A later cut or withdrawal must not hide an
+    // earlier valid statement when replaying an older date.
+    if(date>cutoff[r.market])continue;
     const rows = r.rows.filter((x) => x && (x.periodKind === 'ANNUAL' || x.periodKind === 'MULTI_YEAR') && x.status !== 'UNCLEAR');
     const hasAdj = new Set(rows.filter((x) => x.metric === 'ADJ_EPS').map((x) => xPeriod(x.period)));
     const per = new Map<string, XCand>();   // one candidate per metric + period in this document
@@ -1157,7 +1162,15 @@ export function buildUniverse(live: GgCompany[], ledgerRows: Array<{ market: 'IN
   items.push(...itemsFromStored(opts.stored));
   for (const r of seedRows || []) items.push(itemFromSeed(r));
   const excluded: GuExcluded[] = [];
+  // Apply the as-of date before resolving entities or superseding older
+  // guidance. A new disclosure must not change an earlier replay.
+  const asOf={IN:marketDate('IN',now),US:marketDate('US',now)};
   const usable = items.filter((it) => {
+    const known=(date?:string|null)=>!date||(isoDay(date)??date)<=asOf[it.market];
+    if(!known(it.src.date))return false;
+    it.priors=it.priors.filter(p=>known(p.date));
+    if(it.confirmedBy)it.confirmedBy=it.confirmedBy.filter(c=>known(c.date));
+    if(!known(it.lastVerified))it.lastVerified=it.src.date;
     // Recheck stored rows without rewriting the ledger. An old cached
     // inference should not re-enter the ranking after a parser correction.
     it.needsReview ??= ambiguousGrowthWording(it.statement,it.metric);
