@@ -1,3 +1,4 @@
+import {gaps} from '@/lib/call-coverage';
 import {useMemo,useState} from 'react';
 import {readerLead,readerTopics} from '@/lib/call-reader-topics';
 import type {BriefSource,IssuerBrief} from '@/lib/call-brief';
@@ -11,12 +12,16 @@ type PageProps={page:ReadingPage;open:(page:ReadingPage)=>void;source:BriefSourc
 const headings=['Growth','Margins','Growth drivers','Order book','Capacity'];
 const friendly=(d:string)=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))?
  new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}):d;
-const link=(d:BriefSource)=>d.kind==='TRANSCRIPT'?'Transcript':d.kind==='PRESENTATION'?'Presentation':'Filing';
+const link=(d:BriefSource)=>d.kind==='TRANSCRIPT'?'Transcript':d.kind==='PRESENTATION'?'Presentation':d.kind==='OTHER_COMPANY_DOC'?'Prepared remarks':d.kind==='RESULTS_RELEASE'?'Earnings release':'Filing';
 
 function ScoreHeader({brief:b,source:d,latest}:{brief:IssuerBrief;source:BriefSource;latest:boolean}){
  const [expanded,show]=useState(false);
  const score=latest&&!d.periodMismatch?d.score:undefined;
- const unavailable=!latest?'No matching current result for this document.':'A matched call and evidence beyond reported sales are required.';
+ const unavailable=isSecondary(d.url)?'Only a secondary account is available. The score needs a matching original transcript.':
+   !b.result?'No graded result is available for this company.':
+   d.periodMismatch?'This document covers a different reporting period.':
+   !latest?'No matching current result for this document.':
+   'Reported sales alone cannot establish a call score. No additional attributable evidence was matched to this document.';
  return <>
   <div className="rd-name">
     <h2>{b.result?.c||b.ticker}</h2>
@@ -27,6 +32,11 @@ function ScoreHeader({brief:b,source:d,latest}:{brief:IssuerBrief;source:BriefSo
   {expanded&&<section aria-label="Concall score breakdown" className="rd-score-panel">
     {score?<><b>{score.earned} earned · {score.assessed-score.earned} points not earned · {100-score.assessed} unassessed</b>
       {!!score.risks.length&&<div style={{color:'var(--mc-warn)'}}>Review · {score.risks.join(' · ')}</div>}
+      {score.assessed<100&&<div className="rd-gaps"><strong>Evidence still needed</strong>
+       {score.factors.map((f,i)=>f.available<f.max&&<div key={f.name} style={{display:'grid',gridTemplateColumns:'4em 1fr',gap:6}}>
+        <b>{f.max-f.available} pts</b><span>{gaps(f,i).map(x=>x.label+(x.points===f.max-f.available?'':' ('+x.points+')')).join(' · ')}</span>
+       </div>)}
+      </div>}
       {score.factors.map(f=><details key={f.name}>
        <summary><strong>{f.name}</strong> · {f.available?f.points+' / '+f.available:'Unassessed'} <small>· {f.max} possible</small></summary>
        {f.notes.map((note,i)=><div key={i}>{highlight(note)}</div>)}
@@ -37,6 +47,31 @@ function ScoreHeader({brief:b,source:d,latest}:{brief:IssuerBrief;source:BriefSo
     </>:unavailable}
   </section>}
  </>;
+}
+
+export function ResultEvidence({brief:b}:{brief:IssuerBrief}){
+ const r=b.result,s=b.resultReview;
+ if(!r)return null;
+ const pct=(n:number)=>(n>0?'+':'')+n.toFixed(1)+'%';
+ return <section className="rd-result" aria-label="Latest graded earnings">
+  <div style={{display:'flex',flexWrap:'wrap',gap:'4px 12px',alignItems:'center'}}>
+   <b>{r.q} · {r.tier}</b>
+   <span>Conviction {r.pts} pts</span>
+   <small>{r.fd}</small>
+  </div>
+  <div style={{display:'flex',flexWrap:'wrap',gap:'2px 14px'}}>
+   {r.sg!=null&&<span>Sales YoY <b>{pct(r.sg)}</b></span>}
+   {r.turn||r.pg!=null?<span>Profit YoY <b>{r.turn==='profit'?'back to profit':r.turn?'loss':pct(r.pg!)}</b></span>:null}
+   {!r.fin&&r.om!=null&&<span>Operating margin <b>{r.om}%</b></span>}
+  </div>
+  {s&&s.assessed>0&&<details>
+    <summary style={{cursor:'pointer'}}><strong>{s.factors.length===1&&s.factors[0].name==='Acceleration'?'Sales trend':'Earnings evidence'} · {s.earned} / {s.assessed} assessed</strong></summary>
+    {s.factors.map(f=><div key={f.name}><b>{f.name} · {f.points} / {f.available}</b>
+      {f.notes.map((note,i)=><div key={i}>{highlight(note)}</div>)}</div>)}
+    <small>Based on the graded result alone. Transcript and Q&amp;A points require a matching original call.</small>
+  </details>}
+  {!!s?.risks.length&&<small>Review · {s.risks.join(' · ')}</small>}
+ </section>
 }
 
 export function ReaderTop({page,open,source:d,brief:b,latest,voices,disabled,select,reviewed}:PageProps&{
@@ -55,7 +90,7 @@ export function ReaderTop({page,open,source:d,brief:b,latest,voices,disabled,sel
   <div style={{minWidth:0,maxWidth:"100%"}}><ScoreHeader key={b.market+b.ticker+d.url} brief={b} source={d} latest={latest}/>
    <div className="rd-meta">
     <strong>{latest&&r?.q?r.q+' ':''}{d.kind==='TRANSCRIPT'?'Earnings call':link(d)}</strong>
-    <span>{d.notes?.callDay?friendly(d.notes.callDay):isSecondary(d.url)?friendly(d.day):d.day.length===10?'Filed '+friendly(d.day):d.day+' · month only, no exact filing date'}</span>
+    <span>{d.timing?.held?'Held '+friendly(d.timing.held)+' · Filed '+friendly(d.day):d.notes?.callDay?friendly(d.notes.callDay):isSecondary(d.url)?friendly(d.day):d.day.length===10?'Filed '+friendly(d.day):d.day+' · month only, no exact filing date'}</span>
     {r?.sec&&<span>{r.sec}</span>}
     <span className="rd-chip">{isSecondary(d.url)?'Secondary source':reviewed||d.notes?'Reviewed pages':d.excerptOnly?'Retained excerpts only':'Stored text'}</span>
    </div>
@@ -101,6 +136,13 @@ export function ReaderSummary({source:d,open,lead}:Pick<PageProps,'source'|'open
  // Several reviewed points can describe the same topic (e.g. group and
  // segment margins). Keep both scopes visible under one heading.
  const groups=Array.from(new Set(rows.map(r=>r.label)),label=>({label,items:rows.filter(r=>r.label===label)}));
+ if(d.kind==='RESULTS_RELEASE'&&d.release?.points.length)return <section className="rd-summary" aria-label="Earnings release summary">
+  <h3>Key takeaways</h3>
+  {!!d.release.lead?.length&&<p className="rd-lead">{highlight(d.release.lead.join(' '))}</p>}
+  <ul>{d.release.points.filter(x=>!d.release?.lead.includes(x.body)).map((x,i)=><li key={i}><strong>{x.title}</strong> · {highlight(x.body)}
+   {x.kind!=='Reported'&&x.title!==x.kind&&<small> · {x.kind}</small>}</li>)}</ul>
+  <a href={d.url} target="_blank" rel="noopener noreferrer">Check the earnings release ↗</a>
+ </section>;
  const promoted=d.automated&&!d.notes?groups.slice(0,Math.max(0,2-lines.length)):[];
  function topic({label,items}:typeof groups[number]){
   return <li key={label}>
@@ -124,7 +166,7 @@ export function ReaderSummary({source:d,open,lead}:Pick<PageProps,'source'|'open
   {hasAnswers(d)&&<button type="button" className="rd-action" onClick={()=>open('Q&A')}>Read selected Q&A ›</button>}
   {!hasAnswers(d)&&hasQuestions&&<button type="button" className="rd-action" onClick={()=>open('Sources')}>Read retained questions ›</button>}
   {d.kind==='TRANSCRIPT'&&!hasAnswers(d)&&!hasQuestions&&<p className="rd-muted">No reliably paired Q&A in this text. <a href={d.url} target="_blank" rel="noopener noreferrer">Check transcript ↗</a></p>}
-  {!!missing.length&&<p className="rd-muted">No separate takeaway for · {missing.join(' · ')}</p>}
+  {d.kind==='TRANSCRIPT'&&!!missing.length&&<p className="rd-muted">No separate takeaway for · {missing.join(' · ')}</p>}
  </section>
 }
 
@@ -148,6 +190,9 @@ export const readerStyle=`
 .rd .rd-name{display:flex;flex-wrap:wrap;gap:3px 12px;align-items:center;margin-bottom:6px}
 .rd .rd-title .rd-name h2{margin:0}
 .rd button.rd-score{line-height:1.6;font-family:inherit;font-weight:650;font-size:13px;border:1px solid var(--mc-border-2);background:color-mix(in srgb,var(--link) 7%,transparent);color:var(--link);border-radius:7px;cursor:pointer;padding:5px 9px;font-variant-numeric:tabular-nums}
+.rd .rd-result{padding:10px 12px;margin:6px 0 10px;border:1px solid var(--mc-border-2);border-radius:8px;line-height:1.75;font-size:14px}
+.rd .rd-gaps{padding:8px 0;border-bottom:1px solid var(--mc-border-1)}
+.rd .rd-gaps>div{padding-block:3px}
 .rd .rd-score-panel{max-width:65ch;line-height:1.55;border-left:3px solid var(--link);padding:4px 12px;font-size:14px;margin:12px 0;overflow-wrap:anywhere}
 .rd .rd-score-panel details{padding-block:5px;border-bottom:1px solid var(--mc-border-1)}
 .rd .rd-score-panel summary{cursor:pointer}

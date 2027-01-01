@@ -89,7 +89,7 @@ export const pageUrl=(url:string,page:number)=>/\.zip$/i.test(url)?url:url.split
 export function CallHighlights({source,withFigures,facts}:{source:BriefSource;withFigures:boolean;facts:Entry[]}){
  const {notes,url}=source;
  const zip=/\.zip$/i.test(url);
- const label=isSecondary(url)?'Automated transcript':source.kind==='TRANSCRIPT'?'Call':source.kind==='PRESENTATION'?'Presentation':'Results release';
+ const label=isSecondary(url)?'Automated transcript':source.kind==='TRANSCRIPT'?'Call':source.kind==='PRESENTATION'?'Presentation':source.kind==='OTHER_COMPANY_DOC'?'Prepared remarks':'Results release';
  if(notes)return <section data-testid="call-figures" aria-label="Reviewed call takeaways">
   <div className="cr-heading"><strong>Key takeaways</strong><span className="cr-caption">Reviewed summary · {zip?'PDF inside the issuer ZIP':label==='Call'?'linked to transcript pages':label}</span></div>
   <div className="cr-grid">{notes.points.map(({title,body,page})=><div key={title}>

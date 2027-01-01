@@ -1,3 +1,4 @@
+import {manifestTiming} from '../exchange-call-proof';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {decision,lanes,latestChanges,researchOrder,resultSample} from '../conviction-decisions';
@@ -98,7 +99,14 @@ test('every page-reviewed primary and secondary call retains the reviewed signal
   const review=reviewedSignals(s.ticker,s.day,s.url);
   if(!review)continue;
   if('pdfSha256' in s)primary++;else secondary++;
-  const actual=callTopics('IN',s.ticker,s.day,null,[],Date.parse(s.day));
+  // A verified call can precede its publication. The synthetic result
+  // must be no later than the event and cover the same fiscal quarter.
+  const timing=manifestTiming(s);
+  const actual=callTopics('IN',s.ticker,timing?.held??s.day,timing?.period??null,[],Date.parse(s.day));
+  if(timing){
+   assert.deepEqual(callTopics('IN',s.ticker,s.day,null,[],Date.parse(s.day)),[]);
+   assert.deepEqual(callTopics('IN',s.ticker,timing.held,'Q1 FY20',[],Date.parse(s.day)),[]);
+  }
   assert.deepEqual(actual.map(x=>[x.id,x.state,x.text,x.url]),
    review.map(x=>[x.id,x.state,x.why,s.url.split('#')[0]+'#page='+x.page]),s.ticker+' '+s.day);
  }

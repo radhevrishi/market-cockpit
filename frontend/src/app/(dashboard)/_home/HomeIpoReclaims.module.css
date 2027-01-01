@@ -1,0 +1,24 @@
+.box {
+  padding: 12px 14px;
+  min-width: 0;
+  border: 1px solid var(--mc-border-2);
+  background: var(--mc-bg-2);
+  border-radius: 12px;
+  font-size: 13px;
+  color: var(--mc-text-3);
+}
+.box h2 { margin: 0; font-size: 16px; color: var(--mc-text-1); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 8px 18px; margin-top: 8px; }
+.market { min-width: 0; font-variant-numeric: tabular-nums; }
+.line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 11px; }
+.box strong { color: var(--mc-text-1); }
+.box a { color: var(--mc-cyan); font-weight: 750; text-decoration: none; overflow-wrap: anywhere; }
+.box a:hover { text-decoration: underline; }
+.market > .line a { margin-left: auto; }
+.names { display: flex; flex-wrap: wrap; gap: 4px 7px; padding: 0; margin: 6px 0 0; list-style: none; }
+.names li { max-width: 100%; }
+.names li a { display: block; padding: 4px 7px; border: 1px solid var(--mc-border-1); border-radius: 6px; }
+.names li b { color: var(--mc-bullish, var(--mc-text-1)); margin-left: 2px; }
+.proof { border-top: 1px solid var(--mc-border-1); margin: 3px 0; padding: 5px 0; overflow-wrap: anywhere; }
+.market details, .market small { font-size: 12px; }
+.market summary { cursor: pointer; width: fit-content; padding: 6px 0; }

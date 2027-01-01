@@ -1,8 +1,9 @@
 'use client';
+import {inCallWindow} from '@/lib/call-window';
 import {FilingContext} from './CallScoreBasis';
 import {EvidenceFinder,ReadingGuide,EquipmentContext,EquipmentOutlook,isEquipmentReview} from './CallReadingGuide';
 import {DeliveryReview} from './DeliveryReview';
-import {hasAnswers,ReaderQuestions,ReaderTop,ReaderSummary,RetainedQuestions,readerStyle,type ReadingPage} from './CommandCallReader';
+import {ResultEvidence,hasAnswers,ReaderQuestions,ReaderTop,ReaderSummary,RetainedQuestions,readerStyle,type ReadingPage} from './CommandCallReader';
 import {useEffect,useState,useRef} from 'react';
 import {reviewGet} from '@/lib/review-fetch';
 import {CallHighlights,highlight,pageUrl,readingStyle,line,distinctFacts,type Entry} from './CallHighlights';
@@ -19,7 +20,7 @@ import type {IssuerBrief,BriefSource} from '@/lib/call-brief';
 type Props={market:'IN'|'US';ticker:string;defaultOpen?:boolean;inline?:boolean;embedded?:boolean;onRecovered?:()=>void};
 const pct=(v?:number)=>v==null?'Unknown':(v>0?'+':'')+v+'%';
 const archiveDate=(url:string)=>/^https:\/\/www\.mcxindia\.com\/.*\.zip$/i.test(url);
-const docLabel=(d:BriefSource)=>archiveDate(d.url)?'Issuer ZIP':isSecondary(d.url)?'Automated transcript':d.kind==='TRANSCRIPT'?'Call':d.kind==='PRESENTATION'?'Presentation':'Results release';
+const docLabel=(d:BriefSource)=>archiveDate(d.url)?'Issuer ZIP':isSecondary(d.url)?'Automated transcript':d.kind==='TRANSCRIPT'?'Call':d.kind==='PRESENTATION'?'Presentation':d.kind==='OTHER_COMPANY_DOC'?'Prepared remarks':'Results release';
 
 const exactDay=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s);
 const sourceDay=(s:string)=>/^\d{4}-\d{2}$/.test(s)?s+' · month only, no exact filing date':s;
@@ -153,8 +154,8 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
  },[query,market,ticker,active,attempt]);
  const docs=data?.documents??[],r=data?.result;
  const currentDocs=docs.filter(doc=>doc.kind==='TRANSCRIPT'&&!doc.periodMismatch&&!doc.excerptOnly&&exactDay(doc.day)&&
-   (!r||doc.day>=r.fd&&Date.parse(doc.day)-Date.parse(r.fd)<=30*86400000));
- const preferred=currentDocs.find(doc=>!isSecondary(doc.url)&&(doc.notes||hasReview(doc)))??currentDocs.find(doc=>!isSecondary(doc.url))??currentDocs[0];
+   (!r||inCallWindow(doc.day,r.fd,r.q,doc.timing)));
+ const preferred=docs.find(doc=>doc.kind==='TRANSCRIPT'&&doc.score&&!doc.periodMismatch&&!!r&&inCallWindow(doc.day,r.fd,r.q,doc.timing))??currentDocs.find(doc=>!isSecondary(doc.url)&&(doc.notes||hasReview(doc)))??currentDocs.find(doc=>!isSecondary(doc.url))??currentDocs[0];
  const d=docs.find(doc=>doc.url===selected)||preferred||docs.find(doc=>doc.notes&&!doc.periodMismatch&&(!r||doc.day>=r.fd))||docs[0];
  // Only the active reader requests a missing older transcript. Keep the
  // summary on screen and ignore late answers after switching disclosures.
@@ -189,7 +190,7 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
   }catch{say('PDF could not be read. Open the source to verify.')}finally{wait(false)}
  }
  const priorDay=r&&d&&exactDay(d.day)&&exactDay(r.fd)&&d.day<r.fd;
- const outsideWindow=!!(r&&d&&exactDay(d.day)&&exactDay(r.fd)&&Date.parse(d.day)-Date.parse(r.fd)>30*86400000);
+ const outsideWindow=!!(r&&d&&exactDay(d.day)&&exactDay(r.fd)&&!priorDay&&!inCallWindow(d.day,r.fd,r.q,d.kind==='TRANSCRIPT'?d.timing:undefined));
  const currentCall=preferred??docs.find(x=>x.kind==='TRANSCRIPT');
  const latest=!!(r&&d&&d.kind==='TRANSCRIPT'&&exactDay(d.day)&&!outsideWindow&&!priorDay&&!d.periodMismatch&&currentCall===d);
  const earlier=latest?docs.filter(x=>x.kind==='TRANSCRIPT'&&x.day<r!.fd&&exactDay(x.day)&&!x.periodMismatch&&!isSecondary(x.url)):[];
@@ -254,6 +255,7 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
     {!inline&&r?.salesEvidence&&<FilingContext r={r}/>}
     {!inline&&precision&&<FilingReconciliation filing={precision} roundedPAT={roundedPAT}/>}
     </>}
+    {embedded&&r&&!latest&&show('Summary')&&<ResultEvidence brief={data}/>}
     {!r&&<div>No current graded result. Filing evidence is separate.</div>}
     {!docs.some(x=>x.kind==='TRANSCRIPT')&&<div>No indexed call found for this listing. {docs.length?'Showing company filings instead.':'Check Library for other disclosures.'}</div>}
      {d&&!reader&&<div className="cr-docs" style={{display:'flex',gap:6,flexWrap:'wrap',marginBlock:6}}>{docs.map(x=><button type="button" key={x.url} className="mc-cc-btn" style={{whiteSpace:'normal',maxWidth:'100%',fontWeight:d===x?700:400,padding:5,border:'1px solid '+(d===x?'var(--mc-accent)':'var(--mc-border-2)')}} aria-pressed={x===d} disabled={busy} onClick={()=>{select(x.url);say('')}}>{docLabel(x)} · {sourceDay(x.day)}</button>)}</div>}

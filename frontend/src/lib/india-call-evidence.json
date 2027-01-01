@@ -5121,6 +5121,19 @@
    ],
    "lines": 567,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 5,
+    "confidence": 0,
+    "risks": 0,
+    "quote": "So, we delivered another quarter of growth in Q2 FY27, with the revenue increasing 7.7% QoQ and 24% YoY."
+   },
+   "analysts": {
+    "praise": 5,
+    "concern": 0,
+    "quote": "Good morning, and congratulations on good set of number."
+   }
   }
  },
  "cf87820950b9388a64719af732334b074c16dd69ff884e6fdcc903fb91b89e3a": {
@@ -5628,6 +5641,19 @@
    ],
    "lines": 444,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 16,
+    "confidence": 1,
+    "risks": 1,
+    "quote": "In the second quarter, total income was INR 209 crore, up nearly 20% over last year."
+   },
+   "analysts": {
+    "praise": 0,
+    "concern": 3,
+    "quote": "But the point is the only concern that we had is, you know, in the short term, obviously, we're not seeing any impact."
+   }
   }
  },
  "83cbca5bbe98dc052c30134d4e94b3840fb667066385b230991e3fbb577b9107": {
@@ -10994,6 +11020,19 @@
    ],
    "lines": 513,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 11,
+    "confidence": 1,
+    "risks": 1,
+    "quote": "Revenue from operations for the quarter stood at INR 308 crores, registering a YoY growth of 28% and a sequential increase of 6%."
+   },
+   "analysts": {
+    "praise": 8,
+    "concern": 0,
+    "quote": "First of all, many congratulations on good set of numbers."
+   }
   }
  },
  "62d948f7aa4937d0d7490a9fa6ae8a37c19859533d4825c819917f78fe5248d1": {
@@ -11550,6 +11589,14 @@
    ],
    "lines": 436,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 12,
+    "confidence": 0,
+    "risks": 0,
+    "quote": "Q2 FY27 delivered INR137 crores in total income, growing 57% year-on- year."
+   }
   }
  },
  "2906e3d48adb6218321c4389afcdb7589979fccd75edf5f255c44bf8ff9483ce": {
@@ -12459,6 +12506,14 @@
    ],
    "lines": 478,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 15,
+    "confidence": 5,
+    "risks": 3,
+    "quote": "Global business grew by 21.13% YoY from Rs.15.62 lakh crore in Sept’25 to Rs.18.92 lakh crore in Sept’26 with an incremental growth of Rs.3.30 lakh crore."
+   }
   }
  },
  "8ca56209fd6959d16032a1b03966fb59bc52ee04b593ae411c9b9b76e2f6101b": {
@@ -13277,6 +13332,14 @@
    ],
    "lines": 525,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 12,
+    "confidence": 1,
+    "risks": 1,
+    "quote": "Consolidated revenue came in at about Rs.60,900 Crores, growing 4% sequentially."
+   }
   }
  },
  "f8529e0b841f49c13d8e26f709083fd23c785c39c80b39a7c31e522fa0a3d13d": {
@@ -22753,6 +22816,14 @@
    ],
    "lines": 457,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 2,
+    "confidence": 0,
+    "risks": 0,
+    "quote": "The company has achieved H1 revenue of ₹2,045 crores for the period, as against ₹1,537 crores for the corresponding previous period, which is a 33% increase in revenue."
+   }
   }
  },
  "15c85ae24745c8fdeedb5768cd127d4e25a55d5be9c174dc8a2142bf8df933e1": {
@@ -28134,6 +28205,14 @@
    ],
    "lines": 436,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 2,
+    "confidence": 2,
+    "risks": 0,
+    "quote": "Again, the operating revenue has grown by almost 22% in this quarter and correspondingly our EBT margins have increased in line with that."
+   }
   }
  },
  "fae71992b3252185ed0cf5f3ba99551715eb43d73db58fe46bb17c94e12c3509": {
@@ -33612,6 +33691,19 @@
    ],
    "lines": 292,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 10,
+    "confidence": 8,
+    "risks": 2,
+    "quote": "On a consolidated basis, net transaction value grew 39.1% year-on-year to reach ₹1,432.3 crores, and revenue from operations grew 41.4% year-on-year to reach ₹537.3 crores."
+   },
+   "analysts": {
+    "praise": 2,
+    "concern": 0,
+    "quote": "Yeah, hi, congrats on great execution."
+   }
   }
  },
  "255c2f749e6ffcea3ca1da438efa642923c50232696f6aaaf84deae2162a92ba": {
@@ -38688,6 +38780,19 @@
    ],
    "lines": 595,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 10,
+    "confidence": 1,
+    "risks": 1,
+    "quote": "As a result, our execution portfolio expanded to 10 active projects, with gross development value under execution increasing to over INR 1,800 crores, providing strong long-term revenue visibility."
+   },
+   "analysts": {
+    "praise": 5,
+    "concern": 0,
+    "quote": "And great quarter, sir."
+   }
   }
  },
  "389846f7391028ca61f65b399307cf692af1c6b0879e44c7d4a8ce392890f647": {
@@ -39490,6 +39595,14 @@
    ],
    "lines": 417,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 4,
+    "confidence": 1,
+    "risks": 0,
+    "quote": "We delivered a total income of INR 121 crores, up 57% year-on-year, alongside our third consecutive quarter of positive adjusted EBITDA."
+   }
   }
  },
  "477df90ebd092fff25549ab84b13ac014263e80cbef28a91323fcce0633761cf": {
@@ -40749,6 +40862,14 @@
    ],
    "lines": 431,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 14,
+    "confidence": 4,
+    "risks": 1,
+    "quote": "As far as the business is concerned, Global business grew by 16.57% YoY from Rs. 15.06 lakh crore in Jun’25 to Rs. 17.55 lakh crore in Jun’26 with an incremental growth of Rs. 2.49 lakh crore."
+   }
   }
  },
  "c871fcca63eda8a5358d35d7fca5edfee924c7d6a3d5aabcd9e505a45dfb9ae6": {
@@ -41578,6 +41699,14 @@
    ],
    "lines": 571,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 13,
+    "confidence": 0,
+    "risks": 3,
+    "quote": "Our consolidated revenue was Rs.58,500 Crores, growing at about 5.7% sequentially."
+   }
   }
  },
  "5f7b2cd8e54dc8a30f49e7b64819e49b925d706e8c4fea1c77f0fb9ec1414a8f": {
@@ -45067,6 +45196,19 @@
    ],
    "lines": 452,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 8,
+    "confidence": 1,
+    "risks": 0,
+    "quote": "During the quarter, our total income grew by 28% YoY to INR 1,925 million, while EBITDA increased by over 40% to INR 504 million, taking our EBITDA margin to 26.2%."
+   },
+   "analysts": {
+    "praise": 2,
+    "concern": 0,
+    "quote": "Congratulations on a good set of numbers."
+   }
   }
  },
  "d6dbaedad4c2f39f55407cf5ff983ae1044f81e945f23b6d193fcef9b7bbdbf1": {
@@ -45724,6 +45866,14 @@
    ],
    "lines": 415,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 2,
+    "confidence": 0,
+    "risks": 1,
+    "quote": "Our sales grew 18.6% to INR770 crores, while margins remained stable at 13.5%."
+   }
   }
  },
  "b09bdc27d8691ae4703f37fdd85a5da7a86c7f55d892cd67cc149720760b1f8a": {
@@ -52164,6 +52314,14 @@
    ],
    "lines": 493,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 9,
+    "confidence": 0,
+    "risks": 2,
+    "quote": "The revenue for the period ended June 26 is at 891 crores as against 889 crores for March 26 which is almost flat, when compared to June 25 quarter end it was 722 crores, that's an increase of 24%."
+   }
   }
  },
  "73503f5dfd75fadfdf9fcb7f3d81bedc883f6fb76c564dbb74f7967dbbc5d04f": {
@@ -57884,6 +58042,15 @@
    ],
    "lines": 658,
    "limited": true
+  },
+  "voice": {
+   "milestone": "And we will install and do commissioning from October 2026 to December 2026.",
+   "management": {
+    "facts": 7,
+    "confidence": 0,
+    "risks": 0,
+    "quote": "So our operating revenue has grown from 100.65 crores to 132.35 crores in this quarter on a consolidated basis, which is a growth of 31 and a half percent."
+   }
   }
  },
  "9ba5691c572c872ea85e661b79856393328bba1d05bfc30376c01326074b280a": {
@@ -61939,6 +62106,19 @@
    ],
    "lines": 919,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 6,
+    "confidence": 1,
+    "risks": 12,
+    "quote": "Revenue for the quarter grew 8.9% sequentially and 19.7% over the corresponding quarter last year."
+   },
+   "analysts": {
+    "praise": 6,
+    "concern": 3,
+    "quote": "Now, since there is slowdown there, are you thinking of certain more funds would be required to be infused into the subsidiary so that once the situation improves, we can really clear up faster."
+   }
   }
  },
  "93c757cbaa95cfd515cdc91e18149f9ee535650b80cb0d34d8ab80ab97f64cf1": {
@@ -65064,6 +65244,19 @@
    ],
    "lines": 452,
    "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 8,
+    "confidence": 1,
+    "risks": 1,
+    "quote": "Getting to the specific, on a consolidated basis, Q1 NTV grew 42% year-on-year to reach ₹1,465 crore, and revenue grew 44% year-on-year to reach ₹528 crore."
+   },
+   "analysts": {
+    "praise": 3,
+    "concern": 0,
+    "quote": "Congratulations on a great performance."
+   }
   }
  },
  "f3ed83cbae6c0d05aad7515b5ae9acd9080cabde274378d3ed59493b3eca3b50": {
@@ -69238,6 +69431,15 @@
    ],
    "lines": 412,
    "limited": true
+  },
+  "voice": {
+   "milestone": "Next, we will take a question from Gaurav Lohiya who asked, “Can you specifically name the new products or categories planned for launch in Financial year 2027, and what is the expected revenue contribution from them\" On similar lines, Dish",
+   "management": {
+    "facts": 4,
+    "confidence": 1,
+    "risks": 0,
+    "quote": "For the 12-month fiscal year ended March 31, 2026, we reported sales of close to ₹1400 crore, that is up 16% versus the comparable 12-month period last year."
+   }
   }
  },
  "874afee03c550ccb32f37256f6bd08f8b41dbf3075242d08a0e40ac879809fe7": {

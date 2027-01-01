@@ -1,3 +1,4 @@
+import {attachCovers,coverIndexKey,type CoverIndex} from './call-cover-index';
 import {kvGet} from './kv';
 import {filingPdf} from './call-evidence';
 import {DOCS_INDEX_KEY} from './guidance-docs-store';
@@ -79,17 +80,28 @@ export async function measured<T>(name:string,task:Promise<T>,timing?:string[]){
 export async function sources(book:CallBook,warning:Set<string>,records?:Map<string,Commitment[]>,timing?:string[],background=false){
  const market=book.market,today=new Date().toISOString().slice(0,10);
  const wanted=new Set(book.rows.map(r=>issuer(market,r.t)));
- const [index,history,files]=await Promise.all([
+ const [index,history,files,covers]=await Promise.all([
   measured('index',kvGet<GuidanceDocIndex>(DOCS_INDEX_KEY).catch(()=>null),timing),
   background?[]:measured('ledgers',ledgers(book,today,warning,records,{timing}),timing),
-  measured('filings',exchangeCalls(book,today,warning),timing)
+  measured('filings',exchangeCalls(book,today,warning),timing),
+  market==='IN'?kvGet<CoverIndex>(coverIndexKey).catch(()=>{warning.add('Exchange timing index unavailable.');return null}):null
  ]);
  if(!Array.isArray(index?.rows))warning.add('Guidance index unavailable. Some documents may be missing.');
- const entries=(Array.isArray(index?.rows)?index.rows:[]).filter(d=>d?.market===market&&
+ // Suppress the same forwarded disclosure in the archive and ledger too.
+ const rows=Array.isArray(index?.rows)?index.rows:[];
+ const forwarded=new Set(rows.filter(d=>d?.market===market&&d.forwarded&&typeof d.url==='string').map(d=>filingPdf(d.url)||d.url));
+ const entries=rows.filter(d=>d?.market===market&&
    wanted.has(callIssuer(market,d.ticker))&&typeof d.docId==='string'&&typeof d.filedAt==='string'&&
    validDay(d.filedAt.slice(0,10))&&Date.parse(d.filedAt)<=Date.now()&&/^https?:\/\//i.test(d.url))
-   .map(d=>({ticker:d.ticker,docId:d.docId,kind:String(d.kind),filedAt:d.filedAt,url:filingPdf(d.url)||d.url}));
- const all=[...entries,...history,...files].filter(d=>market!=='IN'||!pdfAliases(d.url).some(isCallNotice));
+   .map(d=>({ticker:d.ticker,docId:d.docId,kind:String(d.kind),filedAt:d.filedAt,timing:d.timing,url:filingPdf(d.url)||d.url}));
+ const blocked=(url:string)=>pdfAliases(url).some(u=>isCallNotice(u)||forwarded.has(u));
+ const all=attachCovers([...entries,...history,...files],covers,forwarded).filter(d=>market!=='IN'||!blocked(d.url));
+ // A cached ledger can outlive a correction to the original disclosure.
+ // Suppress its target records as well as the document and its score.
+ if(market==='IN'&&records)for(const [ticker,items] of records){
+  const valid=items.filter(i=>!blocked(filingPdf(i.url)||i.url));
+  if(valid.length!==items.length)records.set(ticker,valid);
+ }
  // A record keyed by the call date can otherwise displace the dated exchange PDF.
  return distinctCalls(market,market==='IN'?all.filter(d=>{
   const published=verifiedDay(callIssuer(market,d.ticker),d.url);

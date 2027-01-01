@@ -51,10 +51,30 @@ test('sector ranks require ten observations and IPO reclaims do not require EMA'
   const p = decisionPulse(rows, 'US', null, now);
   assert.deepEqual(p.leading, { name: 'Manufacturing', observed: 10, above: 6 });
   assert.equal(p.latest?.ticker, 'IPO');
+  assert.deepEqual(p.sessionReclaims.map(h => h.t), ['IPO']);
   assert.equal(p.active, 1);
   assert.equal(decisionPulse(rows, 'US', null, new Date('2026-06-16T22:00Z')).observed, 0);
 });
 test('India uses the Command Center sector classification when raw sector is empty',()=>{
   const rows=Array.from({length:10},(_,i)=>row('Stock'+i,{sec:null,tvSec:'Finance',scanPx:i<7?101:99}));
   assert.deepEqual(decisionPulse(rows,'IN',null,now).leading,{name:'Finance',observed:10,above:7});
+});
+
+test('Home includes KARAMTARA on the actual NSE reclaim day without a stage or 200 EMA, then only in the 30 day screen', () => {
+  const hit = {day:'2027-01-01',vwap:369.481571080639,close:385.9,anchor:'2026-09-17',source:'Yahoo daily + NSE',
+    lastVwap:369.481571080639,previous:'2026-12-31',crossings:1,lastClose:385.9,previousVwap:369.44310867767314,previousClose:351.15};
+  const ipo = row('KARAMTARA',{ema200:null,twSt:null,ipoCross:{state:'checked',session:hit.day,hit}});
+  const after = new Date('2027-01-01T13:00:00Z');
+  const p = decisionPulse([ipo,ipo], 'IN', null, after);
+  assert.equal(p.observed,0);
+  assert.equal(p.active,1);
+  assert.deepEqual(p.sessionReclaims.map(h => [h.t,h.close,h.vwap,h.previousClose,h.pct.toFixed(2)]),
+    [['KARAMTARA',385.9,hit.vwap,351.15,'4.44']]);
+  assert.equal(decisionPulse([ipo],'IN',null,new Date('2027-01-01T07:00Z')).sessionReclaims.length,0);
+  assert.equal(decisionPulse([{...ipo,pxConflict:1}],'IN',null,after).sessionReclaims.length,0);
+  const next = new Date('2027-01-04T13:00Z');
+  const later = decisionPulse([row('KARAMTARA',{ipoCross:{state:'checked',session:'2027-01-04',hit}})],'IN',null,next);
+  assert.equal(later.active,1);
+  assert.equal(later.sessionReclaims.length,0);
+  assert.equal(decisionPulse([ipo],'IN',null,next).sessionReclaims.length,0);
 });

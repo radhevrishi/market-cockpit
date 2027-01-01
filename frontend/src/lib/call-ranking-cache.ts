@@ -10,7 +10,7 @@ export function rankingVersion(book:BookAnswer){
  let digest=fingerprints.get(book.rows);
  if(!digest){
   const hash=createHash('sha256');
-  for(const r of book.rows)hash.update(JSON.stringify([r.t,r.fd,r.q,r.sg,r.sq,r.gd,r.gl,r.guidanceSource,r.url,r.callPrint,r.reportedSales,r.filingPrecision,r.prevSalesYoy,r.prevSalesSource,r.salesBasis,r.salesEvidence]));
+  for(const r of book.rows)hash.update(JSON.stringify([r.t,r.fd,r.q,r.sg,r.sq,r.gd,r.gl,r.guidanceSource,r.url,r.callPrint,r.reportedSales,r.reportedEps,r.filingPrecision,r.prevSalesYoy,r.prevSalesSource,r.salesBasis,r.salesEvidence]));
   digest=hash.digest('hex');
   fingerprints.set(book.rows,digest);
  }

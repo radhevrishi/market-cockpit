@@ -1,3 +1,4 @@
+import {forwardedUrls} from './exchange-call-proof';
 import index from './india-call-index.json';
 import extracts from './india-call-evidence.json';
 import reviews from './reviewed-call-notes.json';
@@ -13,11 +14,12 @@ import {compareTarget,type Ledger,type PendingTarget} from './delivery-checks';
 // Server-only filing inventory. Only use an extract on the same listing, day and
 // source URL. The digest keys the local, reproducible extraction for that PDF.
 
-export const verifiedCallSources=[...index.sources,...secondaryCalls];
-const notices=new Set(index.notices);
+const primary=index.sources.filter(d=>!forwardedUrls.has(d.url));
+export const verifiedCallSources=[...primary,...secondaryCalls];
+const notices=new Set([...index.notices,...forwardedUrls]);
 export const isCallNotice=(url:string)=>notices.has(url);
 const byReview=new Map(reviews.map(r=>[r.pdfSha256,r]));
-const bySource=new Map(index.sources.map(d=>[JSON.stringify([d.ticker,d.day,d.url]),d.pdfSha256]));
+const bySource=new Map(primary.map(d=>[JSON.stringify([d.ticker,d.day,d.url]),d.pdfSha256]));
 const data=extracts as unknown as Record<string,{scanTextSha256?:string;scan:CallScan;voice?:Voice}>;
 
 // A source URL alone cannot establish that the stored text was extracted
@@ -61,7 +63,7 @@ export function reviewedNotes(ticker:string,day:string,url:string):CallNotes|und
 
 
 const signature=(t:string,day:string,url:string)=>JSON.stringify([t,day,url]);
-const published=new Map(index.sources.map(d=>[signature(d.ticker,'',d.url),d.day]));
+const published=new Map(primary.map(d=>[signature(d.ticker,'',d.url),d.day]));
 const extras=new Map(other.map(d=>[signature(d.ticker,d.day,d.url),d]));
 const bySignal=new Map(signals.map(d=>[d.pdfSha256,d]));
 export function verifiedDay(ticker:string,url:string){
@@ -88,10 +90,10 @@ export function reviewedFiling(ticker:string,fd:string):BriefSource|undefined{
  return {day,kind,url,notice,canRead:false,excerptOnly:false,notes:reviewedNotes(ticker,day,url),
   signals:reviewedSignals(ticker,day,url),scan:{lines:0,limited:true,entries:[]}};
 }
-const later=new Map([['INDOBORAX','2026-11-06'],['BEML','2026-11-05'],['VADILALIND','2026-10-30']]);
+const later=new Map([['BEML','2026-11-05'],['VADILALIND','2026-10-30']]);
 export function relatedDisclosure(ticker:string,fd:string){
  if(later.get(ticker)===fd){
-  const doc=index.sources.find(x=>x.ticker===ticker&&x.day>fd);
+  const doc=primary.find(x=>x.ticker===ticker&&x.day>fd);
   if(doc)return {label:'Later call',day:doc.day,url:doc.url};
  }
  const doc=reviewedFiling(ticker,fd);

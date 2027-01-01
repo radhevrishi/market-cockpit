@@ -46,6 +46,7 @@ export interface BookRow {
   salesBasis?:'standalone'|'consolidated';
   callPrint?:import('./call-evidence').PrintEvidence;
   reportedSales?:number;
+  reportedEps?:number;
   t: string; c: string; d: string; fd: string; tier: BookTier; q: string | null; sec: string | null; mc: number | null;
   sg: number | null; pg: number | null; eg: number | null;
   /** profit turned from loss to profit / is still a loss / fell into a loss */
@@ -108,6 +109,7 @@ export function rowFromIndia(e: any, tier: BookTier, d: string): BookRow | null 
     ...(fin(e.opm_exp_pp)?{opmChange:e.opm_exp_pp}:{}),
     t, c: decodeEntities(str(e.company) || t), d, fd: String(e.filing_date || d).slice(0, 10), tier, q: str(e.quarter), sec: str(e.broad_industry) || str(e.sector), mc: compactNum(e.market_cap_cr),
     ...(sales!=null&&sales>0?{reportedSales:sales}:{}),
+    ...(fin(e.eps_curr??g.eps_curr)?{reportedEps:e.eps_curr??g.eps_curr}:{}),
     sg: n1(e.sales_yoy_pct), pg: n1(e.net_profit_yoy_pct), eg: n1(e.eps_yoy_pct), turn: turnOf(pat, patP),
     om: n1(e.opm_pct), omp: n1(e.opm_prev_pct), sq, pq,
     cash: num(e.cfo_to_pat_ratio), pe: n1(e.pe), fin: !!e.fin_kind, fc: num(e.fund_composite),

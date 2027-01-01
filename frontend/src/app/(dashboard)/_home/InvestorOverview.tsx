@@ -1,7 +1,6 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { visibleUpdates } from '@/lib/visible-updates';
-import type { DecisionPulse } from '@/lib/screener/decision-pulse';
+import { useState } from 'react';
+import { useDecisionPulse } from './useDecisionPulse';
 import type { Idea } from './IdeasList';
 import UpdateStatus from './UpdateStatus';
 import styles from './InvestorOverview.module.css';
@@ -16,42 +15,7 @@ const tickerUrl = (m: Market, t: string) =>
 const initials = (m: Market) => (m === 'IN' ? 'India' : 'US');
 
 function MarketRead({ m }: { m: Market }) {
-  const [p, setP] = useState<DecisionPulse | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(
-    () =>
-      visibleUpdates(async (signal) => {
-        try {
-          const res = await fetch('/api/v1/stock-screener?view=pulse&market=' + m, {
-            cache: 'no-store',
-            signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
-          });
-          if (!res.ok) throw Error();
-          const data = await res.json();
-          if (signal.aborted) return false;
-          if (
-            !data.ok ||
-            data.market !== m ||
-            !(data.total > 0) ||
-            !data.session ||
-            !(
-              data.active <= data.checked &&
-              data.checked <= data.total &&
-              data.above <= data.observed &&
-              data.observed <= data.total
-            )
-          )
-            throw Error();
-          setP(data);
-          setFailed(false);
-          return !!data.checked;
-        } catch {
-          if (!signal.aborted) setFailed(true);
-          return false;
-        }
-      }, 180_000),
-    [m],
-  );
+  const {p,failed} = useDecisionPulse(m);
   const sector = p?.leading;
   return (
     <div className={styles.market}>
@@ -61,7 +25,7 @@ function MarketRead({ m }: { m: Market }) {
         {failed && <small className={styles.warn}>Retrying{p ? ' · last read' : ''}</small>}
       </div>
       <a href={'/command-center?market=' + m + '&screen=ipo-vwap-cross'}>
-        <b>{p?.checked ? fmt(p.active) : '—'} IPO reclaims</b>
+        <b>{p?.checked ? fmt(p.active) : '—'} IPO reclaims · 30 days</b>
         <small>
           {p?.latest
             ? p.latest.ticker + ' · ' + day(p.latest.day) + ' · +' + p.latest.pct.toFixed(1) + '% vs VWAP'

@@ -7,6 +7,7 @@ import {isSecondary} from '@/lib/call-secondary';
 import {callNumbers} from '@/lib/call-numbers';
 import {useAskScope} from '@/components/useAskScope';
 import {useEffect,useMemo,useState,useRef} from 'react';
+import {gaps} from '@/lib/call-coverage';
 import {labels,weights,evidenceLabel,rankable,type CallRow} from '@/lib/call-review';
 import type {ListItem,BookMarket} from '@/lib/results-book';
 import {readBook} from '@/components/charts/useBookWatchlistSync';
@@ -200,7 +201,9 @@ function Proof({a,r,market,onOpen,refresh,promises}:{promises:boolean;refresh:()
    <b>{labels[i]} · {p.available?p.points+' / '+p.available:'—'}</b>
    {p.notes.filter(note=>!note.startsWith('Sales YoY ')).map((note,j)=><p key={j}>{note}</p>)}
   </section>)}</div>
-  {a.coverage<100&&<details><summary>Unassessed evidence</summary>{a.parts.map((p,i)=>p.available<weights[i]&&<p key={i}>{labels[i]} · {weights[i]-p.available} points unavailable · {p.available?["Next-quarter target missing","Consensus or revision missing","Estimate pair or analyst evidence missing","Tone incomplete","No comparable target"][i]:a.missing[i]}</p>)}</details>}
+  {a.coverage<100&&<details><summary>Unassessed evidence · {100-a.coverage} points</summary>
+   {a.parts.flatMap((p,i)=>gaps(p,i).map(x=><p key={i+x.label}><b>{x.points} pts</b> · {x.label}</p>))}
+  </details>}
   </details>
   <History market={market} ticker={a.t}/>
   <p><b>Check next</b> · {a.risks.length?a.risks.join(' · '):a.next!=null?'Compare next quarter with the stated sales target.':!a.call?'Check the company release for the call transcript.':'Verify management milestones against the next filing.'}</p>

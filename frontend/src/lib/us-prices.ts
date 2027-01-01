@@ -525,3 +525,18 @@ export async function yahooEstimateTrend(ticker: string): Promise<EstimateTrendR
   _et.set(t, { at: out.length ? Date.now() : Date.now() - 6 * 3600_000 + 60_000, data: out });
   return out;
 }
+
+// Same provider session as the US earnings history. One request for the
+// listing identity, currency, observed consensus and quarterly EPS history.
+export async function indiaQuoteSummary(ticker:string){
+ if(!/^[A-Z0-9][A-Z0-9&-]{0,28}$/.test(ticker))return;
+ const c=await yahooCrumb();
+ if(!c)return;
+ const modules='price,financialData,earningsHistory,earningsTrend';
+ const url='https://query2.finance.yahoo.com/v10/finance/quoteSummary/'+encodeURIComponent(ticker+'.NS')+
+  '?modules='+modules+'&crumb='+encodeURIComponent(c.crumb);
+ const res=await fetch(url,{headers:{'User-Agent':BROWSER_UA,Cookie:c.cookie},cache:'no-store',signal:AbortSignal.timeout(9000)});
+ if(res.status===401)_crumb=null;
+ if(!res.ok)return;
+ return (await res.json())?.quoteSummary?.result?.[0];
+}
