@@ -44,13 +44,13 @@ export function breadth(facts:Fact[]){
  for(const f of facts)assign(f,new Set());
  return {ids,count:owner.size};
 }
-type Numbers={sg?:number|null;pg?:number|null;om?:number|null;omp?:number|null;pe?:number|null;gd?:string|null;ok?:string|null;turn?:string|null;tier:string;fin?:boolean};
+type Numbers={sg?:number|null;pg?:number|null;om?:number|null;omp?:number|null;opmChange?:number;pe?:number|null;gd?:string|null;ok?:string|null;turn?:string|null;tier:string;fin?:boolean};
 export function rank(x:Numbers,cash:number|null,roce:number|null,facts:Fact[]){
  const {ids,count}=breadth(facts);
  const milestones=[...new Set(facts.flatMap(f=>f.observed??(f.stage?[f.stage]:[])))].sort((a,b)=>a-b);
- const margin=!x.fin&&finite(x.om)&&finite(x.omp)?Math.round((x.om-x.omp)*10)/10:null;
+ const margin=marginDelta(x);
  const checks=[...new Set(facts.flatMap(f=>f.checks))];
- const growth=finite(x.sg)&&x.sg>=15,profit=finite(x.pg)&&x.pg>=20&&x.turn!=='loss'&&x.turn!=='toloss';
+ const growth=finite(x.sg)&&x.sg>=15,profit=finite(x.pg)&&x.pg>=20&&!x.turn;
  const risks=[
   x.gd==='lowered'?'Guidance cut':'',x.ok==='fail'?'Preset missed':'',finite(x.pe)&&x.pe<=0?'Non-positive P/E':'',
   x.tier==='AVOID'?'Avoid grade':'',x.turn==='loss'||x.turn==='toloss'?'Loss':'',
@@ -70,9 +70,10 @@ export function rank(x:Numbers,cash:number|null,roce:number|null,facts:Fact[]){
  return {score,points,risks,checks,margin,ids,count,milestones,priority:count>=3&&growth&&profit&&!risks.length&&
   (x.tier==='BLOCKBUSTER'||x.tier==='STRONG')&&points.Quality===15&&points.Valuation>0};
 }
-export type Research={pledge?:number|null;forensic?:number|null;de?:number|null;projects?:Project[];notices?:Notice[];t:string;facts:Fact[];cash:number|null;roce:number|null;url:string|null;gap?:Source;dated?:number;undated?:number;expired?:number;accel?:number|null};
+export type CallTopic=Source&{id:number;state:'reported'|'plan'|'risk'|'lead'};
+export type Research={callTopics?:CallTopic[];pledge?:number|null;forensic?:number|null;de?:number|null;projects?:Project[];notices?:Notice[];t:string;facts:Fact[];cash:number|null;roce:number|null;url:string|null;gap?:Source;dated?:number;undated?:number;expired?:number;accel?:number|null};
 export type Suggestion={t:string;id:number;text:string};
-export type ResearchAnswer={v:string;at:string|null;rows:Research[];eligible:number;ai:Suggestion[]|null;configured:boolean;warnings:string[];reviewed:number;waiting:number;batchId:string};
+export type ResearchAnswer={v:string;checkedAt?:string;at:string|null;rows:Research[];eligible:number;ai:Suggestion[]|null;configured:boolean;warnings:string[];reviewed:number;waiting:number;batchId:string};
 export function checkedLeads(raw:unknown,rows:Research[]){
  const seen=new Set<string>(),out:Suggestion[]=[];
  if(Array.isArray(raw))for(const item of raw){
@@ -92,9 +93,14 @@ export function salesAcceleration(q:unknown){
  const change=(now/base-prev/prior)*100;
  return finite(change)?Math.round(change*10)/10:null;
 }
+export function marginDelta(x:Pick<Numbers,'fin'|'om'|'omp'|'opmChange'>){
+ if(x.fin)return null;
+ if(finite(x.opmChange))return x.opmChange;
+ return finite(x.om)&&finite(x.omp)?Math.round((x.om-x.omp)*10)/10:null;
+}
 export function measured(x:Numbers,accel?:number|null){
  const out:string[]=[];
- if(!x.fin&&finite(x.om)&&finite(x.omp)&&x.om>x.omp)out.push('Margin expanded');
+ if((marginDelta(x)??0)>0)out.push('Margin expanded');
  if(finite(accel)&&accel>0&&finite(x.sg)&&x.sg>0)out.push('Sales accelerated');
  if(x.gd==='raised')out.push('Guidance raised');
  if(x.turn==='profit')out.push('Back to profit');

@@ -8,6 +8,7 @@ import { rsRanks } from '@/lib/screener/rs-rank';
 import { ruleOf40Usable } from '@/lib/screener/pine';
 import { kickBuild } from '@/lib/screener/run';
 import { getPool } from '@/lib/db';
+import { decisionPulse } from '@/lib/screener/decision-pulse';
 import { extraForensic } from '@/lib/screener/in-extra';
 import { getSnapshot, r40GuardedRows } from '@/lib/screener/snapshot-cache';
 import { etagFor, sendText } from '@/lib/server-memo';
@@ -57,6 +58,10 @@ export async function GET(req: Request) {
   }
   // zzz991 — snapshots built before the Rule of 40 guard: blank the tiny-base artefacts here too
   const rows = r40GuardedRows(snap, ruleOf40Usable);
+  if (!slimTickers.length && sp.get('view')==='pulse') {
+    return NextResponse.json({ok:true,...decisionPulse(rows,market,snap.builtAt??null)},
+      {headers:{'Cache-Control':'private, no-store'}});
+  }
   if (slimTickers.length) return slim(rows as any[], snap.builtAt, market, slimTickers);
   const version = etagFor('stock-screener', market, snap.builtAt, JSON.stringify(snap.meta ?? null));
   let b = bodies.get(market);

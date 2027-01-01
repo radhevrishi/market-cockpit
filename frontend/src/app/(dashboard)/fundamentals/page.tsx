@@ -9,7 +9,9 @@
 
 import { useMaStreaks } from '@/lib/use-ma-streak';   // zzz1231
 import { daysBelowText, low3Text } from '@/lib/ma-streak';   // zzz1231
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import {pollWhenVisible} from '@/lib/client-fetch';
+import {sharedFetchJson} from '@/lib/tab-shared-fetch';
+import { useState, useMemo, useCallback, useEffect,useRef } from 'react';
 // PATCH 1101qqq — auto-sync loader feeds CSVs (committed by daily GitHub
 // Action) into the existing handleText() pipeline, so the user's Portfolio
 // and Watchlist analyzers stay populated without manual upload.
@@ -158,7 +160,7 @@ const INDIA_FLAG_COLS: Record<string, string[]> = {
   'High debt D/E>1': ['Debt to equity'], 'Weak cash conversion': ['CFO to PAT'], 'Low ROCE<10': ['Return on capital employed'],
   'Expensive PEG>2': ['PEG Ratio'], 'Rich P/E>80': ['Price to Earning'], 'Promoter reducing': ['Change in promoter holding 3Years'],
   'High pledge': ['Pledged percentage'], 'Below 200-DMA': ['DMA 200'], 'Below 50-DMA': ['DMA 50'],
-  'Profit compounding>20': ['Profit growth'], 'Sales growth>15': ['Sales growth'], 'Qtr profit accelerating': ['YOY Quarterly profit growth'],
+  'Profit compounding>20': ['Profit growth'], 'Sales growth>15': ['Sales growth'], 'Qtr profit growth>20': ['YOY Quarterly profit growth'],
   '3Y profit compounder': ['Profit growth 3Years'], 'Margin expanding': ['OPM latest quarter', 'OPM last year'], 'Low debt D/E<0.3': ['Debt to equity'],
   'Strong cash conversion': ['CFO to PAT'], 'High ROCE>20': ['Return on capital employed'], 'Attractive PEG<1': ['PEG Ratio'],
   'Promoter increasing': ['Change in promoter holding 3Years'], 'Zero pledge': ['Pledged percentage'], '1Y return>30%': ['Return over 1year'],
@@ -467,10 +469,19 @@ export default function FundamentalsAnalyzerPage({ scope: scopeProp = '' }: { sc
       : '';
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [syncLoading, setSyncLoading] = useState(false);
+  const currentScope=useRef(STORAGE_KEY);
+  useEffect(()=>{currentScope.current=STORAGE_KEY;return()=>{currentScope.current=''}},[STORAGE_KEY]);
   useEffect(() => {
+    setSyncStatus(null);
     if (!autoLoadScope) return;
-    const p = isUsaPortfolio ? getTradingviewSyncStatus() : getSyncStatus();
-    p.then(setSyncStatus);
+    let active=true;
+    const check=()=>{
+      const p=isUsaPortfolio?getTradingviewSyncStatus():getSyncStatus();
+      p.then(value=>{if(active)setSyncStatus(value)}).catch(()=>{if(active)setSyncNote('Source check unavailable. Retrying while open.');});
+    };
+    check();
+    const stop=pollWhenVisible(check,15*60_000);
+    return ()=>{active=false;stop();};
   }, [autoLoadScope, isUsaPortfolio]);
   // zzz689 — what the user presses when the list looks wrong.
   const [syncNote, setSyncNote] = useState<string>('');
@@ -525,7 +536,8 @@ export default function FundamentalsAnalyzerPage({ scope: scopeProp = '' }: { sc
         loaded++;
         await new Promise<void>((r) => setTimeout(r, 40));
       }
-      if (loaded === 0 || freshRows.length === 0) {
+      if(currentScope.current!==STORAGE_KEY)return;
+      if (loaded !== filenames.length || freshRows.length === 0) {
         setError('Auto-sync failed: no matching screen built from our Stock Screener data (or it was empty).');
       } else {
         markAutoLoaded(autoLoadScope);
@@ -546,7 +558,11 @@ export default function FundamentalsAnalyzerPage({ scope: scopeProp = '' }: { sc
             return !!name && (name === nse || !nse);
           });
           // Placeholders whose ticker IS in fresh CSV are redundant — CSV wins.
-          const kept: Row[] = [...freshRows];
+          // A timer must never evict a manual upload, even for an overlapping
+          // ticker. The owner's explicit refresh retains the original replace action.
+          const manual=force?[]:prev.filter((r:any)=>Array.isArray(r._files)&&r._files.some((f:string)=>!displayNames.includes(f)));
+          const manualKeys=new Set(manual.map(rowKey));
+          const kept: Row[] = [...freshRows.filter(r=>!manualKeys.has(rowKey(r))),...manual];
           for (const p of placeholders) {
             if (!freshRowKeys.has(rowKey(p))) kept.push(p);
           }
@@ -568,7 +584,7 @@ export default function FundamentalsAnalyzerPage({ scope: scopeProp = '' }: { sc
       setSyncLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [syncLoading, autoLoadScope, scope, STORAGE_KEY, STORAGE_NAME]);
+  }, [syncLoading, autoLoadScope, scope, STORAGE_KEY, STORAGE_NAME, market, isUsaPortfolio]);
   // First-mount auto-load when storage is empty for this scope+market.
   useEffect(() => {
     if (!autoLoadScope) return;
@@ -1494,25 +1510,21 @@ function Dashboard({ data, onRemove, onAdd, onClear }: { data: Row[]; onRemove: 
   const [liveCmpAt, setLiveCmpAt] = useState<string>('');
   useEffect(() => {
     if (!data.length) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const r = await fetch('/api/market/quotes?market=india', { cache: 'no-store' });
-        if (!r.ok) return;
-        const j = await r.json();
-        const stocks: Array<{ ticker: string; price: number }> = j?.stocks || [];
-        if (!Array.isArray(stocks) || cancelled) return;
-        const m = new Map<string, number>();
-        for (const s of stocks) {
-          if (s && typeof s.ticker === 'string' && typeof s.price === 'number' && !isNaN(s.price)) {
-            m.set(s.ticker.trim().toUpperCase(), s.price);
-          }
-        }
+    const ctrl=new AbortController();
+    const refresh=async()=>{
+      try{
+        const j:any=await sharedFetchJson('/api/market/quotes?market=india',50_000,AbortSignal.any([ctrl.signal,AbortSignal.timeout(25000)]));
+        if(ctrl.signal.aborted)return;
+        if(!Array.isArray(j?.stocks))throw Error();
+        const m=new Map<string,number>();
+        for(const row of j.stocks)if(typeof row?.ticker==='string'&&Number.isFinite(row.price)&&row.price>0&&!row.staleEOD)
+          m.set(row.ticker.trim().toUpperCase(),row.price);
         setLiveCmp(m);
-        setLiveCmpAt(typeof j?.updatedAt === 'string' ? j.updatedAt : new Date().toISOString());
-      } catch {}
-    })();
-    return () => { cancelled = true; };
+        setLiveCmpAt(m.size?(typeof j.updatedAt==='string'?j.updatedAt:new Date().toISOString()):'');
+      }catch{if(!ctrl.signal.aborted){setLiveCmp(new Map());setLiveCmpAt('');}}
+    };
+    const stop=pollWhenVisible(()=>void refresh(),120000,{runImmediately:true,jitterMs:0});
+    return ()=>{ctrl.abort();stop();};
   }, [data.length]);
   const cmp = useCallback((d: Row): number => {
     const k = (d['NSE Code'] || d['BSE Code'] || '').trim().toUpperCase();
@@ -1641,10 +1653,10 @@ function Dashboard({ data, onRemove, onAdd, onClear }: { data: Row[]; onRemove: 
     const f: string[] = [];
     const pg = num(d['Profit growth']); if (!isNaN(pg) && pg > 20) f.push('Profit compounding>20');
     const sg = num(d['Sales growth']); if (!isNaN(sg) && sg > 15) f.push('Sales growth>15');
-    const qpg = num(d['YOY Quarterly profit growth']); if (!isNaN(qpg) && qpg > 20) f.push('Qtr profit accelerating');
+    const qpg = num(d['YOY Quarterly profit growth']); if (!isNaN(qpg) && qpg > 20) f.push('Qtr profit growth>20');
     const pg3 = num(d['Profit growth 3Years']); if (!isNaN(pg3) && pg3 > 20) f.push('3Y profit compounder');
     const opmL = num(d['OPM latest quarter']); const opmY = num(d['OPM last year']); if (!isNaN(opmL) && !isNaN(opmY) && opmL > opmY + 2) f.push('Margin expanding');
-    const de = num(d['Debt to equity']); if (!isNaN(de) && de < 0.3) f.push('Low debt D/E<0.3');
+    const de = num(d['Debt to equity']); if (de>=0 && de < 0.3) f.push('Low debt D/E<0.3');
     const cfo = num(d['CFO to PAT']); if (!isNaN(cfo) && cfo >= 0.8) f.push('Strong cash conversion');
     const roce = num(d['Return on capital employed']); if (!isNaN(roce) && roce > 20) f.push('High ROCE>20');
     const peg = num(d['PEG Ratio']); if (!isNaN(peg) && peg > 0 && peg < 1) f.push('Attractive PEG<1');
@@ -1667,8 +1679,8 @@ function Dashboard({ data, onRemove, onAdd, onClear }: { data: Row[]; onRemove: 
 
   // Margin movers — OPM latest quarter vs OPM last year (QoQ-style margin trend).
   const marginMovers = data.map((d) => ({ d, delta: num(d['OPM latest quarter']) - num(d['OPM last year']) })).filter((o) => !isNaN(o.delta));
-  const marginUp = [...marginMovers].sort((a, b) => b.delta - a.delta).slice(0, 15);
-  const marginDn = [...marginMovers].sort((a, b) => a.delta - b.delta).slice(0, 15);
+  const marginUp = marginMovers.filter(m => m.delta > 0).sort((a, b) => b.delta - a.delta).slice(0, 15);
+  const marginDn = marginMovers.filter(m => m.delta < 0).sort((a, b) => a.delta - b.delta).slice(0, 15);
   // PEG re-rating candidates — cheap relative to growth (PEG between 0 and 1, profit growing).
   const cheapGrowth = data.filter((d) => { const p = num(d['PEG Ratio']); const g = num(d['Profit growth']); return !isNaN(p) && p > 0 && p <= 1 && !isNaN(g) && g > 0; })
     .sort((a, b) => num(a['PEG Ratio']) - num(b['PEG Ratio'])).slice(0, 10);
@@ -1693,8 +1705,33 @@ function Dashboard({ data, onRemove, onAdd, onClear }: { data: Row[]; onRemove: 
     </table>
   );
 
+  const riskNames=new Set(flagged.map(x=>rowKey(x.d)));
+  const clear=holders.filter(x=>!riskNames.has(rowKey(x.d)));
+  const measurable=data.filter(d=>Number.isFinite(num(d['Sales growth']))&&Number.isFinite(num(d['Profit growth']))).length;
+  const checks=[
+    ['Check first',flagged.slice(0,2)],
+    ['Strengths and risks',conflicts.filter(x=>!flagged.slice(0,2).some(r=>r.d===x.d)).slice(0,1).map(x=>({d:x.d,flags:[x.triggers[0],x.strengths[0]]}))],
+    ['Review strengths',clear.slice(0,2)]
+  ] as const;
+  const explainFlag=(d:Row,flag:string)=>{
+    const col=INDIA_FLAG_COLS[flag]?.[0];
+    const v=col?num(d[col]):NaN;
+    if(!Number.isFinite(v))return flag;
+    const unit=['Debt to equity','Price to Earning','CFO to PAT','PEG Ratio'].includes(col)?'×':col.startsWith('DMA')?'':'%';
+    return flag+' · '+fmt(v,1)+unit;
+  };
   return (
     <div>
+      <section aria-label="Fundamental priorities" style={{border:'1px solid '+COL.line,borderRadius:10,padding:12,marginBottom:12,lineHeight:1.75}}>
+        <b>Fundamental review · {flagged.length} with warnings · {conflicts.length} also show strengths</b>
+        <div style={{fontSize:12,color:COL.muted}}>Sales and profit growth available for {measurable}/{data.length}. Ranked by checklist count. Missing fields are unassessed.</div>
+        {checks.map(([heading,items])=>items.length>0&&<div key={heading} style={{display:'flex',flexWrap:'wrap',columnGap:12}}>
+          <strong>{heading}</strong>
+          {items.map(({d,flags})=><span key={rowKey(d)}>
+            {nse(d)?<a href={'/stock-sheet?market=IN&ticker='+encodeURIComponent(nse(d))} style={{color:COL.cyan}}>{nse(d)} ↗</a>:name(d)} · {flags.slice(0,2).map(f=>explainFlag(d,f)).join(' · ')}
+          </span>)}
+        </div>)}
+      </section>
       {/* Moving averages — below/above 50-DMA & 200-DMA (renders only if file has DMA columns) */}
       {hasMA && (
         <div>

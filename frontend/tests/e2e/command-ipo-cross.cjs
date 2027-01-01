@@ -155,6 +155,12 @@ async function run() {
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
         assert.equal(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth+1&&e.getBoundingClientRect().right<=innerWidth+1),true);
         if (process.env.MC_SCREENSHOTS) await page.screenshot({path:process.env.MC_SCREENSHOTS+'/ipo-'+width+'.png'});
+        const summary = page.locator('[aria-label="Company decision summary"]');
+        assert.ok((await summary.innerText()).includes(latest));
+        await summary.getByLabel('Next company in filtered list').click();
+        await list.locator('tr[aria-selected="true"]').filter({hasText:all[1]}).waitFor();
+        await summary.getByLabel('Previous company in filtered list').click();
+        await list.locator('tr[aria-selected="true"]').filter({hasText:latest}).waitFor();
         const evidence = page.getByRole('region',{name:'IPO VWAP evidence'});
         assert.equal(await evidence.isVisible(),true,'Selecting the row reveals proof without extra fetches or opening details');
         await evidence.waitFor();

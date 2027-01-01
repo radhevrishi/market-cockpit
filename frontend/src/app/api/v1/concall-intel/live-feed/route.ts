@@ -548,7 +548,7 @@ async function buildFeed(days: number, force: boolean, cacheKey: string): Promis
     if (cached) {
       // zzz810 — keep the stored score, but take today's classification and
       // subject (older entries were classified on the generic NSE category).
-      all.push({ ...cached, filing_type, subject: f.subject, ...(f.detail ? { detail: f.detail } : {}) });
+      all.push({ ...cached, filing_type, filing_datetime:f.filing_datetime, subject: f.subject, ...(f.detail ? { detail: f.detail } : {}) });
       continue;
     }
     const ext = extractedTexts.get(f.content_hash);

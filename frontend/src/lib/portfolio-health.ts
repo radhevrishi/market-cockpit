@@ -69,14 +69,18 @@ export function openRisk(rows: readonly HealthRow[], reads: ReadonlyMap<string, 
 }
 
 export type DriverRow = HealthRow & {
-  sector?:string; dayPnl?:number|null; dayKnown?:boolean; quantity?:number; stale?:boolean;
+  sector?:string; dayPnl?:number|null; dayKnown?:boolean; quantity?:number; stale?:boolean; staleEOD?:boolean; quoteTime?:string|null;
 };
 const priced = (r: DriverRow) => fin(r.cmp) && r.cmp > 0 && fin(r.currentValue);
 export function bookDrivers(rows: readonly DriverRow[]) {
   const values = rows.filter(priced);
   const drivers = values.filter((r):r is DriverRow & {dayPnl:number} => fin(r.dayPnl) && r.dayKnown !== false)
     .sort((a,b)=>Math.abs(b.dayPnl)-Math.abs(a.dayPnl));
-  return {drivers, priced:values.length, net:drivers.length ? drivers.reduce((sum,r)=>sum+r.dayPnl,0) : null};
+  const dates=new Set(drivers.map(r=>r.quoteTime&&Number.isFinite(Date.parse(r.quoteTime))?
+    new Date(Date.parse(r.quoteTime)+19800000).toISOString().slice(0,10):null));
+  // Older closes can coexist with live quotes. Never call that a single day.
+  const mixed=dates.size>1;
+  return {drivers, mixed, priced:values.length, net:!mixed&&drivers.length ? drivers.reduce((sum,r)=>sum+r.dayPnl,0) : null};
 }
 
 /** Apply the shock once per position, even for an overlapping sector and symbol. */

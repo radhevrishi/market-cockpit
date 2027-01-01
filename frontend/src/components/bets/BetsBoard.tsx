@@ -1,4 +1,6 @@
 'use client';
+import { DecisionStrip } from '@/components/research/DecisionStrip';
+import { betFocus } from '@/lib/bets-decisions';
 import {sameList,type Overall} from '@/lib/bets-overall';
 import {reviewGet} from '@/lib/review-fetch';
 import ReviewBoundary from '@/components/ReviewBoundary';
@@ -67,14 +69,15 @@ function useBets(m: BetMarket) {
     const run=async()=>{
       if(pending||cancelled)return;
       pending=true;
+      let failed=false;
       try {
         if(document.visibilityState==='hidden') return;
         const r=await reviewGet(`/api/v1/bets?market=${m}`,controller.signal,'no-cache',{timeoutMs:30000});
         const j=await r.json();
         if(!r.ok||!validBoard(j,m)) throw new Error(j?.error||'Invalid market response');
         if(!cancelled){checkedAt[m]=Date.now();if(kept[m]?.at!==j.at||!kept[m]){kept[m]=j;setGot({...kept});}setErr(null)}
-      }catch(e:any){if(!cancelled)setErr(e?.name==='TimeoutError'?'The server took too long.':String(e?.message||e))}
-      finally{pending=false;if(!cancelled&&document.visibilityState!=='hidden')timer=setTimeout(run,refreshMs(!!kept[m]))}
+      }catch(e:any){failed=true;if(!cancelled)setErr(e?.name==='TimeoutError'?'The server took too long.':String(e?.message||e))}
+      finally{pending=false;if(!cancelled&&document.visibilityState!=='hidden')timer=setTimeout(run,refreshMs(!!kept[m]&&!failed))}
     };
     const schedule=()=>{
       clearTimeout(timer);
@@ -84,8 +87,9 @@ function useBets(m: BetMarket) {
       }
     };
     document.addEventListener('visibilitychange',schedule);
+    window.addEventListener('online',schedule);
     schedule();
-    return ()=>{document.removeEventListener('visibilitychange',schedule);cancelled=true;clearTimeout(timer);controller.abort()};
+    return ()=>{window.removeEventListener('online',schedule);document.removeEventListener('visibilitychange',schedule);cancelled=true;clearTimeout(timer);controller.abort()};
   },[m,retry]);
   return {data:got[m]??null,err,load:()=>load(x=>x+1)};
 }
@@ -238,7 +242,7 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
   const [lens,setLens]=useState<string[]>([]),[metric,setMetric]=useState(''),[section,setSection]=useState(''),[classic,setClassic]=useState(false);
   const {pin,pins,error}=useReviewPins(m);
   const [pinned,onlyPins]=useState(false);
-  const totals=useMemo(()=>summary(d.bets,m),[d,m]);
+  const totals=useMemo(()=>summary(d.bets.map(b=>withMarks(b,own.own[m+":"+b.t])),m),[d,m,own.own]);
   const cards:[string,string,number,string][]=[
     ['ready','Buy signal',totals.ready,'must-haves and chart met'],
     ['close','Closest to an entry',totals.close,totals.signals+' with a signal today'],
@@ -264,6 +268,7 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
   ],[leads]);
   const [theme,setTheme]=useState(''),[order,setOrder]=useState('default'),[picks,setPicks]=useState<string[]>([]);
   const [linked,setLinked]=useState('');
+  const [detailStarted,setDetailStarted]=useState(false);
   useEffect(()=>{const timer=setTimeout(()=>{if(new URLSearchParams(location.search).get('pinned')==='1'){onlyPins(true);setShow('all')}const t=new URLSearchParams(location.search).get('symbol')?.trim().toUpperCase();if(t){setLinked(t);setOpen(t)}},0);return ()=>clearTimeout(timer)},[setShow]);
   const st=chanceStudy(m), s=q.trim().toLowerCase();
   const themes=useMemo(()=>{
@@ -297,15 +302,22 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
     asOf:full.at
   });
   const clear=()=>{setQuality('');setMetric('');setSection('');onlyPins(false);setLens([]);setQ('');setShow('all');setTheme('');setLinked('');setOrder('default');setOpen(null);setMore({});window.history.replaceState(window.history.state,'','/bets?market='+m)};
+  const focus=ordered.slice(0,3).map(b=>({...betFocus(b,m), onClick:()=>{
+    setOpen(b.t);
+    requestAnimationFrame(()=>document.getElementById('bet-row-'+b.t)?.scrollIntoView({block:'start'}));
+  }}));
+  const readyCount=ordered.filter(b=>lane(b,m)==='ready').length;
   const chosen=picks.map(t=>bySymbol.get(t)).filter((b):b is Bet=>!!b).map(b=>withMarks(b,own.of(b.t)));
   const toggle=(t:string)=>setPicks(chosen.some(b=>b.t===t)?chosen.filter(b=>b.t!==t).map(b=>b.t):[...chosen.map(b=>b.t),t].slice(0,3));
   return <>
     <style>{BX+evidenceCSS}</style>
     {full.v!==BETS_V&&<p role="status">Earlier snapshot · waiting for updated checks. Some ratios and risk flags may be incomplete.</p>}
+    {metric!=='checked'&&<DecisionStrip title="First checks" scope={readyCount+' pass company and entry checks · '+ordered.length+' shown · '+(full.session||full.at.slice(0,10))}
+      cards={focus} empty="No matching setups. Review the current filters."/>}
     <ReviewDirectory market={m}/>
     {linked&&!rows.length&&<OutsideListReviews key={m+linked} market={m} ticker={linked}/>}
     <ReviewBoundary label="AI review of the list"><OverallReview report={report} key={m+d.at} d={full} m={m} select={t=>{clear();setLinked(t);setOpen(t);setClassic(false);setTimeout(()=>document.querySelector('.rb-tbl')?.scrollIntoView({block:'start',behavior:'smooth'}),60)}}/></ReviewBoundary>
-    <details className="bx-each"><summary>Detailed AI review · all {full.bets.length} listed companies</summary><ReviewBoundary label="AI review" key={m+d.at}><AIReview market={m} at={d.at} count={full.bets.length} open={t=>{clear();setLinked(t);setOpen(t);requestAnimationFrame(()=>document.querySelector(".rb-tbl")?.scrollIntoView())}}/></ReviewBoundary></details>
+    <details className="bx-each" onToggle={e=>{if(e.currentTarget.open)setDetailStarted(true)}}><summary>Detailed AI review · all {full.bets.length} listed companies</summary>{detailStarted&&<ReviewBoundary label="AI review" key={m+d.at}><AIReview market={m} at={d.at} count={full.bets.length} open={t=>{clear();setLinked(t);setOpen(t);requestAnimationFrame(()=>document.querySelector(".rb-tbl")?.scrollIntoView())}}/></ReviewBoundary>}</details>
     <div className="bx-line" role="group" aria-label="200-day EMA"><label style={{cursor:'pointer',fontWeight:700}}><input type="checkbox" checked={line==='above'} onChange={e=>setLine(e.target.checked?'above':'all')}/> Above 200 EMA</label>
       <span className="sm mut">{over.length} of {full.bets.length} above · {linked||pinned?'Linked and pinned names bypass this filter.':line==='above'?`${full.bets.length-over.length} at or below the line or without enough price history hidden.`:'All listed companies included.'}</span></div>
     <div className="eb-kpis" role="group" aria-label="Screen totals">
@@ -365,11 +377,11 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
       {GROUPS.map((g) => { if(section&&section!==g.id)return null;const list = groups[g.id], n = more[g.id] ?? (g.id === 'study' ? 25 : 40); if (!list.length && (g.id !== 'ready' || section || pinned || linked || quality || lens.length || metric || theme || s || show !== 'all')) return null; return <section key={g.id} aria-label={g.name}>
         <div className="rb-sec"><b>{g.name}</b><span className="num">{list.length}</span><span className="mut sm">{g.what}</span></div>
         {!list.length && <div className="bt-empty">{s || show !== 'all' ? 'None with this filter.' : 'None today. That is normal: in the test all rules met on only 20 of 2,890 breakouts.'}</div>}
-        {list.slice(0, n).map((b) => { const k = own.of(b.t); if(!classic){const expand=()=>setOpen(open===b.t?null:b.t);return <ReviewBoundary key={b.t} label={b.t}><div data-testid={b.t===ordered[0]?.t?'first-bet':undefined}>
+        {list.slice(0, n).map((b) => { const k = own.of(b.t); if(!classic){const expand=()=>setOpen(open===b.t?null:b.t);return <ReviewBoundary key={b.t} label={b.t}><div id={'bet-row-'+b.t} data-testid={b.t===ordered[0]?.t?'first-bet':undefined}>
           <EvidenceRow lead={leads.get(b.t)} b={b} m={m} open={open===b.t} expand={expand} pinned={pins.includes(b.t)} pin={()=>pin(b.t)} chosen={picks.includes(b.t)} full={chosen.length>=3} toggle={()=>toggle(b.t)}/>
           <QualityLine b={b} m={m}/>
           {open===b.t&&<Detail asOf={full.dataAt||full.at} b={b} m={m} own={k} save={f=>own.save(b.t,f)} onClose={expand}/>}</div></ReviewBoundary>}
-        return <ReviewBoundary key={b.t} label={b.t}><Row asOf={full.dataAt||full.at} b={b} m={m} own={k} save={(f) => own.save(b.t, f)} open={open === b.t} onOpen={() => setOpen(open === b.t ? null : b.t)} /></ReviewBoundary>; })}
+        return <ReviewBoundary key={b.t} label={b.t}><div id={'bet-row-'+b.t}><Row asOf={full.dataAt||full.at} b={b} m={m} own={k} save={(f) => own.save(b.t, f)} open={open === b.t} onOpen={() => setOpen(open === b.t ? null : b.t)} /></div></ReviewBoundary>; })}
         {list.length > n && <button className="rb-more" onClick={() => setMore({ ...more, [g.id]: n + 50 })}>Show {Math.min(50, list.length - n)} more</button>}
       </section>; })}
     </div></>}

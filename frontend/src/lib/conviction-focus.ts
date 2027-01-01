@@ -1,9 +1,11 @@
+import {marginDelta} from './transformation-rank';
 import type {ListItem} from './results-book';
 export function conflicts(r:ListItem){
+ const change=marginDelta(r);
  return [r.gd==='lowered'?'Guidance cut':'',r.ok==='fail'?'Criteria missed':'',
   !r.fin&&r.cash!=null&&r.cash<.5?'CFO/PAT '+r.cash+'× below 0.5×':'',
   r.ph==='FADE'?'Price fading':'',r.turn==='toloss'||r.turn==='loss'?'Loss':'',
-  !r.fin&&r.om!=null&&r.omp!=null&&r.om<r.omp?'Margin down '+(r.omp-r.om).toFixed(1)+' pp':''
+  change!=null&&change<0?'Margin down '+Math.abs(change).toFixed(1)+' pp':''
  ].filter(Boolean);
 }
 export function readyToReview(r:ListItem){

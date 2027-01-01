@@ -968,7 +968,17 @@ function LegacyHome() {
 
             // 1. Filings indexed by symbol
             const filingsBySymbol: Record<string, any[]> = {};
-            const feedData = feedRes?.data;
+            let feedData = feedRes?.data;
+            if(!cancelled&&feedData?.cacheStatus==='CACHE_WARMING'){
+              // One uncached read after the exchange fetch has had time to
+              // finish. Do not retain an empty warm-up in the session memo.
+              await new Promise(resolve=>setTimeout(resolve,2200));
+              if(cancelled)return;
+              const retry=await fetch('/api/v1/concall-intel/live-feed?days=14&bullishOnly=false&cacheOnly=1&fields='+HOME_FILING_FIELDS,
+                {cache:'no-store',signal:AbortSignal.timeout(5_000)}).then(r=>r.ok?r.json():null).catch(()=>null);
+              if(cancelled)return;
+              if(retry?.filings?.length)feedData=retry;
+            }
             if (feedData?.filings && Array.isArray(feedData.filings)) {
               for (const f of feedData.filings) {
                 const sym = canonicalTicker(f.symbol); // PATCH 0721

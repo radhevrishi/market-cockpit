@@ -3,6 +3,8 @@ import {useTrendGate,TrendControl} from '@/components/conviction/Transformations
 import { bookDay, nextDay, readHandoff, saveHoldingReview } from '@/lib/holding-review';
 import { chartVenues, chartPick, copyChartTicker, readChartList, type ChartList } from '@/lib/command-center/chart-list';
 import { useAskScope } from '@/components/useAskScope';
+import DecisionLine from './DecisionLine';
+import {visibleUpdates} from '@/lib/visible-updates';
 import {reviewGet} from '@/lib/review-fetch';
 import ReviewBoundary from '@/components/ReviewBoundary';
 
@@ -281,29 +283,38 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const [err, setErr] = useState<string | null>(null);
   const [snapshotRetry,setSnapshotRetry]=useState(0);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
-  const watchResearchSnapshot = ipoScreen || !!trendScreen || ibdLeaders;
   useEffect(() => {
-    if (!watchResearchSnapshot) return;
-    return pollWhenVisible(() => setSnapshotRetry(count => count + 1), 180_000, { runImmediately: false });
-  }, [watchResearchSnapshot]);
-  useEffect(() => {
-    const ctl = new AbortController();
+    let last:string|null=null;
+    const url='/api/v1/stock-screener?market='+m;
     setErr(null);
-    setSnapshotLoading(true);
-    const url=`/api/v1/stock-screener?market=${m}`;
-    async function read(retry=false){
-      const r=await reviewGet(url,ctl.signal,retry?'reload':'default');
-      if(!r.ok)throw Error(`HTTP ${r.status}`);
-      if(!(r.headers.get('content-type')||'').includes('application/json'))throw Error('Unexpected response type.');
-      let j:any;
-      try{j=await r.json()}catch{throw Error('Screener response could not be decoded.')}
-      if(!j?.ok||j.market!==m||!Array.isArray(j.rows)||!j.rows.every((r:{t?:string;px?:number})=>typeof r?.t==='string'&&r.t.trim()&&(r.px==null||Number.isFinite(r.px))))throw Error('Invalid screener snapshot.');
-      if(!ctl.signal.aborted)setSnap({m,rows:j.rows,builtAt:j.builtAt??null});
-    }
-    void read(snapshotRetry > 0).catch(e=>{
-      if(!ctl.signal.aborted)setErr(e instanceof Error?e.message:'Screener unavailable.')
-    }).finally(() => { if (!ctl.signal.aborted) setSnapshotLoading(false); });
-    return () => ctl.abort();
+    return visibleUpdates(async signal=>{
+      try {
+        if(last){
+          // A complete snapshot can be several MB. Check its publication
+          // time before replacing the table under the investor's cursor.
+          const probe=await reviewGet(url+'&view=pulse',signal,'no-store');
+          if(!probe.ok)throw Error('Update check failed');
+          const meta=await probe.json();
+          if(meta?.market===m&&meta.ok&&meta.builtAt===last){if(!signal.aborted)setErr(null);return true;}
+        }
+        if(signal.aborted)return false;
+        setSnapshotLoading(true);
+        const r=await reviewGet(url,signal,last||snapshotRetry?'reload':'default');
+        if(!r.ok)throw Error('HTTP '+r.status);
+        if(!(r.headers.get('content-type')||'').includes('application/json'))throw Error('Unexpected response type.');
+        const j=await r.json();
+        if(!j?.ok||j.market!==m||!Array.isArray(j.rows)||!j.rows.every((r:{t?:string;px?:number})=>typeof r?.t==='string'&&r.t.trim()&&(r.px==null||Number.isFinite(r.px))))throw Error('Invalid screener snapshot.');
+        if(!j.rows.length)throw Error('Waiting for the market snapshot.');
+        if(signal.aborted)return false;
+        if(last&&Date.parse(j.builtAt)<Date.parse(last))throw Error('Older snapshot ignored.');
+        last=j.builtAt??null;
+        setSnap({m,rows:j.rows,builtAt:last});setErr(null);
+        return true;
+      }catch(e){
+        if(!signal.aborted)setErr(e instanceof Error?e.message:'Screener unavailable.');
+        return false;
+      }finally{if(!signal.aborted)setSnapshotLoading(false);}
+    },180_000);
   }, [m,snapshotRetry]);
   const rows = snap && snap.m === m ? snap.rows : null;
   const [sym, setSym] = useState<{ t: string; m: CcMarket; x?: 'NSE' | 'BSE' } | null>(source ? pickListing(source.selected) : null);
@@ -1104,6 +1115,14 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
             {ccScreen?.live && open && !liveNow && <> Reading live prices…</>}
             {convergence && evidence && <details style={{marginTop:4}}><summary style={{cursor:'pointer'}}>Screen analytics · {evidence.hits.size} unique matches → {ranked.length} Prime candidates</summary><div style={{maxHeight:240,overflow:'auto'}}><table className="mc-cc-tbl"><thead><tr><th>Screen</th><th>Family</th><th className="n">Matches</th><th className="n">Prime</th></tr></thead><tbody>{evidence.coverage.map(s=><tr key={s.id}><td>{s.name}</td><td>{s.family??'Context'}</td><td className="n">{s.matched}</td><td className="n">{ranked.filter(c=>c.hits.some(h=>h.id===s.id)).length}</td></tr>)}</tbody></table><small>Snapshot counts, not unique votes. Empty screens excluded. Prime counts are before optional table filters; names can occur in multiple screens.</small></div></details>}
           </div>
+          {reviewRows.length>0 && <DecisionLine rows={reviewRows} selected={sym?.m===m?sym.t:undefined} onPick={t=>{
+            const n=sorted.findIndex(r=>r.t===t);
+            if(n<0)return;
+            if(paged)setOtherPage(Math.floor(n/OTHER_PAGE_SIZE));
+            setSym(pickListing(t));
+            if(sym?.t===t||window.innerWidth>1100)showChart();
+            requestAnimationFrame(()=>listRef.current?.querySelector<HTMLElement>('[data-i="'+n+'"]')?.scrollIntoView({block:'nearest'}));
+          }}/>}
           {reviewRows.length>0 && <div className="cc-pulse" aria-label="Review filtered companies">
             {buckets.map((name,i)=><button type="button" key={name} aria-haspopup="dialog" title={'Review '+name.toLowerCase()+' companies'} onClick={()=>setDesk(i+1)}>
               <span>{name}</span> <b>{totals[i]}</b>
@@ -1133,7 +1152,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
             </span>
             {gated.waiting > 0 && <span className="dim" role="status">· checking {gated.waiting} more</span>}
             {trendScreen && rows && sorted.length > 0 && trendInputs(rows, trendScreen)?.ok === false && <span role="status" style={{ color: '#D97706' }}>· {emptyTrendText(rows, trendScreen)}</span>}
-            {watchResearchSnapshot && !ipoScreen && <button type="button" className="mc-cc-btn" disabled={snapshotLoading}
+            {!ipoScreen && <button type="button" className="mc-cc-btn" disabled={snapshotLoading}
               onClick={() => setSnapshotRetry(n => n + 1)}>{snapshotLoading ? 'Checking data…' : 'Refresh data'}</button>}
             <span style={{ flex: 1 }} />
             {!commoditiesMode && <button type="button" className="mc-cc-btn" style={{background:'#125963',color:'white',borderColor:'#125963'}} aria-haspopup="dialog" onClick={()=>setDesk(0)} disabled={!reviewRows.length}>Review</button>}
@@ -1160,7 +1179,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
             <ScoreHistory market={m}/>
           </div>
           {filtersOpen && rows && !commoditiesMode && <WhyMissing key={m} testId="cc-why" check={whyCheck} scope={whyScope} style={{ padding: '4px 10px', maxHeight: '45%', overflow: 'auto', flex: '0 0 auto' }} />}
-          {err && <div className="mc-cc-err" role="status">Could not read the screener: {err} <button type="button" className="mc-cc-btn" onClick={()=>setSnapshotRetry(x=>x+1)}>Retry</button>{rows&&<span> · Retained snapshot</span>}</div>}
+          {err && <div className="mc-cc-err" role="status">Could not read the screener: {err} · Retrying automatically. <button type="button" className="mc-cc-btn" onClick={()=>setSnapshotRetry(x=>x+1)}>Retry</button>{rows&&<span> · Retained snapshot</span>}</div>}
           <div className="rt-tools">
             <div className="rt-views" role="group" aria-label="Table columns">
               {views.map(v=><button type="button" key={v} aria-pressed={view===v} onClick={()=>{

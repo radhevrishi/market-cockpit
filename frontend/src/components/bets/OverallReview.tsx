@@ -1,6 +1,7 @@
 'use client';
 // zzz1503 — the AI review of the WHOLE list, on top of the page: the best names compared with each other, the main risk of each and what it waits for.
 // The stored review costs nothing to open; a new one runs once after each trading day (switch below) or on a click.
+import { useResearchRefresh } from '@/components/research/useResearchRefresh';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { above200, glanceOf, levelsOf, type Bet, type BetMarket, type BetsAnswer, type Glance } from '@/lib/bets';
 import { catName, catWhen, newestOf, sizeWord } from '@/lib/bets-catalyst';
@@ -73,13 +74,16 @@ export default function OverallReview({ d, m, select, report }: { report:(value:
     if(pending.current&&!replace)return;
     pending.current?.abort();
     const ctrl=new AbortController();pending.current=ctrl;
-    try { const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.any([ctrl.signal,AbortSignal.timeout(30_000)]) }); if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'Sign in to see the AI review.' : 'The AI review could not be loaded.'); const j = await r.json(); if (live.current&&!ctrl.signal.aborted) { setX(j);report(j.last??null); setErr(null); } }
+    try { const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.any([ctrl.signal,AbortSignal.timeout(30_000)]) }); if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'Sign in to see the AI review.' : 'The AI review could not be loaded.'); const j = await r.json();
+      if(!j?.ok||typeof j.job?.state!=='string'||(j.last&&(j.last.market!==m||!Array.isArray(j.last.best))))throw new Error('The AI review could not be loaded.');
+      if (live.current&&!ctrl.signal.aborted) { setX(j);report(j.last??null); setErr(null); } }
     catch (e) { if (live.current&&!ctrl.signal.aborted) setErr(e instanceof Error && /Sign in|could not/.test(e.message) ? e.message : 'The AI review could not be loaded.'); }
     finally{if(pending.current===ctrl)pending.current=null}
-  }, [url,report]);
+  }, [url,report,m]);
   useEffect(() => { live.current = true; const t = setTimeout(() => void load(), 0); return () => { live.current = false; pending.current?.abort(); clearTimeout(t); }; }, [load]);
   const running = x?.job.state === 'running';
-  useEffect(() => { if (!running) return; const t = setInterval(() => void load(), 5000); return () => clearInterval(t); }, [running, load]);
+  // Only re-read completed reviews and job status. Never start a paid review from this timer.
+  useResearchRefresh(url,()=>void load(),!!err,busy||busy2,running&&!err?5000:600000);
   const run = async () => {
     setBusy(true); setErr(null);
     try { const r = await fetch('/api/v1/bets/overall', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ market: m, at: d.at, count:x?.companies }), signal: AbortSignal.timeout(30_000) }), j = await r.json().catch(() => null); if (!r.ok) throw new Error(j?.error || 'The review could not be started.'); await load(true); }
@@ -102,11 +106,13 @@ export default function OverallReview({ d, m, select, report }: { report:(value:
       {running || busy ? <span role="status">Comparing {n} companies. This takes about a minute…</span> : x && (!fresh || old) && (n===0?<span>No company qualifies today.</span>:x.ready ? <button className="rb-b" data-on="1" onClick={() => void run()}>{a ? 'Review today’s list' : `Compare all ${n} companies`}{x.maxUsd != null ? ` (at most ${atMost(x.maxUsd)})` : ''}</button> : <span className="mut sm">No AI provider is set up.</span>)}</div>
     {x?.ready && x.auto !== undefined && <p className="mut sm" style={{ margin: '6px 0 0' }}>{x.auto ? `Runs by itself once after each ${m === 'US' ? 'US' : 'Indian'} trading day (about ${new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate(), m === 'US' ? 4 : 14, 30)).toLocaleTimeString('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' })} in Germany).` : 'The daily run is switched off.'} <button className="rb-b" disabled={busy2} onClick={() => void auto()}>{x.auto ? 'Switch off' : 'Switch on'}</button></p>}
     {(err || (x?.job.state === 'error' && !fresh)) && <p role="alert" className="dn" style={{ margin: '8px 0 0' }}>{err ?? x?.job.error} {err && !x && <button className="rb-b" onClick={() => void load()}>Try again</button>}</p>}
-    {a && !fresh && <p role="status">This review belongs to an older list. Its reasons still stand, the price levels come back with the next review.</p>}
+    {a && !fresh && <p role="status">Earlier list. Recheck the thesis and price levels against the current evidence.</p>}
     {a && <>{a.overall && <p style={{ margin: '10px 0 0', maxWidth: '95ch' }}>{a.overall}</p>}
       {fresh && a.best.length > 0 && <Glances a={a} by={by} go={go} />}
+      {!!a.best.length&&<details><summary>Open the evidence and risks for {a.best.length} candidates</summary>
       {strong.length > 0 && cards(strong)}
       {weak.length > 0 && <><h3 className="ov-s">Weaker candidates ({weak.length})</h3><p className="mut sm" style={{ margin: '2px 0 0' }}>They complete the eight. Each one says what is missing.</p>{cards(weak)}</>}
+      </details>}
       {a.out.length > 0 && <details><summary>Looked good, but not chosen ({a.out.length})</summary><ul>{a.out.map((c) => <li key={c.t}><button className="ov-n" onClick={()=>select(c.t)}>{once(c.n)}</button> <span className="mut sm">{c.t}</span>: {c.why}</li>)}</ul></details>}
       <p className="mut sm" style={{ margin: '12px 0 0' }}>The choice is the AI’s judgement. It is not tested on past prices and not advice to buy. Buy level and stop come from the site’s own chart rules.{a.dropped ? ` ${a.dropped} ${a.dropped === 1 ? 'statement' : 'statements'} could not be matched to the data and ${a.dropped === 1 ? 'was' : 'were'} removed.` : ''}</p></>}
   </section>;

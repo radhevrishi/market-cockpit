@@ -4,6 +4,9 @@
 // inferred holdings with optional portfolio reconciliation, estimated dividends, and trades / P&L.
 import { DROP_EVENT, takeDrop } from '@/lib/page-flow';
 import { MAX_TRADEBOOK_FILE_ROWS, TRADEBOOK_UPLOAD_CHUNK_SIZE } from '@/lib/tradebook/import-validation';
+import { TradebookRead } from './TradebookRead';
+import { valuationDue } from '@/lib/tradebook/session-refresh';
+import { pollWhenVisible } from '@/lib/client-fetch';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseCsv } from '@/lib/csv';
 import { applyHoldingsDiff, growthPeriod, holdingsDiff, parseTradebookRows, reconcilePortfolio, type HoldingChange, type Trade } from '@/lib/tradebook/core';
@@ -233,9 +236,13 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
   const uploading = useRef(false);
   const requestId = useRef(0);
   const [needsRefresh,setNeedsRefresh]=useState(false);
+  const [checkIssue,setCheckIssue]=useState(false);
+  const checkedAt=useRef(0);
 
   const load = useCallback(async (force = false) => {
     const id=++requestId.current;
+    checkedAt.current=Date.now();
+    setCheckIssue(false);
     setBusy(force ? 'Recomputing with fresh prices… (about a minute)' : 'Loading your last result…'); setErr(null);
     try {
       const read=async (force:boolean)=>{
@@ -246,7 +253,13 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
       };
       let j=await read(force);
       if(id!==requestId.current)return null;
-      if(!force&&(j.stale||j.outdated)){
+      if(!force&&!j.stale&&!j.outdated&&valuationDue(j)){
+        // Keep a dated, same-ledger snapshot visible during a price refresh.
+        setData(j);setFiles(j.files||[]);
+        setBusy('Reading the latest completed session…');
+        j=await read(true);
+        if(id!==requestId.current)return null;
+      }else if(!force&&(j.stale||j.outdated)){
         // An explicit stale response invalidates any screen already shown.
         // Keep it hidden if the forced read fails, including on duplicate imports.
         setData(old=>old?{...old,stale:true}:null);
@@ -386,6 +399,36 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
     } finally { setBusy(null); }
   }, [applied, onApply]);
 
+  // Check lightweight file metadata, never replay a broker write, trade
+  // upload or holdings change. Only the valuation can refresh automatically.
+  useEffect(()=>{
+    if(busy||uploading.current)return;
+    const ctrl=new AbortController();
+    const id=requestId.current;
+    const check=async()=>{
+      if(uploading.current||ctrl.signal.aborted||id!==requestId.current)return;
+      const elapsed=Date.now()-checkedAt.current;
+      try{
+        const r=await fetch('/api/v1/tradebook',{cache:'no-store',signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(15000)])});
+        const j=r.ok?await r.json():null;
+        if(!j?.ok||!Array.isArray(j.files))throw Error();
+        if(ctrl.signal.aborted||uploading.current||id!==requestId.current)return;
+        setCheckIssue(false);
+        if(!j.files.length){
+          if(files.length){setFiles([]);setData(null);setNeedsRefresh(false);}
+          return;
+        }
+        const changed=j.files.length!==files.length||files.some((f,i)=>f.hash!==j.files[i]?.hash||f.at!==j.files[i]?.at);
+        // Another tab replaced the ledger. Hide returns and disable applying
+        // old positions even if the analytics request times out or fails.
+        if(changed)setData(old=>old?{...old,stale:true}:null);
+        if(changed||!data||needsRefresh||(elapsed>=20*60000&&valuationDue(data)))await load();
+      }catch{if(!ctrl.signal.aborted&&id===requestId.current)setCheckIssue(true);}
+    };
+    const stop=pollWhenVisible(()=>void check(),10*60000);
+    return ()=>{stop();ctrl.abort();};
+  },[files,busy,data,needsRefresh,load]);
+
   const calculationsReady = !!data && !data.stale && !data.outdated;
   const s = data && calculationsReady ? data.summary : null;
   // zzz1240 — why the portfolio's invested value is not the tradebook's cost
@@ -394,6 +437,7 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
 
   return (
     <div data-testid="tradebook-tab">
+      {checkIssue&&<div role="status">Saved file check unavailable. Retrying while open.</div>}
       <Card title="📒 Tradebook — upload your Zerodha equity tradebooks" right={(data||needsRefresh) && <button onClick={() => load(true)} disabled={!!busy} style={{ fontSize: 11.5, padding: '5px 10px', borderRadius: 6, border: `1px solid ${C.line}`, background: 'transparent', color: C.mute, cursor: 'pointer' }}>{needsRefresh?'Retry valuation':'↻ Recompute with latest prices'}</button>}>
         {data && (
           <div style={{ fontSize: 11.5, color: data.stale || data.outdated ? C.amber : C.dim, marginBottom: 8 }}>
@@ -434,11 +478,14 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
         )}
         {!applied && data && pending.length > 0 && (
           <div style={{ marginTop: 10, fontSize: 12.5, color: C.amber }}>
-            {pending.length} holding{pending.length === 1 ? '' : 's'} differ from the tradebook. <button onClick={() => data && autoApply(data)} disabled={!!busy || portfolioVersion === null} style={{ fontSize: 11.5, padding: '3px 10px', borderRadius: 6, border: `1px solid ${C.amber}`, color: C.amber, background: 'transparent', cursor: 'pointer' }}>Update portfolio from tradebook</button>
+            {pending.length} holding{pending.length === 1 ? '' : 's'} differ from the tradebook.
             {/* zzz1239 — what the button will change, before it is pressed (Undo stays available after) */}
+            <details><summary style={{cursor:'pointer'}}>Review differences before applying</summary>
             <div data-testid="tradebook-pending" style={{ maxHeight: 180, overflowY: 'auto', marginTop: 6, color: C.mute }}>
               {pending.map((c) => <div key={c.symbol}>{c.action === 'add' ? '＋ add' : c.action === 'remove' ? '－ remove (sold out)' : '✎ change'} <b>{c.symbol}</b>: {c.before ? `${c.before.quantity} @ ₹${c.before.entryPrice}` : 'not in portfolio'} → {c.action === 'remove' ? '0' : `${c.quantity} @ ₹${c.entryPrice}`}</div>)}
             </div>
+            <button onClick={() => data && autoApply(data)} disabled={!!busy || portfolioVersion === null} style={{ fontSize: 11.5, padding: '3px 10px', borderRadius: 6, border: `1px solid ${C.amber}`, color: C.amber, background: 'transparent', cursor: 'pointer' }}>Update portfolio from tradebook</button>
+            </details>
           </div>
         )}
       </Card>
@@ -459,6 +506,7 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
             ))}
           </div>
 
+          <TradebookRead data={data} sub={sub}/>
           {sub === 'performance' && (
             <>
               <AnnualReturns fy={data.byFy} cy={data.byYear}/>

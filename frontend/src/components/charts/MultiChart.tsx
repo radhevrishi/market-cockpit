@@ -1,4 +1,5 @@
 'use client';
+import { ChartDecision } from './ChartDecision';
 // zzz1088 — /charts/grid: 1, 2 or 4 charts on one screen. Each chart has its own symbol, market and timeframe — daily / weekly /
 // monthly from the same data as /charts, or intraday 5 / 15 / 60-minute bars with a session VWAP (resets at each exchange session).
 // "Same timeframe" applies one timeframe to every chart. The full study set, drawings and patterns stay on /charts (one click from
@@ -482,6 +483,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
           {current.name ? <span className="dim"> {current.name}</span> : null}
           {current.last != null ? <span> · {commodityQuotesInCents(cell.t) ? '¢' : ''}{fmt(current.last)}</span> : null}
           {current.chg != null ? <span style={{ color: current.chg >= 0 ? UP : DOWN }}> {current.chg >= 0 ? '+' : ''}{current.chg.toFixed(2)}%</span> : null}
+          <ChartDecision bars={aBars} tf={cell.tf} brief old={!!err}/>
           {vwapNow != null && current.last != null ? <span style={{ color: VWAP_COLOR }} title="Price vs the session VWAP"> · VWAP {fmt(vwapNow)} ({current.last >= vwapNow ? 'above' : 'below'})</span> : null}
           {dollarMode && <span className="dim"> · $ Volume {fmtDollarVolume(lastBar?.dollarVolume as number | null)}{current.dollarVolume ? ` · Avg $ Vol 20D ${fmtDollarVolume(current.dollarVolume.average20)}` : ''}</span>}
           <span className="dim"> · {pro ? `EMA ${emaParams.join(' / ')} · Vol 20` : 'EMA 21 / 50'}{intraday ? ` · times in ${cell.m === 'IN' ? 'IST' : 'New York time'}` : ''}</span>

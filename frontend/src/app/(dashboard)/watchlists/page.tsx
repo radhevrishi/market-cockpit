@@ -4,6 +4,8 @@ import { useKept } from '@/lib/use-kept';
 import WatchCleanup from '@/components/autopilot/WatchCleanup';
 import ResultsBoard from '@/components/results/ResultsBoard';
 import { syncBench } from '@/lib/bench-sync';
+import { PriceRead } from './PriceRead';
+import { pollWhenVisible } from '@/lib/client-fetch';
 import { fetchBenchShared } from '@/lib/bench-client';
 import { resolveFyYear } from '@/lib/calendar-dates';   // zzz897 — two-digit FY → nearest century (was `yy < 50 ? 20yy : 19yy`, wrong from 2050)
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -108,20 +110,16 @@ export default function WatchlistsPage() {
   // selecting conviction betas short cut its going to watchlist only why".
   const searchParams = useSearchParams();
   const router = useRouter();
-  const initialTab: 'main' | 'conviction' | 'cb-analytics' =
-    searchParams?.get('tab') === 'conviction' ? 'conviction' : searchParams?.get('tab') === 'cb-analytics' ? 'cb-analytics' : 'main';
-  const [activeTab, setActiveTab] = useState<'main' | 'conviction' | 'cb-analytics' | 'fundamentals' | 'ei-elite' | 'portfolio-earnings'>(initialTab);
-  // Also react to URL changes mid-session (e.g. user clicks the chip again
-  // from another page → SPA nav). Without this, the activeTab state from
-  // the first render would stay on whatever tab was active.
-  useEffect(() => {
-    const t = searchParams?.get('tab');
-    if (t === 'conviction' && activeTab !== 'conviction') setActiveTab('conviction');
-    if (t === 'main' && activeTab !== 'main') setActiveTab('main');
-    // Intentionally not depending on activeTab to avoid clobbering manual
-    // tab clicks that don't update the URL.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  const requestedTab=searchParams?.get('tab');
+  const activeTab = requestedTab==='conviction'||requestedTab==='cb-analytics'||requestedTab==='ei-elite'||
+    requestedTab==='portfolio-earnings'||requestedTab==='fundamentals'?requestedTab:'main';
+  function setActiveTab(tab:typeof activeTab) {
+    if (activeTab!==tab) router.push('/watchlists?tab='+tab,{scroll:false});
+  }
+  const [benchIssue,setBenchIssue]=useState(false);
+  const [quoteIssue,setQuoteIssue]=useState(false);
+  const [benchTick,setBenchTick]=useState(0);
+  const [avgTick,setAvgTick]=useState(0);
   // PATCH 0874 — Init to empty array instead of reading LS in lazy-init.
   // The lazy-init reads localStorage which is unavailable during SSR,
   // returning [] on the server but the user's actual list on the client →
@@ -144,27 +142,38 @@ export default function WatchlistsPage() {
   const isoDaysAgo = (n: number) => new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10);
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    let reading=false;
+    const update=async () => {
+      if(reading||cancelled)return;
+      reading=true;
       try {
         const j: any = await fetchBenchShared();   // zzz1343 — one shared read
-        if (!j) return;
-        const ents: any[] = Array.isArray(j?.entries) ? j.entries : [];
+        if (cancelled) return;
+        if (!Array.isArray(j?.entries)) { setBenchIssue(true);return; }
+        setBenchIssue(j.stale===true);
+        const ents: any[] = j.entries;
         if (cancelled) return;
         // zzz811 — same mapping Portfolio Catalysts uses (lib/conviction-filter-india).
         const mapped: ConvictionEntry[] = serverBenchToCbEntries(ents);
         if (!cancelled) setServerBench(mapped);
         // zzz879 — grey (never delete) this browser's names the server no longer lists; only when the server sent a real list
-        if (!cancelled && mapped.length >= 20) {
+        if (!cancelled && !j.stale && mapped.length >= 20) {
           try {
             const local = Object.entries(readConvictionBeats()).filter(([k]) => !k.includes('@')).map(([, v]) => v);
             const patches = cbServerReconcile(local, mapped.map((m) => m.ticker));
             if (patches.length) replaceConvictionFields(patches);
           } catch {}
         }
-      } catch {}
-    })();
-    return () => { cancelled = true; };
-  }, []);
+      } catch { if(!cancelled)setBenchIssue(true); }
+      finally { reading=false; }
+    };
+    void update();
+    const stop=pollWhenVisible(()=>void update(),300_000);
+    const resume=()=>{if(!document.hidden)void update();};
+    document.addEventListener('visibilitychange',resume);
+    window.addEventListener('online',resume);
+    return () => { cancelled = true; stop(); document.removeEventListener('visibilitychange',resume); window.removeEventListener('online',resume); };
+  }, [activeTab,benchTick]);
   // Re-read on mount + listen for cross-tab updates
   useEffect(() => {
     setConvictionEntries(getConvictionList());
@@ -349,11 +358,15 @@ export default function WatchlistsPage() {
       }
       const [nse, other] = await Promise.all([fetchIndividualQuotes([...missingNse]), fetchQualifiedQuotes([...qualified])]);
       if (request !== quoteRequest.current) return;
-      setQuotes([...bulkQuotes, ...nse, ...other]);
-      setLastRefresh(new Date());
+      const combined=[...bulkQuotes,...nse,...other];
+      setQuotes(combined);
+      setQuoteIssue(!combined.length&&tickers.length>0);
+      if(combined.length)setLastRefresh(new Date());
       setLoading(false);
     } catch (error) {
       if (request !== quoteRequest.current) return;
+      setQuoteIssue(true);
+      setQuotes([]);
       console.error('Error fetching quotes:', error);
       toast.error('Failed to fetch stock quotes');
       setLoading(false);
@@ -362,27 +375,16 @@ export default function WatchlistsPage() {
     }
   }, [tickers]);
 
-  // Fetch data whenever tickers change (fixes race condition with async init)
+  // The other tabs use their own sources. Do not fetch both entire markets
+  // or launch single-symbol fallbacks while someone reads a call.
   useEffect(() => {
-    if (tickers.length > 0) {
-      fetchData();
-    } else {
-      setLoading(false);
-    }
-  }, [tickers, fetchData]);
+    if(activeTab!=='main'||!tickers.length){setLoading(false);setIsRefreshing(false);return;}
+    const stop=pollWhenVisible(()=>void fetchData(),60_000,{runImmediately:true,jitterMs:0});
+    const online=()=>{if(!document.hidden)void fetchData();};
+    window.addEventListener('online',online);
+    return ()=>{++quoteRequest.current;stop();window.removeEventListener('online',online);};
+  }, [activeTab,tickers,fetchData]);
 
-  // Auto-refresh every 60 seconds
-  useEffect(() => {
-    if (tickers.length === 0) return;
-
-    // AUDIT_100 #7 — skip poll when tab is hidden
-    const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      fetchData();
-    }, 60000);
-
-    return () => clearInterval(interval);
-  }, [tickers, fetchData]);
 
   // Build watchlist items — show ALL tickers, even without live quotes
   // PATCH 0690 — case-insensitive ticker lookup. Watchlist stored values
@@ -411,19 +413,31 @@ export default function WatchlistsPage() {
   const [avgs, setAvgs] = useState<Record<string, AvgRow>>({});
   const avgKey = tickers.map(screenerKey).sort().join(',');
   useEffect(() => {
-    if (!avgKey) return;
+    if (!avgKey || activeTab!=='main') return;
+    let cancel=false, reading=false;
     const ctrl = new AbortController();
-    const list = avgKey.split(',').slice(0, 400).join(',');
-    Promise.all((['IN', 'US'] as const).map((m) => fetch(`/api/v1/stock-screener?market=${m}&tickers=${encodeURIComponent(list)}`, { signal: ctrl.signal })
-      .then((r) => (r.ok ? r.json() : null)).then((j) => (j && Array.isArray(j.rows) ? { m, rows: j.rows as AvgRow[] } : null)).catch(() => null)))
-      .then((res) => {
-        if (ctrl.signal.aborted) return;
-        const next: Record<string, AvgRow> = {};
-        for (const x of res) if (x) for (const [k, v] of Object.entries(indexAverages(x.rows))) next[`${x.m}:${k}`] = v;
-        setAvgs(next);
-      });
-    return () => ctrl.abort();
-  }, [avgKey]);
+    const update=async ()=>{
+      if(cancel||reading)return;
+      reading=true;
+      try{
+        const list=Array.from(new Set(avgKey.split(',')));
+        const next:Record<string,AvgRow>={};
+        for(let i=0;i<list.length&&!cancel;i+=200){
+          const group=list.slice(i,i+200).join(',');
+          await Promise.all((['IN','US'] as const).map(async m=>{
+            try{
+              const response=await fetch(`/api/v1/stock-screener?market=${m}&tickers=${encodeURIComponent(group)}`,{signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(15_000)])});
+              const j=response.ok?await response.json():null;
+              if(Array.isArray(j?.rows))for(const [k,v] of Object.entries(indexAverages(j.rows))) next[`${m}:${k}`]=v;
+            }catch{/* leave missing averages blank */}
+          }));
+        }
+        if(!cancel)setAvgs(next);
+      }finally{reading=false;}
+    };
+    const stop=pollWhenVisible(()=>void update(),10*60_000,{runImmediately:true,jitterMs:0});
+    return ()=>{cancel=true;stop();ctrl.abort();};
+  }, [activeTab,avgKey,avgTick]);
   const watchlistItems = useMemo(() => {
     return tickers.map(ticker => {
       // zzz1076 (B01) — by instrument: "US:HAL" takes only the USA quote, "NSE:HAL" only the India one; a bare name quoted
@@ -665,10 +679,10 @@ export default function WatchlistsPage() {
         <div className="wlp-actions">
           <WorkspaceThemeToggle light={wlLight} onToggle={toggleWlLight} className="wlp-btn" />
           <button type="button" className="wlp-btn" data-testid="watchlists-create-alert" onClick={() => setAlertOpen(true)} title="Price alert on My Watchlist (or another list / one ticker)">🔔 Create alert</button>
-          <button type="button" className="wlp-btn" onClick={() => fetchData()} disabled={isRefreshing} title="Refresh data">
+          {activeTab==='main' && <button type="button" className="wlp-btn" onClick={() => {void fetchData();setAvgTick(t=>t+1);}} disabled={isRefreshing} title="Refresh data">
             <RefreshCw className={isRefreshing ? 'wlp-spin' : undefined} style={{ width: '14px', height: '14px' }} />
             Refresh
-          </button>
+          </button>}
           {activeTab === 'main' && (
             <WatchlistExportControl filterActive={findActive || reviewOnly} filteredCount={visibleItems.length} totalCount={sortedItems.length} onExport={handleExportXLSX} />
           )}
@@ -685,8 +699,10 @@ export default function WatchlistsPage() {
         ))}
       </div>
 
+      {benchIssue && (activeTab==='conviction'||activeTab==='cb-analytics')&&<div role="alert">Could not update the earnings list. Previous names may be out of date. <button className="wlp-btn" type="button" onClick={()=>setBenchTick(t=>t+1)}>Retry list</button></div>}
+      {activeTab==='main'&&<PriceRead items={visibleItems} loading={loading||isRefreshing} failed={quoteIssue}/>}
       {activeTab === 'main' && <WatchCleanup tickers={tickers} />}
-      {activeTab === 'cb-analytics' ? <ConvictionAnalytics market="IN" entries={cbShown} /> : activeTab === 'portfolio-earnings' ? <PortfolioEarningsTab /> : activeTab === 'ei-elite' ? <EIEliteTab /> : activeTab === 'fundamentals' ? <FundamentalsAnalyzerPage scope="watchlist" /> : activeTab === 'conviction' ? (
+      {activeTab === 'cb-analytics' ? <ConvictionAnalytics market="IN" entries={cbShown} /> : activeTab === 'portfolio-earnings' ? <PortfolioEarningsTab watchlist tickers={tickers} /> : activeTab === 'ei-elite' ? <EIEliteTab /> : activeTab === 'fundamentals' ? <FundamentalsAnalyzerPage scope="watchlist" /> : activeTab === 'conviction' ? (
         <>
         <ResultsBoard market="IN" mode="conviction" cards={() => (<>
         <ConvictionBeatsPanel

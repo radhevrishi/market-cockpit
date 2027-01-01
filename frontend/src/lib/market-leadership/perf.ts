@@ -177,3 +177,13 @@ export function themeBoard(defs: Array<{ id: string; name: string; emoji: string
     return { id: d.id, name: d.name, emoji: d.emoji, group: d.group, n: d.members.length, found: ms.length, med, best: sorted.slice(0, 5), members: sorted };
   });
 }
+
+/** Screen the entire ranked membership before taking leaders or period medians. */
+export function filterThemePerformance(theme: ThemePerf, pass: (ticker: string) => boolean): ThemePerf {
+  const members = theme.members.filter(row => pass(row.t));
+  if (members.length === theme.members.length) return theme;
+  const med = Object.fromEntries(PERF_KEYS.map(k =>
+    [k, median(members.map(x => x[k]).filter(fin) as number[])],
+  )) as Record<PerfKey, number | null>;
+  return { ...theme, members, med, found: members.length, best: members.slice(0, 5) };
+}

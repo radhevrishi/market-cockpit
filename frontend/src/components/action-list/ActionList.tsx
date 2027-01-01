@@ -2,6 +2,7 @@
 // zzz1474 — the one daily action list on Home and in the Action Cockpit: buy, add, trim, sell or wait, each with its reasons.
 // Worked out on the server (lib/action-list, /api/v1/portfolio/action-list); this file only shows it and keeps the "Decided" marks.
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import {visibleUpdates} from '@/lib/visible-updates';
 import NavLink from '@/components/NavLink';
 import QuickActions from '@/components/QuickActions';
 import ListRecord from '@/components/ListRecord';
@@ -10,22 +11,26 @@ import { ACT_ORDER, ACT_WORD, DECIDED_KEY, markDecided, sentence, splitRows, typ
 type Scope = 'BOTH' | 'IN' | 'US';
 export type ActionListRead = { list: List | null; state: 'loading' | 'ready' | 'failed'; again: () => void; decided: Record<string, string>; decide: (id: string, on: boolean) => void };
 const readMarks = (): Record<string, string> => { try { const v = JSON.parse(localStorage.getItem(DECIDED_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
-const ask = (fresh: boolean): Promise<List | null> => fetch(`/api/v1/portfolio/action-list${fresh ? '?fresh=1' : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(110_000) }).then((r) => (r.ok ? r.json() : null)).then((j) => (j?.ok ? j : null)).catch(() => null);
+const ask = (fresh: boolean, signal:AbortSignal): Promise<List | null> => fetch(`/api/v1/portfolio/action-list${fresh ? '?fresh=1' : ''}`, { cache: 'no-store', signal: AbortSignal.any([signal,AbortSignal.timeout(110_000)]) }).then((r) => (r.ok ? r.json() : null)).then((j) => (j?.ok ? j : null)).catch(() => null);
 
 export function useActionList(): ActionListRead {
   const [list, setList] = useState<List | null>(null), [state, setState] = useState<ActionListRead['state']>('loading'), [decided, setDecided] = useState<Record<string, string>>({}), [n, setN] = useState(0);
   useEffect(() => {
-    let on = true; let t: ReturnType<typeof setTimeout> | undefined; let tries = 0;
     setDecided(readMarks());
-    const run = async (fresh: boolean) => {
-      const j = await ask(fresh); if (!on) return;
-      if (j) { setList(j); setState('ready'); } else setState((s) => (s === 'ready' ? s : 'failed'));
-      // an older list is shown at once; the new one is asked for until it is there
-      if (j?.stale && tries++ < 4) t = setTimeout(() => void run(false), 20_000);
-    };
-    if (n) setState('loading');
-    void run(n > 0);
-    return () => { on = false; clearTimeout(t); };
+    let fresh=n>0;
+    if (fresh) setState('loading');
+    return visibleUpdates(async signal=>{
+      const j=await ask(fresh,signal);
+      fresh=false;
+      if(signal.aborted)return false;
+      if(!j||!Array.isArray(j.rows)||!Array.isArray(j.watch)||!Array.isArray(j.failed)||!Number.isFinite(Date.parse(j.at))){
+        setState('failed');
+        return false;
+      }
+      setList(j);
+      setState('ready');
+      return !j.stale;
+    },600_000);
   }, [n]);
   const decide = useCallback((id: string, on: boolean) => { const next = markDecided(readMarks(), id, on, new Date().toISOString()); try { localStorage.setItem(DECIDED_KEY, JSON.stringify(next)); } catch { /* this visit only */ } setDecided(next); }, []);
   return { list, state, again: () => setN((x) => x + 1), decided, decide };
@@ -38,6 +43,7 @@ const btn: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadiu
 
 function Row({ r, done, decide }: { r: ActionRow; done?: boolean; decide?: (id: string, on: boolean) => void }) {
   const [more, setMore] = useState(false);
+  const [detail,setDetail]=useState(false);
   return (
     <div data-testid="action-row" data-act={r.act} style={{ borderTop: '1px solid var(--mc-border-1)', padding: '9px 0', minWidth: 0 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', alignItems: 'baseline' }}>
@@ -47,10 +53,11 @@ function Row({ r, done, decide }: { r: ActionRow; done?: boolean; decide?: (id: 
         {r.eur ? <span style={{ marginLeft: 'auto', fontSize: 14, fontWeight: 700, color: 'var(--mc-text-3)', fontVariantNumeric: 'tabular-nums' }}>you hold {eur(r.eur)}{r.pct != null ? ` · ${r.pct.toFixed(1)}%` : ''}</span> : null}
       </div>
       <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--mc-text-1)', marginTop: 3, lineHeight: 1.4 }}>{r.todo}</div>
-      {r.why.length ? <div style={{ fontSize: 14, color: 'var(--mc-text-2)', marginTop: 2, lineHeight: 1.45 }}><b>Why:</b> {sentence(r.why)}</div> : null}
-      {r.but.length ? <div style={{ fontSize: 14, color: 'var(--mc-text-3)', marginTop: 2, lineHeight: 1.45 }}><b>Against:</b> {sentence(r.but)}</div> : null}
-      {r.missing.length ? <div style={{ fontSize: 13.5, color: 'var(--mc-text-4)', marginTop: 2 }}>Not known: {r.missing.join(', ')}</div> : null}
+      {r.why.length ? <div style={{fontSize:14,marginTop:4}}><b>Why </b>{sentence(detail?r.why:r.why.slice(0,1))}</div> : null}
+      {r.but.length ? <div style={{fontSize:14,marginTop:2,color:'var(--mc-warn)'}}><b>Risk </b>{sentence(detail?r.but:r.but.slice(0,1))}</div> : null}
+      {r.missing.length ? <div style={{fontSize:13.5,color:'var(--mc-text-3)'}}>Missing · {r.missing.join(', ')}</div> : null}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+        {(r.why.length>1||r.but.length>1)&&<button type="button" aria-expanded={detail} onClick={()=>setDetail(v=>!v)} style={btn}>{detail?'Brief view':'All '+(r.why.length+r.but.length)+' facts'}</button>}
         {decide ? <button type="button" onClick={() => decide(r.id, !done)} title={done ? 'Put it back on the list' : 'Hides this row until one of its facts changes'} style={btn}>{done ? 'Put it back' : '✓ Decided'}</button> : null}
         <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)} style={btn}>{more ? 'Close' : 'Alert, note, size…'}</button>
       </div>
@@ -86,6 +93,7 @@ export default function ActionList({ read, scope, open = false }: { read: Action
         {ACT_ORDER.map((a) => { const n = count(a), on = act === a && n > 0; return <button key={a} type="button" disabled={!n} aria-pressed={on} onClick={() => setAct(on ? 'ALL' : a)}
           style={{ ...btn, whiteSpace: 'nowrap', opacity: n ? 1 : 0.55, color: on ? '#000' : COLOR[a], borderColor: COLOR[a], background: on ? COLOR[a] : 'transparent' }}>{a === 'WAIT' ? 'Wait, but look' : ACT_WORD[a]} {n}</button>; })}
       </div>
+      {state==='failed' && <p role="status">Refresh missed. Showing the last list above. Retrying automatically.</p>}
       {list.failed.length ? <div role="alert" style={{ fontSize: 14, color: 'var(--mc-warn)', marginBottom: 6 }}>⚠ Not read, so the list may be incomplete: {list.failed.join(', ')}.</div> : null}
       {shown.length ? shown.map((r) => <Row key={r.id} r={r} decide={decide} />) : <div style={{ fontSize: 15, color: 'var(--mc-text-2)', padding: '6px 0' }}>{list.failed.length ? 'Nothing found to do, but not everything could be checked.' : `Nothing to do today. ${s.quiet.length} holding${s.quiet.length === 1 ? '' : 's'} can wait.`}</div>}
       {pick.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} style={{ ...btn, color: 'var(--mc-cyan)', margin: '4px 0 8px' }}>{all ? 'Show the first 5' : `Show all ${pick.length}`}</button> : null}

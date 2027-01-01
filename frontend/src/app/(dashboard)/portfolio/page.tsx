@@ -24,6 +24,8 @@ import { PortfolioAnalytics, capBadge } from './PortfolioAnalytics';
 import { PortfolioRegimeExposure } from './PortfolioRegimeExposure';
 import { PortfolioBenchmarks } from './PortfolioBenchmarks';
 import { openReturns, type ComparisonData } from '@/lib/portfolio-performance';
+import { gradeKey,validTier } from '@/lib/portfolio-grade-read';
+import { PortfolioPriorities } from './PortfolioPriorities';
 import { PortfolioSummary } from './PortfolioSummary';
 import { CAP_COLORS } from './constants';
 import { cardRow, HoldingCards, NeedsALook, sizeFor, TONE, useHoldingsHealth, usePhone } from './HoldingsHealth';
@@ -113,24 +115,6 @@ export default function PortfolioPage() {
     window.history.pushState(null, '', url);
   }
   const [capFilter, setCapFilter] = useState<'all' | 'large' | 'mid' | 'small' | 'micro'>('all'); // PATCH 1100
-  // zzz311 — tier filter driven from Analytics tier-mix chips. '' = no filter.
-  const [tierFilter, setTierFilter] = useState<'' | 'BLOCKBUSTER' | 'STRONG' | 'MIXED' | 'AVOID' | 'NONE'>('');
-  // zzz311 — read the earnings-tab cache once for the ticker->tier map used by the filter.
-  const tickerToTier = useMemo<Record<string, string>>(() => {
-    if (typeof window === 'undefined') return {};
-    try {
-      const raw = (localStorage.getItem('mc:portfolio-earnings-tab:v4') ?? localStorage.getItem('mc:portfolio-earnings-tab:v3') ?? localStorage.getItem('mc:portfolio-earnings-tab:v2') ?? localStorage.getItem('mc:portfolio-earnings-tab:v1'));
-      if (!raw) return {};
-      const c = JSON.parse(raw);
-      if (!c || !c.grades) return {};
-      const map: Record<string, string> = {};
-      for (const k in c.grades) {
-        const g = c.grades[k];
-        map[k.toUpperCase()] = (g && g.tier) || 'NONE';
-      }
-      return map;
-    } catch { return {}; }
-  }, [viewTab]);
   const [capMap, setCapMap] = useState<Record<string, string>>({}); // PATCH 1101 — ticker -> cap (Large/Mid/Small/Micro)
 
   // Init: load from API, fallback to localStorage
@@ -205,10 +189,38 @@ export default function PortfolioPage() {
     return()=>{cancelled=true;clearInterval(timer)};
   },[loading,syncIssue,showBroker,editSymbol,showAdd,savingHolding]);
 
+  const [tierFilter, setTierFilter] = useState<'' | 'BLOCKBUSTER' | 'STRONG' | 'MIXED' | 'AVOID' | 'NONE'>('');
   const [tradebookPortfolioOpen, setTradebookPortfolioOpen] = useState(false);
-  const showHoldingContext = viewTab !== 'tradebook';
+  const showHoldingContext = viewTab==='holdings'||viewTab==='analytics'||viewTab==='regime';
   const quoteSymbols = useMemo(() => [...new Set(holdings.map(h => h.symbol.trim().toUpperCase()).filter(Boolean))].sort(), [holdings]);
   const wantsQuotes = showHoldingContext || tradebookPortfolioOpen || showAdd;
+  // Analytics and the holdings filter must use the same dated grades.
+  // Never reuse a watchlist cache, or treat a provisional scan as a grade.
+  const gradesQuery=useQuery({
+    queryKey:['portfolio','india-grades',quoteSymbols],
+    enabled:portfolioLoaded && quoteSymbols.length>0&&(viewTab==='analytics'||tradebookPortfolioOpen||(viewTab==='holdings'&&!!tierFilter)),
+    staleTime:300_000,refetchInterval:15*60_000,retry:1,
+    queryFn:async({signal})=>{
+      const grades:Record<string,{tier:string;composite_score?:number|null;quarter?:string|null}|null>={};
+      let partial=false;
+      for(let i=0;i<quoteSymbols.length;i+=150){
+        const list=quoteSymbols.slice(i,i+150);
+        const csv=encodeURIComponent(list.map(gradeKey).join(','));
+        const r=await fetch('/api/v1/portfolio/earnings-grades?tickers='+csv+'&scan=0',{cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])});
+        if(!r.ok)throw Error('Grade check unavailable');
+        const j=await r.json();
+        if(!j?.results)throw Error('Grade data missing');
+        if(j.unread_sessions?.length)partial=true;
+        for(const t of list){
+          const g=j.results[gradeKey(t)];
+          grades[t]=g&&validTier(g.tier)&&g.ticker===gradeKey(t)?g:null;
+        }
+      }
+      return {grades,partial,ts:Date.now()};
+    }
+  });
+  const tickerToTier=useMemo(()=>Object.fromEntries(Object.entries(gradesQuery.data?.grades??{}).map(([k,g])=>[k,g?.tier||'NONE'])),[gradesQuery.data]);
+  const gradeStatus=gradesQuery.isError?'Grade refresh failed. Retrying while open.':gradesQuery.data?.partial?'Some filing dates were unavailable.':gradesQuery.isFetching?'Reading graded filings…':'';
   const prices = useQuery({
     queryKey: ['portfolio', 'india-quotes', wantsQuotes ? quoteSymbols : []],
     queryFn: ({ signal }) => fetchPortfolioQuotes(quoteSymbols, signal),
@@ -220,7 +232,7 @@ export default function PortfolioPage() {
   const comparison = useQuery<ComparisonData>({
     queryKey: ['portfolio', 'open-comparisons', tradebookPortfolioOpen],
     enabled: wantsQuotes && portfolioLoaded && quoteSymbols.length > 0,
-    staleTime: 300_000,
+    staleTime: 300_000, refetchInterval: 15 * 60_000,
     retry: 1,
     queryFn: async ({ signal }) => {
       const response = await fetch('/api/v1/portfolio/comparisons', {
@@ -430,7 +442,7 @@ export default function PortfolioPage() {
   }, [rows, sortField, sortOrder]);
 
   // zzz1437 — size from market value, weekly stage and the sell rule for every holding (the same figures as Home and the screener).
-  const health = useHoldingsHealth(useMemo(() => holdings.map((h) => holdingKey(h.symbol)), [holdings]), viewTab !== 'fundamentals' && viewTab !== 'earnings');
+  const health = useHoldingsHealth(useMemo(() => holdings.map((h) => holdingKey(h.symbol)), [holdings]), viewTab==='holdings'||viewTab==='analytics');
   const phone = usePhone(), scored = sortedRows.some((r) => r.score !== undefined);
   const sizedRows = useMemo(() => sortedRows.map((r) => ({ ...r, cap: sizeFor(r, health) })), [sortedRows, health]);
   // PATCH 1100 — cap normalization + cap-filtered view for the holdings table.
@@ -768,13 +780,6 @@ export default function PortfolioPage() {
       {/* ── Add Form ────────────────────────────────────────────────── */}
       {showAdd && <AddHoldingForm onAdd={handleAdd} onCancel={closeAdd} quotes={quotes} />}
 
-      {showHoldingContext && portfolioLoaded && <>
-        {!loading && viewTab === 'holdings' && <NeedsALook rows={sortedRows} health={health} />}
-        <PortfolioSummary rows={sortedRows} />
-        {benchmarks}
-        <p style={{ fontSize: 13, color: 'var(--mc-text-3)', margin: '10px 0 0' }}>For realised gains and yearly returns, <button type="button" onClick={() => setViewTab('tradebook')} style={{ border: 0, background: 'transparent', padding: 0, minHeight: 0, color: 'var(--mc-cyan)', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>open the Tradebook tab</button>.</p>
-      </>}
-
       {/* PATCH 1100 — view tabs + market-cap filter */}
       {!loading && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', margin: '8px 0 14px' }}>
@@ -806,6 +811,21 @@ export default function PortfolioPage() {
         </div>
       )}
 
+      {viewTab==='holdings'&&tierFilter&&<div style={{marginBottom:8}}>
+        <button type="button" onClick={()=>setTierFilter('')}>Clear earnings filter · {tierFilter} ×</button> {gradeStatus}
+      </div>}
+      {!loading && portfolioLoaded && (viewTab==='holdings'||viewTab==='analytics') &&
+        <PortfolioPriorities rows={sortedRows} health={health} failed={prices.isError}/>}
+      {showHoldingContext && portfolioLoaded && <>
+        {!loading && viewTab === 'holdings' && <NeedsALook rows={sortedRows} health={health} />}
+        <details style={{marginBottom:12}}>
+          <summary style={{cursor:'pointer',fontSize:13,fontWeight:700,padding:'8px 0'}}>Book totals, cash and benchmarks</summary>
+          <PortfolioSummary rows={sortedRows} />
+          {benchmarks}
+          <button type="button" onClick={()=>setViewTab('tradebook')} style={{border:0,background:'transparent',color:'var(--mc-cyan)',cursor:'pointer'}}>Yearly returns and realised gains ↗</button>
+        </details>
+      </>}
+
       {/* PATCH 1100 — Analytics view */}
       {!loading && holdings.length > 0 && viewTab === 'fundamentals' && <FundamentalsAnalyzerPage scope="portfolio" />}
       {!loading && holdings.length > 0 && viewTab === 'earnings' && <PortfolioEarningsTab tickers={holdings.map(h => h.symbol)} />}
@@ -817,11 +837,11 @@ export default function PortfolioPage() {
         }}
           portfolioAnalytics={holdings.length > 0 ? (<>{/* zzz1249 — the portfolio's own analytics, also inside the tradebook */}
             {benchmarks}
-            <PortfolioAnalytics rows={sizedRows} onSelectCap={(c) => { setCapFilter(c as any); setViewTab('holdings'); }} onSelectTier={(t) => { setTierFilter(t as any); setViewTab('holdings'); }} selectedTier={tierFilter} />
+            <PortfolioAnalytics grades={gradesQuery.data} gradeStatus={gradeStatus} rows={sizedRows} onSelectCap={(c) => { setCapFilter(c as any); setViewTab('holdings'); }} onSelectTier={(t) => { setTierFilter(t as any); setViewTab('holdings'); }} selectedTier={tierFilter} />
             <div style={{ marginTop: 16 }}><PortfolioRegimeExposure rows={sizedRows} /></div></>) : undefined} />
       )}
         {!loading && holdings.length > 0 && viewTab === 'analytics' && (
-        <PortfolioAnalytics rows={sizedRows}
+        <PortfolioAnalytics grades={gradesQuery.data} gradeStatus={gradeStatus} rows={sizedRows}
           onSelectCap={(c) => { setCapFilter(c as any); setViewTab('holdings'); }}
           onSelectTier={(t) => { setTierFilter(t as any); setViewTab('holdings'); }}
           selectedTier={tierFilter}

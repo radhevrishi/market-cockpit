@@ -100,14 +100,27 @@ function normalizeCFFiling(raw: any): FilingRecord | null {
     ...(detail && detail !== subject ? { detail } : {}),
     category: raw.category || null,
     subcategory: null,
-    filing_datetime: parsed,
+    filing_datetime: exchangeTimestamp(isoDt, parsed),
     attachment_urls: attUrls,
     source_url: attUrl || `https://www.nseindia.com/companies-listing/corporate-filings-financial-results?symbol=${encodeURIComponent(symbol)}`,
     content_hash: createHash('sha256').update(`NSE|${symbol.toUpperCase()}|${subject.toLowerCase().trim()}|${parsed}|${attUrls.join(',')}`).digest('hex').slice(0, 16),
   };
 }
 
-/** Parse "27-May-2026 00:52:00" → "2026-05-27T00:52:00Z" */
+// Exchange feeds publish local wall time. Keep the explicit offset so
+// consumers using the date prefix retain the exchange's trading day.
+// Do not change the original key used for de-duplication and PDF caches.
+export function exchangeTimestamp(raw:unknown, legacy:string):string {
+  if(typeof raw!=='string')return legacy;
+  const s=raw.trim();
+  if(/(?:Z|[+-]\d\d:?\d\d|GMT|UTC)$/i.test(s))return legacy;
+  const local=s.match(/^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?))?$/);
+  const wall=local?local[1]+'T'+(local[2]||'00:00:00'):parseNSEDateTime(s)?.replace(/Z$/,'');
+  if(!wall || !Number.isFinite(Date.parse(wall+'+05:30')))return legacy;
+  return wall+'+05:30';
+}
+
+/** Original representation retained for the worker cache key. */
 function parseNSEDateTime(s: string): string | null {
   if (!s) return null;
   // ISO first
@@ -319,7 +332,7 @@ export function nseRowToFiling(e: Record<string, any>): FilingRecord | null {
     ...(detail && detail !== subject ? { detail } : {}),
     category: e.csubject || e.category || null,
     subcategory: e.smkt_cat || e.sub_category || null,
-    filing_datetime: isoDt,
+    filing_datetime: exchangeTimestamp(ts, isoDt),
     attachment_urls: urls,
     source_url: `https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol=${encodeURIComponent(symbol)}`,
     content_hash: hashRecord('NSE', symbol, subject, isoDt, urls),
@@ -494,7 +507,7 @@ export function bseRowToFiling(e: Record<string, any>): FilingRecord | null {
     ...(detail && detail !== subject ? { detail } : {}),
     category: e.CATEGORYNAME || null,
     subcategory: e.SUBCATNAME || null,
-    filing_datetime: isoDt,
+    filing_datetime: exchangeTimestamp(ts, isoDt),
     attachment_urls: urls,
     source_url: `https://www.bseindia.com/stock-share-price/_/_/${symbol}/`,
     content_hash: hashRecord('BSE', symbol, subject, isoDt, urls),

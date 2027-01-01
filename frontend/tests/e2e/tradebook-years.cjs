@@ -8,7 +8,7 @@ const row=(from,to)=>({from,to,startValue:80,invested:20,withdrawn:10,endValue:1
 window.fetch=async(url,o)=>{
  window.req.push(url);
  const json=x=>Response.json({ok:true,...x});
- if(url==='/api/v1/tradebook')return json({files:[]});
+ if(url==='/api/v1/tradebook')return json({files:window.remoteFiles||[]});
  if(url.endsWith('/upload')){
  const b=JSON.parse(o.body),duplicateFile=window.files.includes(b.file.hash);
  if(!b.last||b.trades.length!==1||b.offset!==0||!b.uploadId)throw Error('wrong upload');
@@ -16,9 +16,10 @@ window.fetch=async(url,o)=>{
  return json({added:duplicateFile?0:1,duplicateFile,received:1});
  }
  if(url.includes('analytics=1')){
+ if(window.failRead)return Response.json({ok:false,error:'Metadata changed, analytics offline'},{status:503});
  const stale=!url.includes('force=1');
  if(window.rejectRefresh&&!stale)return Response.json({ok:false,error:'Synthetic failure'},{status:503});
- return json({stale,summary:{},files:[],holdings:[],tradedSymbols:[{symbol:'TEST',isin:'SYM:TEST'}],unmatchedIsins:[],ledgerPositions:[],tradeCount:1,priceDate:stale?'2024-01-01':'2026-07-01',growth:[],trailing:[],builtAt:Date.now(),byFy:[row('2025-04-01','2026-03-31'),row('2026-04-01','2026-07-01')],byYear:[row('2025-01-01','2025-12-31'),row('2026-01-01','2026-07-01')]});
+ return json({stale,summary:{},files:window.remoteFiles||[],holdings:[],tradedSymbols:[{symbol:'TEST',isin:'SYM:TEST'}],unmatchedIsins:[],ledgerPositions:[],tradeCount:1,priceDate:stale?'2024-01-01':'2026-07-01',growth:[],trailing:[],builtAt:Date.now(),byFy:[row('2025-04-01','2026-03-31'),row('2026-04-01','2026-07-01')],byYear:[row('2025-01-01','2025-12-31'),row('2026-01-01','2026-07-01')]});
  }
  throw Error('unexpected URL')
 };
@@ -30,6 +31,7 @@ for(const width of [390,1366]){
  const p=await browser.newPage({viewport:{width,height:900}});
  p.setDefaultTimeout(2800);const errors=[];p.on('pageerror',e=>{errors.push(String(e));console.log(e.message)});
  await p.route('**/*',r=>r.request().url()==='https://synthetic.test/'?r.fulfill({contentType:'text/html',body:'<style>body{font:14px Arial}</style><main></main>'}):r.abort());
+ await p.clock.install();
  await p.goto('https://synthetic.test/');
  await p.addScriptTag({content:js.outputFiles[0].text});
  const upload=()=>p.locator('input[type=file]').first().setInputFiles({name:'controlled.csv',mimeType:'text/csv',buffer:Buffer.from('Symbol,ISIN,Trade Date,Exchange,Segment,Trade Type,Quantity,Price,Trade ID,Order ID\nTEST,,2025-01-01,NSE,EQ,buy,1,100,11,101')});
@@ -65,6 +67,24 @@ for(const width of [390,1366]){
  await p.evaluate(()=>{window.rejectRefresh=false});
  await p.getByRole('button',{name:'Retry valuation'}).click();
  await section.waitFor();
+ assert.equal(await p.evaluate(()=>window.mutations),0);
+ // A different tab uploads a file. The next poll discovers the new ledger,
+ // but its first analytics request fails before it can return a stale flag.
+ const apply=p.locator('button').filter({hasText:'Update portfolio from tradebook'});
+ assert.equal(await apply.count(),1);
+ await p.evaluate(()=>{
+   window.remoteFiles=[{hash:'another-upload',at:Date.now()}];
+   window.failRead=true;
+ });
+ await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ await p.clock.fastForward(11*60000);
+ await p.getByText(/Metadata changed, analytics offline/).waitFor();
+ assert.equal(await section.count(),0,'old ledger still displayed after cross-tab upload');
+ assert.equal(await apply.count(),0,'old ledger could still change holdings');
+ await p.evaluate(()=>{window.failRead=false});
+ await p.getByRole('button',{name:'Retry valuation'}).click();
+ await section.waitFor();
+ assert.equal(await apply.count(),1);
  assert.equal(await p.evaluate(()=>window.mutations),0);
  assert.deepEqual(errors,[]);console.log(width,'passed');await p.close();
 }

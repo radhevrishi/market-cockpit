@@ -8,7 +8,9 @@
 // Data source: /api/v1/portfolio/earnings-grades (backed by the search:idx:v2
 // KV index) — one request returns grades for every portfolio ticker.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {pollWhenVisible} from '@/lib/client-fetch';
+import {gradeTickers,gradeKey,validGradeCache,validTier,provisionalGrade,quarterOrder} from '@/lib/portfolio-grade-read';
 
 type Tier = 'BLOCKBUSTER' | 'STRONG' | 'MIXED' | 'AVOID';
 
@@ -16,7 +18,7 @@ type GradeEntry = {
   ticker: string;
   company: string;
   filing_date: string;
-  tier: Tier;
+  tier: Tier; estimated?:boolean; rev_yoy?:number; pat_yoy?:number;
   sector?: string | null;
   market_cap_cr?: number | null;
   quarter?: string | null;
@@ -24,7 +26,7 @@ type GradeEntry = {
   pead_score?: number | null; // zzz294 — from earnings-scan priceScore
 };
 
-const STORAGE_KEY = 'mc_watchlist_tickers';
+
 
 // zzz315 — retuned to match /portfolio Analytics palette (zzz310).
 // MIXED used to be red-on-brown which read as "broken"; now amber-on-dark.
@@ -37,8 +39,14 @@ const TIER_STYLE: Record<Tier, { bg: string; fg: string; border: string; icon: s
 
 const TIER_ORDER: Record<string, number> = { BLOCKBUSTER: 4, STRONG: 3, MIXED: 2, AVOID: 1 };
 
-export default function PortfolioEarningsTab({ tickers: propTickers }: { tickers?: string[] } = {}) {
-  const [tickers, setTickers] = useState<string[]>([]);
+export default function PortfolioEarningsTab({tickers:propTickers=[],watchlist=false}:{tickers?:string[];watchlist?:boolean}={}) {
+  const cacheKey=watchlist?'mc:watchlist-grades:v5':'mc:portfolio-earnings-tab:v5';
+  const tickers=gradeTickers(propTickers);
+  const scope=tickers.join(',');
+  const [issue,setIssue]=useState('');
+  const [tick,setTick]=useState(0);
+  const force=useRef(false);
+  const refresh=()=>{force.current=true;setTick(n=>n+1)};
   const [grades, setGrades] = useState<Record<string, GradeEntry | null>>({});
   const [loading, setLoading] = useState(false);
   const [refreshedAt, setRefreshedAt] = useState<number | null>(null);
@@ -48,222 +56,91 @@ export default function PortfolioEarningsTab({ tickers: propTickers }: { tickers
 
   // zzz285 — prefer explicit tickers prop (from /portfolio holdings), fall back to
   // watchlist-tickers localStorage. Lets one component serve both entry points.
-  useEffect(() => {
-    if (propTickers && propTickers.length > 0) {
-      setTickers(propTickers.map(t => String(t).toUpperCase()).filter(Boolean));
-      return;
-    }
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const list = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(list)) {
-        setTickers(list.map((t: string) => String(t).toUpperCase()).filter(Boolean));
-      }
-    } catch {}
-  }, [propTickers ? propTickers.join(',') : '']);
-
-  // zzz289 — client-side scan fallback. Server portfolio-grades endpoint runs
-  // into a Next.js self-loop issue when it tries to fetch /api/market/earnings-scan
-  // from itself; the client has no such problem, so we call scan directly in
-  // parallel and merge the freshest quarter for each ticker.
-  const refresh = async () => {
-    if (!tickers.length) return;
-    setLoading(true);
-    try {
-      // zzz295 — strip NSE trading-segment suffixes (-BE, -BZ, -BL, -EQ, -SM)
-      // before hitting earnings-scan; Screener uses the base ticker.
-      const stripSuffix = (t: string) => t.replace(/-(BE|BZ|BL|EQ|SM|T)$/i, '');
-      const normTickers = tickers.map(stripSuffix);
-      const csv = encodeURIComponent(normTickers.join(','));
-      // zzz1252 — the scan reads at most 50 symbols and a 50-name call takes ~40 s, so one failed or cut call left most of
-      // the portfolio as "NO FILING". Now: small batches (12), three at a time, each retried once; one bad batch only
-      // costs its own names. Sector / name come from our own stock-screener rows when the graded pipeline has none.
-      const scanBatch = async (syms: string[]): Promise<any[]> => {
-        for (let attempt = 0; attempt < 2; attempt++) {
-          try {
-            const r = await fetch(`/api/market/earnings-scan?symbols=${encodeURIComponent(syms.join(','))}`, { cache: 'no-store', signal: AbortSignal.timeout(50_000) });
-            if (r.ok) { const j: any = await r.json(); if (Array.isArray(j?.cards)) return j.cards; }
-          } catch {}
-        }
-        return [];
-      };
-      const batches: string[][] = [];
-      for (let i = 0; i < normTickers.length; i += 12) batches.push(normTickers.slice(i, i + 12));
-      const scanCards: any[] = [];
-      const scanAll = (async () => {
-        for (let i = 0; i < batches.length; i += 3) {
-          const res = await Promise.all(batches.slice(i, i + 3).map(scanBatch));
-          for (const r of res) scanCards.push(...r);
-        }
-      })();
-      const [gradesRes, slimRes] = await Promise.all([
-        // zzz1262 — scan=0: this tab runs the scan itself (below, in batches); the route used to run the same scan a second time
-        fetch(`/api/v1/portfolio/earnings-grades?tickers=${csv}&scan=0`, { cache: 'no-store' }),
-        fetch(`/api/v1/stock-screener?market=IN&tickers=${csv}`, { cache: 'no-store' }).catch(() => null),
-        scanAll,
-      ]);
-      const gradesJson: any = gradesRes.ok ? await gradesRes.json() : { results: {} };
-      const slimJson: any = slimRes && slimRes.ok ? await slimRes.json().catch(() => null) : null;
-      const slimBy: Record<string, any> = {};
-      for (const r of (slimJson?.rows || [])) if (r?.t) slimBy[String(r.t).toUpperCase()] = r;
-      const gradedResults: Record<string, any> = gradesJson.results || {};
-      const scanByTicker: Record<string, any> = {};
-      for (const c of scanCards) {
-        const sym = String(c?.symbol || '').toUpperCase();
-        if (sym) scanByTicker[sym] = c;
-      }
-      // zzz295 — populate suffixed variants so lookup by original ticker works
-      for (const t of tickers) {
-        const norm = t.replace(/-(BE|BZ|BL|EQ|SM|T)$/i, '');
-        if (norm !== t && scanByTicker[norm] && !scanByTicker[t]) {
-          scanByTicker[t] = scanByTicker[norm];
+  useEffect(()=>{
+    if(!scope){setGrades({});setLoading(false);return;}
+    const names=scope.split(',');
+    const ctrl=new AbortController();
+    const cache=()=>{
+      try{return JSON.parse(localStorage.getItem(cacheKey)||'null')}catch{return null;}
+    };
+    let reading=false;
+    const run=async(manual=false)=>{
+      if(ctrl.signal.aborted||reading)return;
+      const previous=cache();
+      if(previous?.grades&&Array.isArray(previous.tickers)&&previous.tickers.join(',')===scope){
+        if(validGradeCache(previous,names)){
+          setGrades(previous.grades);setRefreshedAt(previous.ts);setIssue('');
+          if(!manual)return;
         }
       }
-      const periodToQuarter = (p?: string): string | null => {
-        if (!p) return null;
-        const m = /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{4})$/.exec(p);
-        if (!m) return null;
-        const yr = parseInt(m[2]);
-        const q: Record<string, [string, number]> = { Mar: ['Q4', 0], Jun: ['Q1', 1], Sep: ['Q2', 1], Dec: ['Q3', 1] };
-        const it = q[m[1]]; if (!it) return null;
-        return `${it[0]} FY${String(yr + it[1]).slice(-2)}`;
-      };
-      const monEnd = (p?: string): string | null => {
-        if (!p) return null;
-        const m = /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{4})$/.exec(p);
-        if (!m) return null;
-        const idx = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(m[1]);
-        const yr = parseInt(m[2]);
-        const day = new Date(yr, idx + 1, 0).getDate();
-        return `${yr}-${String(idx + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-      };
-      const scanToTier = (grade?: string, score?: number): Tier => {
-        const g = String(grade || '').toUpperCase();
-        const s = typeof score === 'number' ? score : 0;
-        if (g === 'EXCELLENT' || s >= 80) return 'BLOCKBUSTER';
-        if (g === 'GOOD' || s >= 65) return 'STRONG';
-        if (g === 'POOR' || g === 'BAD' || s < 45) return 'AVOID';
-        return 'MIXED';
-      };
-      const merged: Record<string, GradeEntry | null> = {};
-      for (const t of tickers) {
-        const scanCard = scanByTicker[t];
-        const gradedEntry = gradedResults[t];
-        if (!scanCard && !gradedEntry) { merged[t] = null; continue; }
-        if (scanCard) {
-          const rawPeriod = scanCard.period || scanCard.resultDate;
-          const scanQ = periodToQuarter(rawPeriod);
-          const scanScore = typeof scanCard.totalScore === 'number' ? scanCard.totalScore : null;
-          const dataAge = String(scanCard.dataAge || '').toLowerCase();
-          // zzz290 — reject junk from Screener:
-          //   - dataAge=missing or period=N/A => not covered
-          //   - grade=BAD with score 0 => empty stub
-          //   - filing older than 180 days => stale (mark tier null so it shows
-          //     "NO RECENT FILING" instead of misleading AVOID)
-          // zzz293 — real filing_date instead of raw quarter end. Indian companies
-          // typically file 30-60 days after quarter close; estimate quarter_end + 45
-          // days, cap at today so we never show future dates.
-          const filingDate = (() => {
-            if (gradedEntry?.filing_date) return gradedEntry.filing_date;
-            const qe = monEnd(rawPeriod);
-            if (!qe) return '';
-            const est = new Date(qe);
-            if (isNaN(est.getTime())) return qe;
-            est.setDate(est.getDate() + 45);
-            const today = new Date();
-            const pick = est > today ? today : est;
-            return pick.toISOString().slice(0, 10);
-          })();
-          const isMissing = dataAge === 'missing' || !rawPeriod || rawPeriod === 'N/A';
-          const isZeroStub = scanScore === 0 && String(scanCard.grade || '').toUpperCase() === 'BAD';
-          const isStale = (() => {
-            if (!filingDate) return false;
-            const d = new Date(filingDate);
-            if (isNaN(d.getTime())) return false;
-            const ageDays = (Date.now() - d.getTime()) / (86400 * 1000);
-            return ageDays > 180;
-          })();
-          // zzz1252 — never mix quarters. The graded tier / date / score belong to the quarter they were graded for; when the
-          // scan has a NEWER quarter than the graded entry, the row shows the new quarter with a tier estimated from its own
-          // revenue / profit growth (marked ≈, "not graded yet") instead of last quarter's tier under this quarter's label.
-          const qRank = (q?: string | null) => { const m = /Q(\d)\s+FY(\d+)/.exec(q || ''); return m ? parseInt(m[2]) * 10 + parseInt(m[1]) : 0; };
-          const gq = gradedEntry?.quarter ?? null;
-          const scanUsable = !(isMissing || isZeroStub || isStale) && !!scanQ;
-          if (gradedEntry && (!scanUsable || qRank(gq) >= qRank(scanQ))) {
-            merged[t] = { ...gradedEntry, sector: gradedEntry.sector || slimBy[t.replace(/-(BE|BZ|BL|EQ|SM|T)$/i, '')]?.sec || null } as any;
-          } else if (scanUsable) {
-            const rev = typeof scanCard.revenueYoY === 'number' ? scanCard.revenueYoY : null;
-            const pat = typeof scanCard.patYoY === 'number' ? scanCard.patYoY : null;
-            const estTier: Tier = rev == null || pat == null ? scanToTier(scanCard.grade, scanScore ?? undefined)
-              : rev >= 25 && pat >= 40 ? 'BLOCKBUSTER'
-              : rev >= 12 && pat >= 15 ? 'STRONG'
-              : rev < 0 && pat < 0 ? 'AVOID'
-              : pat < -10 ? 'AVOID' : 'MIXED';
-            const base = t.replace(/-(BE|BZ|BL|EQ|SM|T)$/i, '');
-            merged[t] = {
-              ticker: t,
-              company: String(scanCard.company && scanCard.company !== t ? scanCard.company : (slimBy[base]?.n || scanCard.company || t)),
-              filing_date: '',
-              tier: estTier,
-              sector: slimBy[base]?.sec || gradedEntry?.sector || null,
-              market_cap_cr: null,
-              quarter: scanQ,
-              composite_score: null,
-              pead_score: null,
-              estimated: true,
-              rev_yoy: rev, pat_yoy: pat,
-              prev: gradedEntry ? `${gradedEntry.tier} in ${gq || 'an earlier quarter'}` : null,
-            } as any;
-          } else {
-            merged[t] = gradedEntry ?? null;
-          }
-        } else {
-          merged[t] = gradedEntry;
-        }
-      }
-      setGrades(merged);
-      const ts = Date.now();
-      setRefreshedAt(ts);
-      try {
-        // zzz295 — persist so next visit shows cached data instantly
-        localStorage.setItem('mc:portfolio-earnings-tab:v4', JSON.stringify({ ts, grades: merged, tickers }));
-      } catch {}
-    } catch {}
-    setLoading(false);
-  };
-
-  // zzz298 — ALWAYS use cached grades if present. Refresh only on explicit
-  // Refresh-button click.
-  // zzz313 — SILENT backfill for NO FILING entries. If cache is >6h old AND
-  // has any null grades, kick a background refresh so upstream retries pick
-  // them up. Fresh caches with populated grades still use the cache-only path.
-  useEffect(() => {
-    if (!tickers.length) return;
-    let hasCache = false;
-    let staleNulls = false;
-    try {
-      const raw = localStorage.getItem('mc:portfolio-earnings-tab:v4');
-      if (raw) {
-        const cached = JSON.parse(raw);
-        if (cached?.grades) {
-          setGrades(cached.grades);
-          setRefreshedAt(cached.ts || null);
-          hasCache = true;
-          const ageMs = Date.now() - (cached.ts || 0);
-          // zzz1252 — names without results are looked up again after 30 minutes (was 6 hours)
-          const SIX_HOURS = 30 * 60 * 1000;
-          if (ageMs > SIX_HOURS) {
-            for (const t of tickers) {
-              if (!cached.grades[t]) { staleNulls = true; break; }
-            }
+      reading=true;setLoading(true);
+      try{
+        const symbols=[...new Set(names.map(gradeKey))];
+        const fetched=async(url:string,ms:number)=>{
+          const r=await fetch(url,{cache:'no-store',signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(ms)])});
+          if(!r.ok)throw Error('HTTP '+r.status);
+          return r.json();
+        };
+        const results:Record<string,GradeEntry|null>={};
+        const slim=new Map<string,any>();
+        let partial=false;
+        for(let i=0;i<symbols.length&&!ctrl.signal.aborted;i+=150){
+          const group=symbols.slice(i,i+150);
+          const csv=encodeURIComponent(group.join(','));
+          const [grades,extra]=await Promise.all([
+            fetched(`/api/v1/portfolio/earnings-grades?tickers=${csv}&scan=0`,20000),
+            fetched(`/api/v1/stock-screener?market=IN&tickers=${csv}`,10000).catch(()=>null)
+          ]);
+          if(!grades?.results||ctrl.signal.aborted)throw Error();
+          if(grades.unread_sessions?.length)partial=true;
+          for(const row of Array.isArray(extra?.rows)?extra.rows:[])slim.set(row.t,row);
+          for(const name of names){
+            const key=gradeKey(name);
+            if(!group.includes(key))continue;
+            const g=grades.results[key];
+            results[name]=g&&validTier(g.tier)&&g.ticker===key?{...g,sector:g.sector||slim.get(key)?.sec}:null;
           }
         }
-      }
-    } catch {}
-    if (!hasCache || staleNulls) refresh();
-    /* eslint-disable-next-line react-hooks/exhaustive-deps */
-  }, [tickers.length]);
+        if(ctrl.signal.aborted)return;
+        setGrades({...results});
+        setRefreshedAt(Date.now());
+        // Dated grades appear first. Scan the current period separately,
+        // two batches at a time, and only use estimates for newer quarters.
+        const cards=new Map<string,any>();
+        for(let i=0;i<symbols.length&&!ctrl.signal.aborted;i+=24){
+          const batches=[symbols.slice(i,i+12),symbols.slice(i+12,i+24)].filter(a=>a.length);
+          await Promise.all(batches.map(async group=>{
+            try{
+              const response=await fetched('/api/market/earnings-scan?symbols='+encodeURIComponent(group.join(',')),45000);
+              if(!Array.isArray(response.cards))throw Error();
+              for(const c of response.cards) if(group.includes(c?.symbol))cards.set(c.symbol,c);
+            }catch{partial=true;}
+          }));
+        }
+        if(ctrl.signal.aborted)return;
+        for(const name of names){
+          const key=gradeKey(name),c=cards.get(key),g=results[name];
+          const estimate=provisionalGrade(c);
+          if(!estimate||g&&(!quarterOrder(g.quarter)||quarterOrder(g.quarter)>=quarterOrder(estimate.quarter)))continue;
+          results[name]={ticker:key,company:c.company||slim.get(key)?.n||key,sector:slim.get(key)?.sec||g?.sector,...estimate};
+        }
+        const ts=Date.now();
+        setGrades(results);setRefreshedAt(ts);
+        setIssue(partial?'Some reports could not be read. Showing available evidence and retrying automatically.':'');
+        if(!partial)try{localStorage.setItem(cacheKey,JSON.stringify({ts,grades:results,tickers:names}));}catch{}
+      }catch{if(!ctrl.signal.aborted)setIssue('Could not update grades. Retrying while open.');}
+      finally{reading=false;if(!ctrl.signal.aborted)setLoading(false);}
+    };
+    setGrades(old=>Object.fromEntries(names.map(t=>[t,old[t]??null])));
+    void run(force.current);
+    force.current=false;
+    const stop=pollWhenVisible(()=>void run(),5*60_000);
+    const online=()=>{if(!document.hidden)void run();};
+    window.addEventListener('online',online);
+    return ()=>{stop();ctrl.abort();window.removeEventListener('online',online);};
+  },[scope,tick,cacheKey]);
 
+  useEffect(()=>setQuarterFilter('all'),[scope]);
   const rows = useMemo(() => tickers.map(t => ({ ticker: t, grade: grades[t] || null })), [tickers, grades]);
 
   const counts = useMemo(() => {
@@ -317,11 +194,17 @@ export default function PortfolioEarningsTab({ tickers: propTickers }: { tickers
 
   const openInEO = (ticker: string, filing_date: string) => {
     try {
-      window.location.href = `/earnings-opportunities?date=${filing_date}#eo-card-${ticker}`;
+      window.location.href = filing_date?`/earnings-opportunities?date=${encodeURIComponent(filing_date)}#eo-card-${encodeURIComponent(ticker)}`:`/stock-sheet?market=IN&ticker=${encodeURIComponent(ticker)}`;
     } catch {}
   };
 
   const clearFilter = () => setTierFilter('all');
+  const confirmed=filtered.filter(r=>r.grade&&!r.grade.estimated);
+  const provisional=filtered.filter(r=>r.grade?.estimated);
+  const weak=confirmed.filter(r=>r.grade?.tier==='AVOID'||r.grade?.tier==='MIXED')
+    .sort((a,b)=>TIER_ORDER[a.grade!.tier]-TIER_ORDER[b.grade!.tier]||String(b.grade!.filing_date).localeCompare(a.grade!.filing_date));
+  const top=confirmed.filter(r=>r.grade?.tier==='BLOCKBUSTER'||r.grade?.tier==='STRONG')
+    .sort((a,b)=>(b.grade!.composite_score??-1)-(a.grade!.composite_score??-1));
 
   return (
     <div style={{ padding: 16 }}>
@@ -329,7 +212,8 @@ export default function PortfolioEarningsTab({ tickers: propTickers }: { tickers
         <div>
           <h2 style={{ fontSize: 18, fontWeight: 800, color: 'var(--mc-text-1)', margin: 0 }}>Portfolio Earnings Grades</h2>
           <p style={{ fontSize: 12, color: 'var(--mc-text-3)', margin: '4px 0 0 0' }}>
-            Latest graded earnings for every ticker in your watchlist. Click a tier chip to open the full card in Earnings Opportunities.
+            India · {watchlist?'Watchlist (bare symbols treated as NSE)':'Portfolio holdings'} · automatic checks every 15 minutes while open · ≈ marks growth estimates.
+            {propTickers.length>tickers.length&&<> {propTickers.length-tickers.length} duplicate or unsupported listings excluded.</>}
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -344,8 +228,16 @@ export default function PortfolioEarningsTab({ tickers: propTickers }: { tickers
         </div>
       </div>
 
-      {/* Analytics row */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8, marginBottom: 16 }}>
+      <section aria-label="Results to review" style={{padding:12,border:'1px solid var(--mc-border-2)',borderRadius:9,marginBottom:12,lineHeight:1.75,fontSize:13}}>
+        <b>Results to review · {confirmed.length} graded · {provisional.length} estimated · {filtered.length-confirmed.length-provisional.length} unavailable</b>
+        {([['Check risk',weak],['Review strength',top]] as const).map(([label,list])=>list.length>0&&<div key={label}>
+          {label} · {list.slice(0,3).map(({ticker,grade:g})=><button type="button" key={ticker} style={{padding:'3px 6px',fontSize:12,color:'var(--mc-cyan)',background:'transparent',border:0,cursor:'pointer'}}
+          onClick={()=>openInEO(g!.ticker,g!.filing_date)}>{ticker} · {g!.tier} {g!.composite_score??''} · {g!.quarter} ↗</button>)}
+        </div>)}
+        {issue&&<div role="alert" style={{color:'var(--mc-warn)'}}>{issue}</div>}
+      </section>
+      <div style={{fontSize:12,marginBottom:8,color:'var(--mc-text-3)'}}>Tier totals for all quarters include ≈ estimates.</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(115px,1fr))', gap: 8, marginBottom: 16 }}>
         {(['BLOCKBUSTER','STRONG','MIXED','AVOID'] as Tier[]).map(tier => {
           const style = TIER_STYLE[tier];
           const n = counts[tier] || 0;
@@ -361,13 +253,13 @@ export default function PortfolioEarningsTab({ tickers: propTickers }: { tickers
                 padding: 12, background: style.bg,
                 border: (active ? '2px solid ' : '1px solid ') + style.border, borderRadius: 8,
                 cursor: disabled ? 'default' : 'pointer', textAlign: 'left',
-                opacity: disabled ? 0.4 : 1,
+                opacity: disabled ? 0.78 : 1,
                 boxShadow: active ? `0 0 0 2px ${style.border}55` : 'none',
                 transition: 'box-shadow 120ms',
               }}>
               <div style={{ fontSize: 11, fontWeight: 800, color: style.fg, marginBottom: 4, letterSpacing: '0.4px' }}>{style.label}{active && ' ✓'}</div>
               <div style={{ fontSize: 24, fontWeight: 800, color: style.fg, lineHeight: 1 }}>{n}</div>
-              <div style={{ fontSize: 10, color: 'var(--mc-text-4)', marginTop: 4 }}>{pct}% of portfolio</div>
+              <div style={{ fontSize: 10, color: style.fg, marginTop: 4 }}>{pct}% of {watchlist?'watchlist':'portfolio'}</div>
             </button>
           );
         })}
@@ -378,18 +270,18 @@ export default function PortfolioEarningsTab({ tickers: propTickers }: { tickers
           return (<button
             onClick={() => { if (!disabledN) setTierFilter(activeN ? 'all' : 'NONE'); }}
             disabled={disabledN}
-            title={disabledN ? 'No NO FILING holdings' : (activeN ? 'Click again to clear NO FILING filter' : `Show only the ${noneCount} NO FILING holding${noneCount === 1 ? '' : 's'}`)}
+            title={disabledN ? 'No NO GRADE holdings' : (activeN ? 'Click again to clear NO GRADE filter' : `Show only the ${noneCount} NO GRADE holding${noneCount === 1 ? '' : 's'}`)}
             style={{
               padding: 12, background: '#1F2937',
               border: (activeN ? '2px solid ' : '1px solid ') + '#475569', borderRadius: 8,
               cursor: disabledN ? 'default' : 'pointer', textAlign: 'left',
-              opacity: disabledN ? 0.4 : 1,
+              opacity: disabledN ? 0.78 : 1,
               boxShadow: activeN ? '0 0 0 2px #47556955' : 'none',
               transition: 'box-shadow 120ms',
             }}>
-            <div style={{ fontSize: 11, fontWeight: 800, color: '#94A3B8', marginBottom: 4, letterSpacing: '0.4px' }}>NO FILING (120d){activeN && ' ✓'}</div>
+            <div style={{ fontSize: 11, fontWeight: 800, color: '#94A3B8', marginBottom: 4, letterSpacing: '0.4px' }}>NO GRADE{activeN && ' ✓'}</div>
             <div style={{ fontSize: 24, fontWeight: 800, color: '#94A3B8', lineHeight: 1 }}>{noneCount}</div>
-            <div style={{ fontSize: 10, color: 'var(--mc-text-4)', marginTop: 4 }}>{Math.round((noneCount / total) * 100)}% quiet</div>
+            <div style={{ fontSize: 10, color: '#cbd5e1', marginTop: 4 }}>{Math.round((noneCount / total) * 100)}% unavailable</div>
           </button>);
         })()}
       </div>
@@ -455,14 +347,31 @@ export default function PortfolioEarningsTab({ tickers: propTickers }: { tickers
 
       {tickers.length === 0 ? (
         <div style={{ padding: 40, textAlign: 'center', color: 'var(--mc-text-4)', border: '1px dashed var(--mc-border-1)', borderRadius: 8 }}>
-          Add tickers to your watchlist (Main tab) to see their earnings grades here.
+          {watchlist?'Add NSE symbols to My Watchlist to see their grades here.':'No supported Indian holdings to review.'}
         </div>
+      ) : !sorted.length ? (
+        <div style={{padding:14}}>No reports match these filters. <button onClick={()=>{setTierFilter('all');setQuarterFilter('all')}}>Clear filters</button></div>
       ) : (
-        <div style={{ background: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-1)', borderRadius: 8, overflow: 'hidden' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr 120px 110px 100px 70px 70px',
+        <div style={{ background: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-1)', borderRadius: 8, containerType:'inline-size', overflowX:'auto' }}>
+          <style>{`
+            .mc-grade-row > div {min-width:0;overflow-wrap:anywhere}
+            @container (max-width: 760px) {
+              .mc-grade-sort { display:flex!important;flex-wrap:wrap;gap:12px }
+              .mc-grade-sort > div:nth-child(2),.mc-grade-sort > div:nth-child(5),.mc-grade-sort > div:nth-child(7){display:none}
+              .mc-grade-sort::before{content:'SORT'}
+              .mc-grade-row {grid-template-columns: minmax(0,1fr) minmax(110px,1fr)!important;gap:7px}
+              .mc-grade-row > div:nth-child(2){grid-column:1/-1;grid-row:2}
+              .mc-grade-row > div:nth-child(3){text-align:right}
+              .mc-grade-row > div:nth-child(5){text-align:right}
+              .mc-grade-row > div:nth-child(6){text-align:left!important}
+              .mc-grade-row > div:nth-child(6)::before{content:'Score  ';font-weight:400}
+              .mc-grade-row > div:nth-child(7)::before{content:'PEAD  ';font-weight:400}
+            }
+          `}</style>
+          <div className="mc-grade-sort" style={{ display: 'grid', gridTemplateColumns: '110px 1fr 120px 110px 100px 70px 70px',
               background: 'var(--mc-bg-2)', padding: '8px 12px', fontSize: 10, fontWeight: 800,
               color: 'var(--mc-text-3)', letterSpacing: '0.5px', borderBottom: '1px solid var(--mc-border-1)' }}>
-            <div style={{ cursor: 'pointer' }} onClick={() => setSortBy('ticker')}>TICKER {sortBy === 'ticker' && '↓'}</div>
+            <div style={{ cursor: 'pointer' }} onClick={() => setSortBy('ticker')}>TICKER {sortBy === 'ticker' && '↑'}</div>
             <div>COMPANY / SECTOR</div>
             <div style={{ cursor: 'pointer' }} onClick={() => setSortBy('tier')}>TIER {sortBy === 'tier' && '↓'}</div>
             <div style={{ cursor: 'pointer' }} onClick={() => setSortBy('filing')}>FILING {sortBy === 'filing' && '↓'}</div>
@@ -473,7 +382,7 @@ export default function PortfolioEarningsTab({ tickers: propTickers }: { tickers
           {sorted.map(({ ticker, grade }) => {
             const style = grade ? TIER_STYLE[grade.tier] : null;
             return (
-              <div key={ticker} style={{
+              <div key={ticker} className="mc-grade-row" style={{
                 display: 'grid', gridTemplateColumns: '110px 1fr 120px 110px 100px 70px 70px',
                 padding: '10px 12px', fontSize: 12, borderBottom: '1px solid var(--mc-border-1)',
                 alignItems: 'center',
@@ -491,7 +400,7 @@ export default function PortfolioEarningsTab({ tickers: propTickers }: { tickers
                       cursor: 'pointer', letterSpacing: '0.4px',
                     }}>{(grade as any).estimated ? `≈ ${style.label}` : style.label}</button>
                   ) : (
-                    <span style={{ color: 'var(--mc-text-4)', fontSize: 10, fontWeight: 700 }}>NO FILING</span>
+                    <span style={{ color: 'var(--mc-text-4)', fontSize: 10, fontWeight: 700 }}>NO GRADE</span>
                   )}
                 </div>
                 <div style={{ color: 'var(--mc-text-3)', fontSize: 11 }}>{grade?.filing_date || ((grade as any)?.estimated ? <span style={{ fontStyle: 'italic' }} title="Results are out but this day has not been graded yet">not graded yet</span> : '—')}</div>

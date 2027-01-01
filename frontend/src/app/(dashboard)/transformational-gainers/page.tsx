@@ -1,4 +1,7 @@
 'use client';
+import { DecisionStrip } from '@/components/research/DecisionStrip';
+import { useResearchRefresh } from '@/components/research/useResearchRefresh';
+import { companyFocus, focusRows } from '@/lib/research-decisions';
 import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import { EventReaction } from '@/components/transformational/EventReaction';
 import { useAskScope } from '@/components/useAskScope';
@@ -120,12 +123,15 @@ export default function TransformationalGainersPage() {
   }, []);
   useEffect(() => { if (scope) return; try { localStorage.setItem(FILTER_KEY, JSON.stringify({ v: 3, mkt, smallMid, strongOnly, usQuality, sort })); } catch { /* optional */ } }, [mkt, smallMid, strongOnly, usQuality, sort]);
 
-  const load = useCallback(async () => {
+  const [lastError,setLastError]=useState(false);
+  const [updating,setUpdating]=useState(false);
+  const load = useCallback(async (background=false) => {
     const request = ++version.current;
     controller.current?.abort();
     const active=new AbortController();
     controller.current=active;
-    setState('loading'); setErr(null);
+    if (!background) {setState('loading'); setErr(null);}
+    setUpdating(true);
     try {
       const r = await reviewGet(`/api/v1/transformational?days=${days}`,active.signal,'no-store',{timeoutMs:30000});
       const j = await r.json();
@@ -139,11 +145,12 @@ export default function TransformationalGainersPage() {
            [x.facts.revenueYoY,x.facts.patYoY,x.facts.marginNow,x.facts.marginPrior,x.movePct,x.marketCap].every(v=>v==null||Number.isFinite(v)))) {
         throw new Error('Data unavailable. The company feed is incomplete.');
       }
-      setData(j); setSince({}); setState('ok');
+      setData(j); setSince({}); setState('ok'); setLastError(false); setErr(null);
     } catch (e: any) { if (request !== version.current) return; setErr(String(e?.message || e)); setState('error'); }
   }, [days]);
   useEffect(() => { load(); return ()=>{++version.current;controller.current?.abort()}; }, [load]);
 
+  useResearchRefresh('changes:'+days,()=>void load(state==='ok'),lastError,updating,15*60_000);
   // zzz1167 — no browser backfill: 30 research views built back to back held the whole server for minutes (every page slow).
   // The daily job fills the board from the stored sessions, spaced out (lib/app-scheduler transformational-archive).
   const filling: string | null = null;
@@ -345,6 +352,17 @@ export default function TransformationalGainersPage() {
   // zzz1229: companies on the board (current filters) with a Turnaround → Compounder read
   const taCount = useMemo(() => groups.filter((g) => g.items.some((x) => taById.has(x.id))).length, [groups, taById]);
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const focus=useMemo(()=>focusRows(groups.map((g,index)=>{
+    const history=histories.get(g.key);
+    const latest=history?.[history.length-1]?.report??g.items[0]??g.best;
+    const caution=history?.find(e=>e.issue)?.issue;
+    return {...companyFocus(latest,signals.get(g.key)??[],frOf(g)?.band==='DANGER',caution),
+      onClick:()=>{
+        setLimit(n=>Math.max(n,index+1));
+        setOpenKey(g.key);
+        requestAnimationFrame(()=>document.getElementById('tg-'+g.key)?.scrollIntoView({block:'start'}));
+      }};
+  })),[groups,histories,signals,frOf]);
   const [showCheck, setShowCheck] = useState(false);
   const shortHistory = data ? new Date(Date.parse(`${data.to}T00:00:00Z`) - 14 * 86_400_000).toISOString().slice(0, 10) : '';
   const collecting = !!(data?.historyFrom && data.historyFrom > data.from);
@@ -387,6 +405,12 @@ export default function TransformationalGainersPage() {
           <NavLink href="/ai-gainers" style={{ fontSize: 13, color: R.cyan, fontWeight: 700 }}>AI Daily Gainers →</NavLink>
         </div>
       </div>
+      {state==='ok'&&data&&<>
+        {lastError&&<p role="alert">Refresh failed. Showing the previous company board through {data.to}. Retrying automatically.</p>}
+        <DecisionStrip title="Changes to investigate"
+          scope={groups.length+' companies · '+groups.filter(g=>materialCount(g)>0).length+' with material changes · through '+data.to}
+          cards={focus} empty="No matching events. Review the filters or widen the period."/>
+      </>}
       <PgelExplainer />
       <CupidExplainer />
       {!scope && <CupidScanPanel market={mkt} />}
@@ -447,7 +471,7 @@ export default function TransformationalGainersPage() {
       </div>}
 
       {state === 'loading' && <div role="status" style={{ color: R.dim, fontSize: 13 }}>Loading company changes…{[1,2,3].map(i=><div key={i} style={{height:44,background:R.bg2,borderRadius:6,marginTop:8}}/>)}</div>}
-      {state === 'error' && <div role="alert" style={{ color: R.red, fontSize: 13 }}>Could not load: {err} <button type="button" style={chip(false)} onClick={load}>Retry</button></div>}
+      {state === 'error' && <div role="alert" style={{ color: R.red, fontSize: 13 }}>Could not load: {err} <button type="button" style={chip(false)} onClick={()=>void load()}>Retry</button></div>}
 
       {state === 'ok' && data && (
         <div className="tg-grid">
@@ -578,7 +602,7 @@ export default function TransformationalGainersPage() {
                         const dm = marginDeltaOf(f);   // zzz1276 — null on a tiny / loss-making base
                         return (
                           <Fragment key={g.key}>
-                            <tr className="tg-row" onClick={() => setOpenKey(open ? null : g.key)} style={{ boxShadow: `inset 3px 0 0 ${STRENGTH_COLOR[x.strength]}`, opacity: rj.state === 'hidden' ? 0.45 : 1 }}>
+                            <tr id={'tg-'+g.key} className="tg-row" onClick={() => setOpenKey(open ? null : g.key)} style={{ boxShadow: `inset 3px 0 0 ${STRENGTH_COLOR[x.strength]}`, opacity: rj.state === 'hidden' ? 0.45 : 1 }}>
                               <td style={{ minWidth: 170 }}>
                                 <div style={{ fontWeight: 900, fontSize: 14 }}><button type="button" aria-expanded={open} aria-label={'Review '+g.ticker} style={{background:'none',color:'inherit',font:'inherit',border:0,cursor:'pointer',padding:0}}>{open?'▾':'▸'} {g.ticker}</button> {newSet.has(g.key) && <span style={{ fontSize: 10, fontWeight: 800, color: R.violet, border: `1px solid ${R.violet}`, borderRadius: 999, padding: '0 5px', marginLeft: 4 }}>NEW</span>}</div>
                                 <div style={{ fontSize: 12, color: R.dim }}>{g.market === 'IN' ? '🇮🇳' : '🇺🇸'} {g.company}</div>

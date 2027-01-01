@@ -14,7 +14,8 @@ export function capBadge(c?: string) {
   return <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 5, fontSize: 10.5, fontWeight: 800, background: `${col}22`, color: col, letterSpacing: '0.3px' }}>{label}</span>;
 }
 
-export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTier }: { rows: PortfolioRow[]; onSelectCap?: (cap: string) => void; onSelectTier?: (tier: string) => void; selectedTier?: string | null }) {
+export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTier, grades,gradeStatus }: {
+  grades?:{grades:Record<string,{tier:string;composite_score?:number|null;quarter?:string|null}|null>;ts:number};gradeStatus?:string; rows: PortfolioRow[]; onSelectCap?: (cap: string) => void; onSelectTier?: (tier: string) => void; selectedTier?: string | null }) {
   const fmtRs = (v: number) => '₹' + Math.round(v || 0).toLocaleString('en-IN');
   const pctTxt = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
   const signed = (n: number) => (n < 0 ? '−' : n > 0 ? '+' : '') + fmtRs(Math.abs(n));
@@ -97,37 +98,14 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
     </div>
   );
 
-  // zzz297 — Earnings tier mix from PortfolioEarningsTab cache.
-  // zzz312 — intersect with CURRENT holdings so tickers user later removed
-  // (e.g. IONEXCHANG) don't linger in the tier mix from stale cache.
-  let etMix: any = null;
-  try {
-    if (typeof window !== 'undefined') {
-      const raw = (localStorage.getItem('mc:portfolio-earnings-tab:v4') ?? localStorage.getItem('mc:portfolio-earnings-tab:v3') ?? localStorage.getItem('mc:portfolio-earnings-tab:v2') ?? localStorage.getItem('mc:portfolio-earnings-tab:v1'));
-      if (raw) {
-        const c = JSON.parse(raw);
-        if (c && c.grades) {
-          const currentSet = new Set((rows || []).map((r: any) => String(r.symbol || '').toUpperCase()));
-          const bt: any = { BLOCKBUSTER: [], STRONG: [], MIXED: [], AVOID: [], NONE: [] };
-          let tot = 0;
-          for (const k in c.grades) {
-            if (!currentSet.has(String(k).toUpperCase())) continue;
-            const g = c.grades[k];
-            const t = (g && g.tier) || 'NONE';
-            (bt[t] = bt[t] || []).push({ t: k, s: g && g.composite_score, q: g && g.quarter });
-            tot++;
-          }
-          for (const sym of currentSet) {
-            if (!(sym in c.grades)) {
-              bt.NONE.push({ t: sym, s: null, q: null });
-              tot++;
-            }
-          }
-          etMix = { bt, ts: c.ts, tot };
-        }
-      }
+  const etMix=grades?(()=>{
+    const bt:Record<string,Array<{t:string;s?:number|null;q?:string|null}>>={};
+    for(const row of rows){
+      const g=grades.grades[row.symbol.trim().toUpperCase()];
+      (bt[g?.tier||'NONE']??=[]).push({t:row.symbol,s:g?.composite_score,q:g?.quarter});
     }
-  } catch {}
+    return {bt,ts:grades.ts,tot:rows.length};
+  })():null;
   // zzz310 — retuned for solid contrast on the dark portfolio background.
   //   BLOCKBUSTER = gold, STRONG = green, MIXED = amber, AVOID = red, NONE = slate.
   //   MIXED used to be red-on-brown which read as "broken" instead of "caution".
@@ -153,10 +131,11 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
             .map(s => s.sector + ' ' + s.valPct.toFixed(1) + '%').join(' · ')}
         </div>}
       </div>
+      {gradeStatus&&<div role="status">{gradeStatus}</div>}
       {/* zzz297 tier mix */}
       {etMix && etMix.tot > 0 && (
         <div style={card}>
-          <div style={h}>Earnings tier mix ({etMix.tot} holdings)</div>
+          <div style={h}>Earnings tier mix ({etMix.tot} holdings) · graded filings only · checked {new Date(etMix.ts).toLocaleString()}</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(114px,100%),1fr))', gap: 8, marginBottom: 12 }}>
             {['BLOCKBUSTER','STRONG','MIXED','AVOID','NONE'].map((t) => {
               const st = etCol[t]; const list = etMix.bt[t] || []; const p = Math.round((list.length / etMix.tot) * 100);
@@ -179,7 +158,7 @@ export function PortfolioAnalytics({ rows, onSelectCap, onSelectTier, selectedTi
             return (<div key={t} style={{ marginBottom: 8 }}>
               <div style={{ fontSize: 10, fontWeight: 800, color: st.fg, marginBottom: 4 }}>{t} - {list.length} - {st.act}</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                {list.map((x: any) => (<span key={x.t} style={{ fontSize: 10, padding: '3px 8px', background: 'var(--mc-bg-2)', color: 'var(--mc-text-2)', border: '1px solid ' + st.bd, borderRadius: 4, fontWeight: 700 }}>{x.t} <span style={{ color: st.fg, marginLeft: 4 }}>{x.s || ''}</span></span>))}
+                {list.map((x: any) => (<span key={x.t} style={{ fontSize: 10, padding: '3px 8px', background: 'var(--mc-bg-2)', color: 'var(--mc-text-2)', border: '1px solid ' + st.bd, borderRadius: 4, fontWeight: 700 }}>{x.t} <span style={{ color: st.fg, marginLeft: 4 }}>{x.s ?? ''} {x.q}</span></span>))}
               </div>
             </div>);
           })}

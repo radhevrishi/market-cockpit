@@ -1,3 +1,4 @@
+import {callTopics,isCallExcerpt} from '@/lib/transformation-call-evidence';
 import {createHash} from 'node:crypto';
 import {getBook} from '@/lib/results-book-server';
 import {isTop,type BookMarket} from '@/lib/results-book';
@@ -71,11 +72,15 @@ async function build(m:BookMarket){
   if(Array.isArray(extra))for(const x of extra.slice(0,16)){
    if(typeof x?.line==='string')lines.push({text:x.line,date:typeof x.date==='string'?x.date.slice(0,10):'',source:x.tool||x.family||'Company text'});
   }
-  const {facts,gaps,dated,undated,expired}=evidence(lines,at);
-  const notices=noticesOf(lines,at);
+  // A retained call excerpt has no verified speaker or independent filing
+  // attached. Keep it out of the filing score, even if a keyword matches.
+  const disclosures=lines.filter(line=>!isCallExcerpt(line));
+  const {facts,gaps,dated,undated,expired}=evidence(disclosures,at);
+  const notices=noticesOf(disclosures,at);
   const plans=(projects.get(t)??[]).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,6);
   const gap=!notices.length&&!plans.length&&isTop(r.tier)&&!facts.some(f=>f.patterns.length)?gaps[0]:undefined;
-  rows.push({t,pledge:m==='IN'?r.l?.pl??null:null,forensic:r.l?.fsc??null,de:r.l?.de??null,notices:notices.slice(0,10),projects:plans,facts,dated,undated,expired,accel:salesAcceleration(r.sq),cash:r.cash,roce:r.l?.roce??null,url:r.url&&/^https?:\/\//i.test(r.url)?r.url:null,gap});
+  const topics=callTopics(m,t,r.fd,r.q,lines,at);
+  rows.push({t,...(topics.length?{callTopics:topics}:{}),pledge:m==='IN'?r.l?.pl??null:null,forensic:r.l?.fsc??null,de:r.l?.de??null,notices:notices.slice(0,10),projects:plans,facts,dated,undated,expired,accel:salesAcceleration(r.sq),cash:r.cash,roce:r.l?.roce??null,url:r.url&&/^https?:\/\//i.test(r.url)?r.url:null,gap});
   if(rows.length%40===0)await yieldToServer();
  }
  const eligible=rows.filter(r=>r.gap);
@@ -85,7 +90,7 @@ async function build(m:BookMarket){
   const key='transform-gap:v1:'+m+':'+createHash('sha256').update(JSON.stringify(batch.map(r=>[r.t,r.gap]))).digest('hex');
   batches.push({batch,key});
  }
- return {v:book.v,at:store?.at??null,rows,batches,warnings};
+ return {v:book.v,at:store?.at??null,checkedAt:new Date(at).toISOString(),rows,batches,warnings};
 }
 async function progress(x:Awaited<ReturnType<typeof build>>){
  const {kvMGet}=await import('@/lib/kv');
@@ -101,9 +106,17 @@ async function progress(x:Awaited<ReturnType<typeof build>>){
  return {ai,reviewed,waiting,eligible:next?.batch.length??0,batchId:next?.key??''};
 }
 const cache=new Map<BookMarket,{until:number;value:ReturnType<typeof build>}>();
-function read(m:BookMarket){
+async function read(m:BookMarket,expected?:string){
  const prev=cache.get(m);
- if(prev&&prev.until>Date.now())return prev.value;
+ if(prev&&prev.until>Date.now()){
+  const data=await prev.value;
+  // A results refresh can arrive before this five-minute cache expires.
+  // Never join old evidence with a newer filing. A bad client version
+  // cannot force rebuilds unless the server results book itself changed.
+  if(!expected||expected===data.v||data.v===(await getBook(m))?.v)return data;
+  const newer=cache.get(m);
+  if(newer&&newer!==prev)return newer.value;
+ }
  const value=build(m).catch(e=>{cache.delete(m);throw e});
  cache.set(m,{until:Date.now()+300000,value});
  return value;
@@ -111,10 +124,10 @@ function read(m:BookMarket){
 export async function GET(req:Request){
  if(!await hasSiteSession(req))return send({error:'Please sign in.'},403);
  const m=new URL(req.url).searchParams.get('market')==='US'?'US':'IN';
- const x=await read(m).catch(()=>null);
+ const x=await read(m,new URL(req.url).searchParams.get('v')||undefined).catch(()=>null);
  if(!x)return send({error:'Research is temporarily unavailable.'},503);
  const status=await progress(x).catch(()=>null);
- return send({v:x.v,at:x.at,rows:x.rows,configured:modelConfigured(),warnings:status?x.warnings:[...x.warnings,'AI history unavailable'],...(status??{ai:[],reviewed:0,waiting:0,eligible:0,batchId:''})});
+ return send({market:m,v:x.v,at:x.at,checkedAt:x.checkedAt,rows:x.rows,configured:modelConfigured(),warnings:status?x.warnings:[...x.warnings,'AI history unavailable'],...(status??{ai:[],reviewed:0,waiting:0,eligible:0,batchId:''})});
 }
 export async function POST(req:Request){
  if(req.headers.get('sec-fetch-site')!=='same-origin'||!req.headers.get('content-type')?.startsWith('application/json')||!await hasSiteSession(req))return send({error:'Please sign in.'},403);

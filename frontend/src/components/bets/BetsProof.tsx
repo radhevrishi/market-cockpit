@@ -1,4 +1,5 @@
 'use client';
+import { DecisionStrip } from '@/components/research/DecisionStrip';
 // zzz1490 — what the rules of Multibagger Bets did on past prices (scripts/bets-proof → data/bets-proof.json) and the rules in words.
 import { SavedProof } from './SavedProof';
 import proof from '@/data/bets-proof.json';
@@ -16,6 +17,12 @@ export function BetsProof({ m }: { m: BetMarket }) {
   const x = (proof as unknown as { made: string; markets: Record<BetMarket, P> }).markets[m], best = [...x.exits].filter((e) => e.id !== 'hold').sort((a, b) => b.avg - a.avg)[0], full = x.steps.find((s) => s.id === 'all')!, sc = x.steps.find((s) => s.id === 'score')!;
   const c = chanceStudy(m), a = c?.after;
   return <>
+    <DecisionStrip title="What the study supports" scope={x.from+' → '+x.to+' · Surviving companies only'}
+      cards={[
+        {label:'60 sessions · volume score 70+',name:ST[sc.h[1].st]??'Review outcomes',numbers:pt(sc.h[1].med)+' pp median excess · '+sc.h[1].n+' cases',check:'Estimated range '+pt(sc.h[1].lo)+' to '+pt(sc.h[1].hi)+' pp vs the median share.',risk:sc.h[1].st!=='WORKS'},
+        {label:'All chart checks',name:full.n+' signals',numbers:x.stocks+' companies',check:'Treat small samples cautiously. Company evidence was unavailable on those dates.',risk:full.h[1]?.st!=='WORKS'},
+        ...(a?[{label:'Share above entry at 60 sessions',name:a['60'].up+'% vs '+a['60'].upAll+'%',numbers:'Signal group vs all shares',check:'A signal within 20 sessions measures timing, not the chance of a profit.'}]:[])
+      ]}/>
     <SavedProof key={m} m={m}/>
     <div className="rb-card"><h3>Historical chart study · built {proof.made}</h3>
       <p>The chart rules alone did not pick better shares in {m === 'IN' ? 'India' : 'the USA'}. After an uptrend breakout with strong volume, a strong close and a Volume Score of 70 or more, the middle result after 60 sessions was {pt(sc.h[1].med)} points against the middle small or mid cap bought on the same day. The likely range is {pt(sc.h[1].lo)} to {pt(sc.h[1].hi)}, so it includes zero.</p>
@@ -55,6 +62,12 @@ const RULE: Record<string, string> = {
 };
 export function BetsRules() {
   return <>
+    <DecisionStrip title="What rules out an entry" scope="Company evidence first · setup second"
+      cards={[
+        {label:'Business',name:'Four required checks',numbers:'Growth · trust · cash · 3× test',check:'Keep an unanswered check open until a filing confirms it.'},
+        {label:'Setup',name:'Trend, base and signal',numbers:'All three required',check:'Wait for confirmation if any chart check is open.'},
+        {label:'Risk',name:'8% maximum stop distance',numbers:'0.5% capital risk at the trigger',check:'Recheck the stop and size if the price moves beyond the trigger.',risk:true},
+      ]}/>
     <div className="rb-card"><h3>The ten questions</h3>{QUESTIONS.map((q, i) => <div className="bt-q" key={q.id}><span className="k mut">{i + 1}</span><div><b>{q.q}</b><p>{RULE[q.id]}</p></div></div>)}
       <p>One line that is no makes the whole answer no. Something not known is never a yes and never a no. There is no total score on purpose.</p></div>
     <div className="rb-card"><h3>What follows from the answers</h3><ul><li>Company and chart pass: every rule met.</li><li>Closest to a buy: an entry signal today, or a chance of one at least four times the usual, and nothing about the company is no.</li><li>Company passes, chart does not: watch it and wait for the base.</li><li>Chart passes, company does not: leave it alone.</li><li>Your own tick can settle an open question on tailwind, catalyst or change. It cannot turn a no into a yes, and it does not change a chart rule.</li></ul></div>

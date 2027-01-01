@@ -22,6 +22,11 @@ export async function GET(req: Request) {
     const { commandCenter, columns, ...screens } = d;
     const payload = sp.get('view') === 'command-center' ? { market: m, hits: commandCenter }
       : sp.get('view') === 'columns' ? { market: m, at: d.at, columns }   // zzz1445 — for Multibagger, Earnings and Conviction
+      : sp.get('view') === 'proof' ? {
+          market:m, at:d.at, snapshotAt:d.snapshotAt, intelAt:d.intelAt, text:d.text, universe:d.universe,
+          counts:d.counts, lists:{TI:d.lists.TI},
+          index:Object.fromEntries(d.lists.TI.map(row=>[row.key,d.index[row.key]])),
+        }
       : screens;
     return NextResponse.json({ ok: true, ...payload }, { headers: { 'cache-control': 'private, max-age=60' } });
   } catch (e: any) {

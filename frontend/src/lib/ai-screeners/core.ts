@@ -183,10 +183,10 @@ export function screenTI(x0: AsInput): ScreenResult {
   const evid = list.filter(([, v]) => v === true).length;
   const valid: Check[] = [
     ck('v-rev', 'Revenue growth ≥ 15%', rg == null ? null : rg >= 15, `revenue ${pct(rg)}`),
-    ck('v-mgn', 'EBITDA / operating margin rising', g.opmT == null || g.opmF == null ? null : g.opmT >= g.opmF, `operating margin ${f1(g.opmF)}% → ${f1(g.opmT)}%`),
+    ck('v-mgn', 'Operating margin maintained or higher', g.opmT == null || g.opmF == null ? null : g.opmT >= g.opmF, `operating margin ${f1(g.opmF)}% → ${f1(g.opmT)}%`),
     ck('v-cash', 'Cash conversion (FCF positive)', g.fcfm == null ? null : g.fcfm > 0, `FCF margin ${pct(g.fcfm)}`),
     ck('v-roic', 'Return on capital not falling', g.roce == null || g.roceF == null ? null : g.roce >= g.roceF - 1, `ROCE ${f1(g.roceF)}% → ${f1(g.roce)}%`),
-    ck('v-val', 'Valuation sane (P/E ≤ 80, PEG ≤ 2)', g.pe == null ? null : g.pe > 0 && g.pe <= 80 && (g.epsT == null || (g.epsT > 0 && g.pe / g.epsT <= 2)), `P/E ${f1(g.pe)} · EPS growth ${pct(g.epsT)}`),
+    ck('v-val', 'P/E ≤ 80 and PEG ≤ 2', g.pe == null ? null : g.pe <= 0 || g.pe > 80 ? false : g.epsT == null ? null : g.epsT > 0 && g.pe / g.epsT <= 2, `P/E ${f1(g.pe)} · EPS growth ${pct(g.epsT)}`),
   ];
   const vPass = valid.filter((c) => c.state === 'pass').length;
   const stagePts = stage >= 3 && stage <= 7 ? 25 : stage >= 8 ? 18 : stage === 2 ? 12 : stage === 1 ? 5 : 0;
@@ -194,7 +194,7 @@ export function screenTI(x0: AsInput): ScreenResult {
   const checks: Check[] = [
     ck('stage', 'Ladder stage in the sweet spot (3–7)', stage === 0 ? null : stage >= 3 && stage <= 7, stage ? `stage ${stage} · ${LADDER[stage - 1].label}${why ? ` (“${why.length > 90 ? `${why.slice(0, 88).replace(/\s+\S*$/, '')}…` : why}”)` : ''}` : 'no business evidence on file'),
     ck('tr', '3+ transformations at once', tr.length >= 3, tr.length ? tr.map((i) => TRANSFORMS[i - 1].label).join(', ') : 'none found'),
-    ck('evid', 'Evidence checklist ≥ 7 of 11', evid >= 7, `${evid} of 11 — ${list.filter(([, v]) => v === true).map(([l]) => l).join('; ') || 'nothing proven yet'}`),
+    ck('evid', 'Evidence ≥ 5 of 11 for the screen · 7 for Add', evid >= 5, `${evid} of 11 — ${list.filter(([, v]) => v === true).map(([l]) => l).join('; ') || 'nothing proven yet'}`),
     ...valid,
   ];
   const pass = stage >= 3 && stage <= 7 && tr.length >= 3 && vPass >= 3 && evid >= 5;   // zzz1408: a pass can no longer carry the verdict EARLY

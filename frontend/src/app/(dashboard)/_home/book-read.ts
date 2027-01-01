@@ -5,6 +5,17 @@ export type Mk = 'IN' | 'US';
 export interface Held { sym: string; market: Mk; qty: number; cost: number | null }
 export interface Px { price: number; chg: number | null; prev: number | null; name?: string; close?: boolean }
 export const norm = (s: string) => String(s || '').toUpperCase().replace(/\.(NS|BO|NSE|BSE)$/i, '').replace(/-(BE|BZ|SM|ST)$/, '').trim();
+function validChange(raw: unknown) {
+  if (typeof raw !== 'number' && (typeof raw !== 'string' || !raw.trim())) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > -100 ? n : null;
+}
+export function completeQuotes(symbols: string[], prices: Map<string, Px>) {
+  return symbols.every(k => {
+    const quote = prices.get(k);
+    return quote && !quote.close && Number.isFinite(quote.price) && quote.price > 0;
+  });
+}
 /** The close before the last price. */
 export const prevOf = (q: Px): number | null => q.prev ?? (q.chg != null ? q.price / (1 + q.chg / 100) : null);
 export const usCashNow = () => usCashRead;
@@ -78,7 +89,7 @@ export async function readQuotes(m: Mk, syms: string[]): Promise<Map<string, Px>
         const p = Number(s?.price);
         if (!s?.ticker || !(p > 0)) continue;
         const prev = Number(s.previousClose) > 0 ? Number(s.previousClose) : null;
-        out.set(norm(s.ticker), { price: p, chg: Number.isFinite(Number(s.changePercent)) ? Number(s.changePercent) : null, prev, name: s.company || undefined });
+        out.set(norm(s.ticker), { price: p, chg: validChange(s.changePercent), prev, name: s.company || undefined });
       }
     } catch { /* the last close is used, then asked once more */ }
   }));
@@ -91,7 +102,7 @@ export async function readQuotes(m: Mk, syms: string[]): Promise<Map<string, Px>
       for (const r of (Array.isArray(j?.rows) ? j.rows : [])) {
         const p = Number(r?.px);
         if (!r?.t || !(p > 0)) continue;
-        const chg = Number.isFinite(Number(r.chg)) ? Number(r.chg) : null;
+        const chg = validChange(r.chg);
         out.set(norm(r.t), { price: p, chg, prev: chg != null ? p / (1 + chg / 100) : null, name: r.n || undefined, close: true });
       }
     } catch { /* stays unpriced */ }
@@ -106,7 +117,7 @@ export async function readQuotes(m: Mk, syms: string[]): Promise<Map<string, Px>
       for (const [k, q] of Object.entries<any>(j?.quotes || {})) {
         const p = Number(q?.last);
         if (!(p > 0)) continue;
-        const chg = Number.isFinite(Number(q.chgPct)) ? Number(q.chgPct) : null;
+        const chg = validChange(q.chgPct);
         out.set(norm(k.replace(/^(IN|US):/, '')), { price: p, chg, prev: chg != null ? p / (1 + chg / 100) : null, name: q.name || undefined });
       }
     } catch { /* stays unpriced */ }

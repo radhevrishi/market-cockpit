@@ -10,6 +10,8 @@
 //   6. Current correction map: every theme over the benchmark's high → low → today.
 // All calculations live in src/lib/theme-cycle/*.
 // ═══════════════════════════════════════════════════════════════════════════
+import {DecisionStrip} from '@/components/research/DecisionStrip';
+import {useResearchRefresh} from '@/components/research/useResearchRefresh';
 import React, { useEffect, useMemo, useState } from 'react';
 import type { Market, Payload } from '@/lib/theme-rotation/types';
 import type { ThemeView } from '@/lib/theme-rotation/view-model';
@@ -37,23 +39,28 @@ const STATE_COLOR: Record<CycleState, string> = {
 };
 const DIM_META = { up: { g: '▲', c: T.up, w: 'improving' }, partial: { g: '◐', c: T.info, w: 'partly' }, down: { g: '▼', c: T.down, w: 'weakening' }, flat: { g: '●', c: T.flat, w: 'steady' }, unknown: { g: '○', c: T.absent, w: 'no data' } } as const;
 
-function useCycleHistory(region: Market) {
+function useCycleHistory(region: Market, revision:number) {
   const [data, setData] = useState<Record<Market, CycleHistory | null>>({ us: null, india: null });
+  const [failed,setFailed]=useState(false);
+  const [busy,setBusy]=useState(false);
   const [tick, setTick] = useState(0);
+  useResearchRefresh(failed?'cycles:'+region:null,()=>setTick(t=>t+1),failed,busy,1800000);
   useEffect(() => {
-    let dead = false;
-    if (data[region]?.ok) return;
-    (async () => {
+    const ctl=new AbortController();
+    setBusy(true);
+    setFailed(false);
+    void (async () => {
       try {
-        const r = await fetch(`/api/market/theme-cycle?region=${region}`, { cache: 'no-store', signal: AbortSignal.timeout(100_000) });
+        const r = await fetch(`/api/market/theme-cycle?region=${region}`, { cache: 'no-store', signal: AbortSignal.any([ctl.signal,AbortSignal.timeout(100_000)]) });
         const j = await r.json();
-        if (!dead) setData((d) => ({ ...d, [region]: j }));
-        if (!j?.ok && !dead) setTimeout(() => setTick((t) => t + 1), 30_000);
-      } catch { if (!dead) setTimeout(() => setTick((t) => t + 1), 30_000); }
+        if(!r.ok||!j?.ok||j.market!==region||!Array.isArray(j.episodes))throw new Error('Bad market history');
+        if(!ctl.signal.aborted)setData(d=>({...d,[region]:j}));
+      } catch { if(!ctl.signal.aborted)setFailed(true); }
+      finally {if(!ctl.signal.aborted)setBusy(false);}
     })();
-    return () => { dead = true; };
-  }, [region, tick]); // eslint-disable-line react-hooks/exhaustive-deps
-  return data[region];
+    return ()=>ctl.abort();
+  }, [region,tick,revision]);
+  return {hist:data[region],failed};
 }
 
 // ── 2. drawdown & resilience map ───────────────────────────────────────────
@@ -158,9 +165,11 @@ function StateBadge({ s }: { s: CycleState }) {
 export function CyclePanel({ region, payload, views, nameOf, onPick, benchName }: {
   region: Market; payload: Payload; views: ThemeView[]; nameOf: (id: string) => string; onPick: (id: string) => void; benchName: string;
 }) {
-  const hist = useCycleHistory(region);
+  const [revision,reload]=useState(0);
+  useResearchRefresh('cycle-prices:'+region,()=>reload(n=>n+1),false,false,1800000);
+  const {hist,failed} = useCycleHistory(region,revision);
   // zzz1291 — the companies behind each theme (best first), so a theme name never needs a second search
-  const perf = usePerf(region, 0);
+  const perf = usePerf(region,revision);
   const perfTheme = useMemo(() => new Map((perf.d?.themes || []).map((t) => [t.id, t])), [perf.d]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -201,6 +210,12 @@ export function CyclePanel({ region, payload, views, nameOf, onPick, benchName }
       </div>
       {collapsed ? null : (
         <>
+          {failed&&<p role="alert">History refresh failed. {hist?'Previous history shown. ':''}Retrying automatically.</p>}
+          <DecisionStrip title="Watch for a change in leadership" scope={watch.length+' themes under review · 12 weeks vs '+benchName}
+            cards={watch.slice(0,3).map(r=>({name:nameOf(r.id),label:STATE_LABEL[r.state],
+              numbers:r.improving+' improving · '+r.confidence+' confidence · '+(r.rel12w==null?'—':pts(r.rel12w)+' pp'),
+              check:r.invalidation||r.milestone,onClick:()=>onPick(r.id)}))}
+            empty="No qualifying transitions in the current snapshot."/>
           {/* 1. regime + summary */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 8, marginTop: 10 }}>
             <div style={{ ...card, background: tint(regimeColor, 9), borderColor: tint(regimeColor, 40) }}>

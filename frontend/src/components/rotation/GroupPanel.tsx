@@ -1,4 +1,6 @@
 'use client';
+import { DecisionStrip } from '@/components/research/DecisionStrip';
+import { groupFocus } from '@/lib/rotation-decisions';
 // zzz1424 — layer 2: rotation map and matrix. A click on either filters the leaders beside it.
 import React, { useEffect, useMemo, useState } from 'react';
 import { T } from '@/components/dashboard/theme-rotation/tokens';
@@ -114,6 +116,11 @@ export const GroupPanel = React.memo(function GroupPanel({ p, sel, onSel, period
           {g.change>0?'↑':'↓'} {g.name} {g.rs1} → {g.rs}
         </Chip>)}
       </div>
+      <DecisionStrip title="Relative leaders and laggards" scope={WINDOWS[period]+' vs '+p.benchName+' · '+rows.length+' groups shown'}
+        cards={groupFocus(ordered.filter(g=>!quad||quadShown(g)===quad),period,sel).map(({id,...card})=>({...card,onClick:()=>{
+          onSel(id);
+          requestAnimationFrame(()=>document.querySelector('.rot-main > :nth-child(2)')?.scrollIntoView({block:'nearest'}));
+        }}))} empty="No relative returns available for this window."/>
       <details className="rot-note">
         <summary>How to read ranks, rotation and breadth</summary>
         <p>Rank compares the median member return minus {p.benchName} in percentage points across all groups here, before quadrant or stock filters. Ties share a rank. The window changes the ranking and stock comparisons.</p>
