@@ -132,7 +132,7 @@ async function run() {
         await symbols.waitFor();
         await page.getByLabel('Excluded IPO stock').getByText('ALREADY excluded').waitFor();
         assert.match(await page.getByLabel('Excluded IPO stock').innerText(),/2026-02-20 predates/);
-        const gate = page.getByRole('checkbox',{name:/Above 200 EMA/i});
+        const gate = page.getByRole('checkbox',{name:/^Above 200 EMA$/i});
         const control = name => panel.getByRole('button',{name});
         const checkWindow = async currentMarket => {
           const content = await panel.innerText();
