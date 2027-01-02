@@ -36,17 +36,19 @@ export function useEarlyChange(enabled:boolean,pass?:(t:string,m:'IN',x:string)=
   const current=enabled&&data?.asOf===day?data:undefined;
   const result=useMemo(()=>current?earlyMatches(pass?
     {...current,rows:current.rows.filter(row=>pass(row.t,'IN',row.exchange))}:current,filter)
-    :{matches:[],signals:0,watch:0},[current,filter,pass]);
+    :{matches:[],signals:0,watch:0,priorities:0,clues:0},[current,filter,pass]);
   return {...result,filter,set,data:current,error,busy,refresh:()=>retry(x=>x+1)};
 }
 
 const fmt=(n:number)=>n.toLocaleString('en-IN',{maximumFractionDigits:1});
 const stamp=(d:string)=>new Date(d+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+const pct=(v:number)=> (v>0?'+':'')+fmt(v)+'%';
 const kinds=[['all','All changes'],['combined','2+ distinct changes'],['control','Change of control'],['capital','Capital infusion'],['product','New products'],['capacity','Capacity'],['order','Order wins'],['turnaround','Turnaround'],['leadership','Leadership'],['credit','Credit outlook'],['acquisition','Majority acquisition']];
 type Props={scan:ReturnType<typeof useEarlyChange>;selected:string|null;list:RefObject<HTMLDivElement|null>;pick:(t:string)=>void;chart:()=>void;full:boolean;toggle:()=>void;copy:()=>void;copied:boolean};
 export function EarlyChangePanel({scan,selected,list,pick,chart,full,toggle,copy,copied}:Props){
-  const {filter:f,set,matches,data,error,busy,signals,watch}=scan;
+  const {filter:f,set,matches,data,error,busy,signals,watch,priorities,clues}=scan;
   const chosen=matches.find(x=>x.t===selected);
+  const context=chosen?.research;
   const proof=useRef<HTMLDivElement>(null);
   const update=(patch:Partial<typeof f>)=>set(old=>({...old,...patch}));
   const c=data?.coverage;
@@ -79,12 +81,15 @@ export function EarlyChangePanel({scan,selected,list,pick,chart,full,toggle,copy
           <option value="priority">Research priority</option><option value="stack">Most changes</option><option value="newest">Newest first</option><option value="small">Smallest first</option></select>
       </div>
       <div className={css.line} role="group" aria-label="Research status">
-        {([['signal','Signals',signals],['watch','Watch',watch],['all','All',signals+watch]] as const).map(([k,label,n])=>
+        {([['priority','Research first',priorities],['clue','Early clues',clues],['signal','Signals',signals],['watch','Watch',watch],['all','All',signals+watch]] as const).map(([k,label,n])=>
           <button key={k} aria-pressed={f.status===k} onClick={()=>update({status:k})}>{label} · {n}</button>)}
         <button onClick={()=>set(START)}>Reset</button>
         {!!matches.length&&<button onClick={copy}>{copied?'Copied':'Copy list'}</button>}
       </div>
+      <div className={css.meta}>{priorities?'Research first combines business changes in companies up to ₹1,000 Cr.':'No company in this view meets every shortlist check.'} Early clues include unconfirmed leads. Both filters draw from Signals and Watch.</div>
       <details><summary>What qualifies?</summary>
+        <p><b>Research first</b> · Up to ₹1,000 Cr. In 90 days, control changed or material capital arrived alongside operating expansion or customer demand. Expansion paired with first deliveries or an order worth at least 10% of annual sales also qualifies. Requires positive annual operating cash, liquidity and completed risk checks. A single filing can report distinct developments.</p>
+        <p><b>Early clues</b> · Other companies up to ₹1,000 Cr with recent control, executive, funding, credit, product, acquisition or turnaround evidence, paired changes, or a material project with sales and EPS both up at least 20% YoY. Check the original before relying on any proposal. The date filter selects the lead disclosure. These two tests use 90 days of context.</p>
         <p>Signals need a material change supported by a primary disclosure. Watch includes proposals, evidence gaps and higher risks. A funding plan still needs proof of receipt.</p>
         <p>Capital must reach 5% of market cap. Orders need 10% of annual sales, or market cap when sales are unavailable. A change of CEO or an acquisition alone stays on Watch.</p>
         <p>Size is measured at the displayed observation date. Below ₹25 lakh daily turnover, high debt, heavy pledging or serious governance issues keep a company on Watch. Missing figures leave these checks incomplete. Filter dates use the lead event. The combined watchlist takes Signals only. A signal is a reason to investigate, with no price target or forecast return.</p>
@@ -95,10 +100,19 @@ export function EarlyChangePanel({scan,selected,list,pick,chart,full,toggle,copy
         <div className={css.line}><strong>{chosen.n}</strong><button onClick={chart}>View chart</button></div>
         <div>{chosen.t} · ₹{fmt(chosen.mc)} Cr on {stamp(chosen.mcAt)}{chosen.sec?' · '+chosen.sec:''}</div>
         <p><b>{chosen.status==='signal'?'Signal':'Watch'}</b> · {chosen.why}</p>
+        {context&&<>
+          <p><b>{context.headline}</b> · {context.confirmed} reported in 90 days</p>
+          {context.quarter&&(context.revenue!=null||context.eps!=null)&&<p>{context.quarter} YoY · {context.revenue!=null&&'Sales '+pct(context.revenue)} {context.eps!=null&&' · EPS '+pct(context.eps)}</p>}
+          <p>{context.sales!=null?<><a target="_blank" rel="noopener noreferrer" href={'https://www.screener.in/company/'+encodeURIComponent(chosen.t)+(context.basis==='consolidated'?'/consolidated/':'/')+'#cash-flow'}>{context.year} · {context.basis} ↗</a> · Sales ₹{fmt(context.sales)} Cr · Operating cash {context.cfo!=null?'₹'+fmt(context.cfo)+' Cr':'unavailable'}</>:'Annual sales and operating cash unverified'}</p>
+          <div className={css.meta}>{context.move!=null&&'Price over three months '+pct(context.move)+' · '}Figures are current context. An earlier result cannot prove delivery of a later project.</div>
+          {chosen.evidence[0].kind==='order'&&<div className={css.meta}>Gross contract size may cover several years and include tax. Verify the execution schedule.</div>}
+          {!chosen.risks.length&&<p className={css.warning}>{context.caution}</p>}
+        </>}
         {!!chosen.risks.length&&<p className={css.warning}><b>Risk</b> · {chosen.risks.join(' · ')}</p>}
-        <p><b>Check next</b> · {chosen.next}</p>
+        {chosen.evidence[0].review?<p><b>Filing review</b> · {chosen.evidence[0].review.note}</p>:<p><b>Check next</b> · {chosen.next}</p>}
         {chosen.evidence.map((e,i)=><details key={e.kind} open={i===0} className={css.detail}>
           <summary>{e.label} · {stamp(e.date)} · {e.confirmed?'Reported':'Verify'}</summary>
+          {e.review&&<p>{i>0&&e.review.note+' '}<a href={e.review.source} target="_blank" rel="noopener noreferrer">Filing page ↗</a>{e.review.extra&&<> · <a href={e.review.extra} target="_blank" rel="noopener noreferrer">Additional evidence ↗</a></>}{e.review.original&&<> · <a href={e.review.original} target="_blank" rel="noopener noreferrer">First announcement ↗</a></>}</p>}
           <small>{e.source.endsWith('PDF excerpt')?'From the document':e.source.startsWith('NSE')?'Exchange description':'Retained summary · check original wording'}</small>
           <blockquote>{e.text||e.title}</blockquote>
           {e.url&&/^https?:\/\//i.test(e.url)?<a href={e.url} target="_blank" rel="noopener noreferrer">{e.source} ↗</a>:<small>Original unavailable · {e.source}</small>}
@@ -108,7 +122,13 @@ export function EarlyChangePanel({scan,selected,list,pick,chart,full,toggle,copy
         {matches.map((r,i)=><button key={r.t} data-early-symbol={r.t} data-i={i} aria-current={r.t===selected}
           onClick={()=>{pick(r.t);requestAnimationFrame(()=>proof.current?.scrollIntoView({block:'nearest'}))}}>
           <b>{r.t} · {r.evidence[0].label}</b><small>₹{fmt(r.mc)} Cr</small>
-          <span>{r.n}</span><small>{stamp(r.date)} · {r.status==='signal'?'Signal':'Watch'}{r.evidence.length>1?' · '+r.evidence.length+' changes':''}</small>
+          <span>{r.n}</span>
+          {r.research&&<>
+            <span className={css.callout}>{r.research.headline}</span>
+            <span>{r.evidence[0].review?.note.split('. ')[0]??r.research.caution}</span>
+            {r.research.cfo!=null&&r.research.cfo<=0&&<span className={css.cash}>Operating cash ₹{fmt(r.research.cfo)} Cr · {r.research.year}</span>}
+          </>}
+          <small>{stamp(r.date)} · {r.status==='signal'?'Signal':'Watch'}{r.evidence.length>1?' · '+r.evidence.length+' changes':''}</small>
         </button>)}
       </div>
     </>}

@@ -15,6 +15,7 @@ function fixture(){
 }
 function scan() {
   const item=(t,status,kind,mc,date=session)=>({t,n:t+' Industries',mc,mcAt:session,date,exchange:t==='517467'?'BSE':'NSE',status,
+    research:{priority:false,clue:t!=='INDIA2',confirmed:status==='signal'?1:0,headline:'Event to research',caution:'Check terms',cfo:0,sales:400,year:'Mar 2026',basis:'standalone',quarter:'Mar 2026',eps:0,revenue:22.6},
     why:'Business update',risks:status==='watch'?['Thin trading']:[],next:'Check cash collection',
     evidence:[{kind,date,label:kind,title:'Filing',text:'Filed change',confirmed:status==='signal',source:'Exchange',url:'https://example.org/disclosure'}]});
   return {asOf:'2026-06-16',market:'IN',from:'2025-12-19',builtAt:stamp,notes:[],capBasis:'Sample',coverage:{eligible:3,universe:3,companies:3,overCap:0,missingCap:0,conflicts:0,stale:0,sources:[]},
@@ -76,7 +77,14 @@ async function run() {
         await click('Refresh');
         await focus('INDIA1');
         assert.deepEqual(await names(),['INDIA1','INDIA2']);
-        assert.equal(await panel.locator('a').first().getAttribute('href'),'https://example.org/disclosure');
+        assert.equal(await panel.locator('blockquote + a').first().getAttribute('href'),'https://example.org/disclosure');
+        await click('Research first · 0');
+        assert.deepEqual(await names(),[]);
+        await click('Early clues · 2');
+        assert.deepEqual(await names(),['INDIA1','517467']);
+        assert.match(await panel.innerText(),/Operating cash ₹0 Cr/);
+        assert.match(await panel.innerText(),/EPS 0%/);
+        await click('Signals · 2');
         await click('Full screen');
         await change('Sort companies','small');
         assert.deepEqual(await names(),['INDIA2','INDIA1']);

@@ -221,7 +221,8 @@ test('preserve and round down disclosed order minima without claiming an exact i
 test('operating announcements distinguish subsidiary scope and bare commencement headings',()=>{
   const header='R&B Denims Limited has informed the Exchange about Commencement of commercial production/operations';
   const generic=one(header);
-  assert.equal(generic.status,'signal');
+  assert.equal(generic.status,'watch');
+  assert.equal(generic.evidence[0].confirmed,false);
   assert.match(generic.risks.join(' '),/facility, scale and operating entity in the original filing/);
   const sub=one('A wholly owned subsidiary commenced commercial production at its new plant');
   assert.equal(sub.status,'signal');

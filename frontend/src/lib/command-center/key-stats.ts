@@ -5,6 +5,8 @@ import {chartQuality} from './chart-quality';
 import type {ChartFilingFigures} from './chart-fundamentals';
 
 export interface KeyStat { k: string; v: string; tone?: 'good' | 'bad' | 'warn'; tip?: string; /** zzz1325 — 'fund' = fundamentals row */ g?: 'fund' }
+// Preserve the percent inputs for the expanded formula. Display the sum as a score.
+export const ruleScoreText=(value:string)=>value.replace(/(?:\.0+)?%$/,'');
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const pct = (v: number, d = 1) => `${v > 0 ? '+' : ''}${v.toFixed(d)}%`;
 const DAY = 86_400_000;

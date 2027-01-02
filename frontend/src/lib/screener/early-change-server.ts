@@ -8,6 +8,7 @@ import {kvGet,kvMGet} from '../kv';
 import {dbQuery} from '../db';
 import {getSnapshot,type SnapshotData} from './snapshot-cache';
 import {earlyChange,rankEarly,EARLY_LIMITS,type EarlyCompany,type EarlyEvent,type EarlyRow} from './early-change';
+import {annualContext,attachReview,research,type EarlyFund,type Accounts} from './early-research';
 import {yieldToServer} from './yield';
 
 export interface EarlySource {
@@ -154,7 +155,19 @@ const feeds:Record<string,Reader>={
   },
 };
 
-export async function scanEarly(snapshot:SnapshotData,now:Date,readers:Record<string,Reader>=feeds,extra:BseObservation[]|null=[],readDocs?:DocumentReader):Promise<EarlyScan>{
+// No ticker-by-ticker vendor requests. Only load annual tables for names
+// which produced a candidate, at most once per scan. Use the same keys as
+// the earnings book and reject ambiguous listings.
+async function readFunds(tickers:string[]){
+  return dbQuery<EarlyFund>(`
+    SELECT split_part(upper(ticker), ':', 1) AS t, payload->>'basis' AS basis,
+      to_char(updated_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS observed,
+      payload#>'{raw,T,a}' AS annual, payload#>'{raw,T,cf}' AS cash
+    FROM screener_store WHERE market='IN' AND kind='fund'
+      AND split_part(upper(ticker), ':', 1)=ANY($1::text[]) LIMIT 601`,[tickers]);
+}
+
+export async function scanEarly(snapshot:SnapshotData,now:Date,readers:Record<string,Reader>=feeds,extra:BseObservation[]|null=[],readDocs?:DocumentReader,accountsReader?:typeof readFunds):Promise<EarlyScan>{
   const at=now.getTime(),asOf=marketDate('IN',now),from=addDays(asOf,-limits.days+1);
   const built=Date.parse(snapshot.builtAt);
   if(snapshot.market!=='IN'||!snapshot.rows.length||!finite(built)||built>at)throw Error('No India snapshot');
@@ -195,6 +208,7 @@ export async function scanEarly(snapshot:SnapshotData,now:Date,readers:Record<st
       if(name==='NSE filings'&&!detail)continue;
       const entry:EarlyEvent={date,title:title||detail,text:detail||null,url,primary:f.official&&!!filing,
         source:name,kind:f.kind};
+      attachReview(t,entry,asOf);
       if(!documents.has(t))documents.set(t,new Map());
       const byDocument=documents.get(t)!;
       const key=filing?new URL(filing).pathname.toLowerCase().replace('/attachlive/','/attachhis/'):url;
@@ -217,6 +231,7 @@ export async function scanEarly(snapshot:SnapshotData,now:Date,readers:Record<st
   let events=0;
   for(const [t,docs] of documents){
     const c=companies.get(t)!;
+    c.includeSmallOrders=!!accountsReader;
     c.events=[...docs.values()].flat().sort((a,b)=>(b.text||b.title).length-(a.text||a.title).length);
     events+=docs.size;
   }
@@ -239,6 +254,27 @@ export async function scanEarly(snapshot:SnapshotData,now:Date,readers:Record<st
     }
     await yieldToServer();
   }
+  const metrics=new Map(snapshot.rows.map(s=>[s.t,s]));
+  const funds=new Map<string,Accounts|undefined>();
+  if(accountsReader&&rows.length){
+    const tickers=rows.filter(r=>r.exchange==='NSE').map(r=>r.t).sort();
+    if(tickers.length>600)notes.push('Over 600 candidates. Some annual accounts were skipped.');
+    try{
+      const data=tickers.length?await accountsReader(tickers.slice(0,600)):[];
+      if(data.length>600)throw Error('Ambiguous annual accounts');
+      for(const f of data)funds.set(f.t,funds.has(f.t)?undefined:annualContext(f,asOf));
+    }catch{funds.clear();notes.push('Annual accounts unavailable. Check order size and cash conversion.');}
+  }
+  for(const [i,row] of rows.entries()){
+    const c=companies.get(row.t)!,a=funds.get(row.t);
+    // Re-evaluate only issuers for which a sales denominator can change
+    // order selection. All cancellations and earlier awards remain in play.
+    if(a&&row.evidence.some(e=>e.kind==='order')){
+      const [updated]=earlyChange([{...c,salesCr:a.sales}],asOf);
+      if(updated)rows[i]={...updated,exchange:row.exchange};
+    }
+    research(rows[i],c,metrics.get(row.t),a,asOf);
+  }
   rows.sort(rankEarly);
   return {market:'IN',asOf,from,builtAt:now.toISOString(),snapshotAt:snapshot.builtAt,rows,notes,
     capBasis:'NSE close × reported shares. BSE-only uses stored Screener.in market cap on its observation date. Both in ₹ crore.',
@@ -253,7 +289,7 @@ export async function readEarlyChange(){
   const now=new Date(),date=marketDate('IN',now),key=snap.builtAt+'|'+date;
   if(recent&&recent.until>now.getTime()&&recent.result.snapshotAt===snap.builtAt&&recent.result.asOf===date)return recent.result;
   if(pending?.key===key)return pending.task;
-  const task=readBse().catch(()=>null).then(extra=>scanEarly(snap,now,feeds,extra,kvMGet));
+  const task=readBse().catch(()=>null).then(extra=>scanEarly(snap,now,feeds,extra,kvMGet,readFunds));
   pending={key,task};
   try{
     const result=await task;
