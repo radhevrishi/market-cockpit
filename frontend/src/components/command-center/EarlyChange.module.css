@@ -1,0 +1,25 @@
+.scan{--line:var(--mc-border-2,#ccd6df);--accent:var(--mc-cyan,#117b9c);--muted:var(--mc-text-2,#536778);--tint:color-mix(in srgb,var(--accent) 8%,transparent);flex:1 1 0;min-height:0;min-width:0;overflow:auto;scrollbar-gutter:stable;font:12px/1.48 system-ui,sans-serif;color:var(--mc-text-1);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;container-type:inline-size}
+.scan button,.scan input,.scan select{font:inherit;background:var(--mc-bg-0);color:inherit;border:1px solid var(--line);border-radius:5px;padding:5px 8px;min-width:0}
+.scan button,.scan summary,.scan select{cursor:pointer}
+.scan a,.scan summary,.scan button:hover{color:var(--accent)}
+.scan button:focus-visible,.scan summary:focus-visible,.scan a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.scan button[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--tint);font-weight:650}
+.line{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:5px 0}
+.line strong{font-size:15px;margin-right:auto}
+.meta,.scan small{color:var(--muted);font-size:11.5px}
+.filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:9px 0}
+.filters input{grid-column:1/-1}
+.scan details{margin:6px 0}
+.scan p{margin:4px 0}
+.reason{border-inline-start:3px solid var(--accent);padding:7px 10px;background:var(--tint);margin:7px 0}
+.warning{border-left:3px solid #c0802f;padding-left:7px;margin:6px 0}
+.detail{margin:8px 0;padding:4px 0;border-top:1px solid var(--line)}
+.detail blockquote{margin:3px 0 7px;line-height:1.55;white-space:pre-line}
+.grid{display:grid;grid-template-columns:1fr;margin-top:8px;border-top:1px solid var(--line)}
+.grid button{border:0;border-bottom:1px solid var(--line);border-radius:0;text-align:left;background:transparent;display:grid;grid-template-columns:1fr auto;align-content:start;gap:1px 5px;padding:8px}
+.grid button[aria-current=true]{background:var(--tint);box-shadow:inset 3px 0 var(--accent)}
+.grid button b{font-size:13px}
+.grid button span{grid-column:1/-1}
+.grid button small:last-child{grid-column:1/-1}
+@container(min-width:650px){.filters{grid-template-columns:2fr repeat(4,1fr)}.filters input{grid-column:auto}.grid{grid-template-columns:1fr 1fr}.grid button{border-right:1px solid var(--line)}.reason{padding:10px 14px;font-size:13px}}
+@media(max-width:1100px){.scan{flex:0 1 auto;max-height:76vh}}

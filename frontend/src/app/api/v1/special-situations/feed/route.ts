@@ -10,7 +10,7 @@
 // Output: per-category arrays + last_updated for liveness pill.
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { compactSpecialFeed } from '@/lib/special-feed-projection';
+import { compactSpecialFeed, earlySpecialFeed, EARLY_SPECIAL_KEY } from '@/lib/special-feed-projection';
 import { evidenceDate, uniqueShortlist } from '@/lib/command-center/research-shortlists';
 import { NextResponse } from 'next/server';
 import { kvGet, kvSet } from '@/lib/kv';
@@ -1153,6 +1153,12 @@ export async function GET(req: Request) {
       build: buildFeed, isUsable: feedUsable, kvTtlS: Math.round(SS_MAX_STALE_MS / 1000) + 86400,
     });
     const gated = await gatedFor(r.value, r.builtAt);
+    // Share only the verified India projection of this existing scheduled
+    // refresh. The scanner must never trigger RSS, AI or verification work.
+    if(force&&!r.rebuildFailed&&gated.final_counts&&gated.verification?.provider!=='unknown'){
+      try { await kvSet(EARLY_SPECIAL_KEY,earlySpecialFeed(gated,r.builtAt),86400); }
+      catch { /* Optional, never block the original feed on cache failure. */ }
+    }
     // Keep the verification gate on every path. The dashboard and status probe
     // need only a projection, never the full event graph or verification audit.
     const compact = compactSpecialFeed(url.searchParams.get('view'), gated);

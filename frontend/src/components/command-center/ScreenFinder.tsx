@@ -10,6 +10,7 @@ const normalize=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 const ROW_SIZE=6, SHORTCUTS=ROW_SIZE*2;
 const shortNames:Record<string,string>={
   ...Object.fromEntries(hiddenKeys.map(k=>[hiddenId(k),HIDDEN_RULES[k].short])),
+  'early-business-change':'Early Change',
   [IPO_SCREEN]:'IPO VWAP Winners','new-setups':'New stocks · 7d',convergence:'Prime Setups',
   'daily-gainers':'Daily Gainers','volume-surge':'Volume Surge','stage2-early':'Early Stage 2',
   'trend-template':'Trend + RS 80','strong-close':'Strong closes','golden-cross':'Golden cross',

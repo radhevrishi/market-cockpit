@@ -66,7 +66,7 @@ function useMarket(m:CcMarket,settings:ReturnType<typeof prefs>,choice:string,ma
           cache.current={snapshot,time:Date.now(),retry};
         }
         const requested:string[]=JSON.parse(sources);
-        const needLevels=levels&&requested.some(id=>!id.startsWith('support:')&&!id.startsWith('hidden:')&&id!=='ipo-vwap-cross');
+        const needLevels=levels&&requested.some(id=>!id.startsWith('support:')&&!id.startsWith('hidden:')&&id!=='early-business-change'&&id!=='ipo-vwap-cross');
         // Independent, local scanners can be read while slower sources finish.
         if(requested.length>1&&!needLevels)preview=setTimeout(()=>{
           if(!signal.aborted)setData({key,snapshot,extras:{warnings:[]},at,updating:true});

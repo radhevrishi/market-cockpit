@@ -5,6 +5,7 @@ import {type ScanInput} from '@/lib/command-center/watchlist-scans';
 import {matchLevel,type LevelRow} from '@/lib/screener/match-level';
 import {readTechListLocal,loadTechListServer} from '@/lib/screener/tech-lists';
 import {normTicker} from '@/lib/screener/pine-handoff';
+import {EARLY_ID,EARLY_TITLE,EARLY_URL,validEarly} from '@/lib/command-center/early-view';
 import {validHidden,hiddenKey} from '@/lib/command-center/hidden-view';
 import {marketDate,lastCompletedSession} from '@/lib/exchange-calendar';
 import {readBook} from '../charts/useBookWatchlistSync';
@@ -67,6 +68,11 @@ export async function readScanSources(m:CcMarket,ids:string[],snapshot:Snapshot,
     const book=await readBook(m);
     if(!book.ok)throw Error();
     out.held=book.items.map(r=>r.t);
+  });
+  if(m==='IN'&&wants(EARLY_ID))add([EARLY_ID],EARLY_TITLE,async()=>{
+    const feed=await json(EARLY_URL,signal,'no-store');
+    if(!validEarly(feed,marketDate(m,new Date())))throw Error();
+    out.early=feed;
   });
   const hidden=ids.filter(hiddenKey);
   if(m==='IN'&&hidden.length)add(hidden,'Hidden Strength',async()=>{
