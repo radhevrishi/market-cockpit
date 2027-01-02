@@ -162,7 +162,7 @@ export async function scanEarly(snapshot:SnapshotData,now:Date,readers:Record<st
   const unmatched=new Set<string>();
   const names=[...companies.keys()];
   if(!names.length&&!counts.overCap)throw Error('No usable India market caps');
-  const documents=new Map<string,Map<string,EarlyEvent>>();
+  const documents=new Map<string,Map<string,EarlyEvent[]>>();
   const sources:EarlySource[]=[],notes:string[]=[];
   if(!extra)notes.push('Additional BSE accounts unavailable.');
   // Read sequentially so only one large batch is live at a time.
@@ -198,8 +198,16 @@ export async function scanEarly(snapshot:SnapshotData,now:Date,readers:Record<st
       if(!documents.has(t))documents.set(t,new Map());
       const byDocument=documents.get(t)!;
       const key=filing?new URL(filing).pathname.toLowerCase().replace('/attachlive/','/attachhis/'):url;
+      // One board meeting PDF can support separate exchange notices for a
+      // resignation, appointment and fundraise. Preserve each same-day line.
+      // Later reposts of the PDF cannot reset the original observation day.
       const existing=byDocument.get(key);
-      if(!existing||date<existing.date||date===existing.date&&(entry.primary&&!existing.primary||entry.primary===existing.primary&&detail.length>(existing.text?.length??0)))byDocument.set(key,entry);
+      if(!existing||date<existing[0].date)byDocument.set(key,[entry]);
+      else if(date===existing[0].date){
+        const same=existing.findIndex(e=>(e.text||e.title)===(entry.text||entry.title));
+        if(same<0)existing.push(entry);
+        else if(entry.primary&&!existing[same].primary)existing[same]=entry;
+      }
       info.count++;
       if(!info.first||date<info.first)info.first=date;
       if(!info.last||date>info.last)info.last=date;
@@ -209,7 +217,7 @@ export async function scanEarly(snapshot:SnapshotData,now:Date,readers:Record<st
   let events=0;
   for(const [t,docs] of documents){
     const c=companies.get(t)!;
-    c.events=[...docs.values()];
+    c.events=[...docs.values()].flat().sort((a,b)=>(b.text||b.title).length-(a.text||a.title).length);
     events+=docs.size;
   }
   if(at-built>72*3600000)notes.push('The India snapshot is more than three days old. Check the market cap dates.');

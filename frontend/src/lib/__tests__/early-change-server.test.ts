@@ -147,3 +147,25 @@ test('existing PDF cache can resolve an award, never a conflicting document or a
   assert.equal(failure.rows[0].status,'watch');
   assert.ok(failure.notes.some(s=>s.includes('Cached order')));
 });
+
+test('each Bafna board resolution survives same-PDF grouping and sparse rating notices stay unverified',async()=>{
+  const texts=[
+    'Resignation of the managing director from the company.',
+    'Appointment of a Chief Executive Officer of the company.',
+    'Allotment of 21290701 securities pursuant to Preferential Issue.',
+  ];
+  const batch=texts.map(text=>({...disclosure,text}));
+  const r=await scanEarly(snapshot(),now,reader([...batch,batch[1]]));
+  assert.equal(r.coverage.events,1);
+  assert.deepEqual(r.rows[0].evidence.map(e=>e.kind).sort(),['capital','leadership']);
+  assert.equal(r.rows[0].status,'watch');
+  const review=async(text:string)=>(await scanEarly(snapshot(),now,reader([{...disclosure,text}]))).rows[0];
+  const credit=await review('Revision in Outlook of the Credit Ratings assigned to the bank loan facilities of the Company by ICRA Limited.');
+  assert.equal(credit.status,'watch');
+  assert.match(credit.why,/direction unverified/);
+  assert.equal(credit.evidence[0].confirmed,false);
+  assert.equal(await review('Revision in outlook of the credit ratings to negative.'),undefined);
+  const purchase=await review('The Board of Directors of the Company in its meeting approved the proposal for acquisition of 90% of the Shares of a Japanese manufacturer, subject to conditions.');
+  assert.equal(purchase.status,'watch');
+  assert.equal(purchase.evidence[0].kind,'acquisition');
+});

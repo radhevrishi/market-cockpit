@@ -105,6 +105,9 @@ function classify(c:EarlyCompany,e:EarlyEvent,s:string):Candidate[] {
 
   const credit=creditChange(s);
   if(credit&&firm)add('credit',credit,true,false);
+  else if(primary&&rating.test(s)&&!worse.test(s)&&/\brevision (?:in|of) (?:the )?outlook of (?:the )?(?:credit )?ratings?\b/i.test(s)
+    &&!/\b(?:reaffirm\w*|unchanged|stable|negative|positive|withdraw\w*)\b/i.test(s))
+    add('credit','Outlook revised · direction unverified',false,false);
   // A laboratory or a restart is operating evidence, not proof of extra sales.
   const lab=/\b(?:quality control|QC) lab(?:oratory)?\b/i.test(s)&&/\b(?:inaugurat\w*|commissioned|opened|operational)\b/i.test(s);
   const resumed=plant.test(s)&&/\b(?:resumed (?:commercial )?(?:operations|production|manufacturing)|restarted production|resumption of (?:commercial )?(?:production|operations)|production (?:has |was )?resumed)\b/i.test(s);
@@ -119,7 +122,8 @@ function classify(c:EarlyCompany,e:EarlyEvent,s:string):Candidate[] {
   // control of this issuer. Price, closing and integration are still open.
   const stake=s.match(/\b(?:acquisition of|acquir(?:ed|ing|e))\s+(\d{1,3}(?:\.\d+)?)\s*%\s+(?:of (?:the )?)?(?:equity )?(?:shares?|stake|shareholding|share capital)\s+(?:of|in)\b/i);
   if(stake&&Number(stake[1])>50&&Number(stake[1])<=100&&primary&&
-    !/\b(?:by the promoter|in (?:our|the) company|of (?:our|the) company|open offer|inter[- ]se|subsidiary|upto|up to)\b/i.test(s))
+    !/^\s*(?:our|the) company\b/i.test(s.slice((stake.index??0)+stake[0].length))&&
+    !/\b(?:by the promoter|open offer|inter[- ]se|subsidiary|upto|up to)\b/i.test(s))
     add('acquisition','Majority acquisition to verify',false,false);
   if(executive.test(s)&&/\b(?:appoint(?:ed|ment|s)|named|takes? charge|joins?)\b/i.test(s)&&
     !/\b(?:re[- ]?appoint\w*|renewal|extension|resign\w*|cessation|tenure|independent director|interim|subsidiary)\b/i.test(s)){
@@ -238,7 +242,8 @@ function readCompany(c:EarlyCompany,cut:number): EarlyRow|null {
   }
   if(byKind.has('capital'))risks.push('Check dilution and cash actually received');
   if(byKind.has('acquisition'))risks.push('Deal completion and contribution unverified');
-  if(!first.confirmed)risks.push(!first.url?'Original link unavailable':!first.source||first.source==='Source unavailable'?'Source missing':'Verify execution in the primary filing');
+  if(first.kind==='credit'&&!first.confirmed)risks.push('Check the rating rationale for a possible deterioration');
+  else if(!first.confirmed)risks.push(!first.url?'Original link unavailable':!first.source||first.source==='Source unavailable'?'Source missing':'Verify execution in the primary filing');
   else if(!first.material){
     if(first.kind==='turnaround')risks.push('Confirm sales growth and recurring earnings');
     if(first.kind==='leadership')risks.push('Appointment alone leaves operating impact open');
@@ -251,7 +256,7 @@ function readCompany(c:EarlyCompany,cut:number): EarlyRow|null {
   const evidence=[...byKind.values()].map(({kind,label,date,title,text,url,source,confirmed,amountCr})=>
     ({kind,label,date,title,text,url,source,confirmed,...(amountCr!=null?{amountCr}:{})}));
   return {t,n:clean(c.n)||t,sec:c.sec,mc:c.mc,mcAt:c.mcAt,status:signal?'signal':'watch',
-    date:first.date,why:why+' · '+origin,next:next[first.kind],risks:[...new Set(risks)],evidence};
+    date:first.date,why:why+' · '+origin,next:first.kind==='credit'&&!first.confirmed?'Compare the old and new outlook and rating in the original before drawing a conclusion.':next[first.kind],risks:[...new Set(risks)],evidence};
 }
 
 export function earlyChange(companies:readonly EarlyCompany[],asOf:string):EarlyRow[] {
