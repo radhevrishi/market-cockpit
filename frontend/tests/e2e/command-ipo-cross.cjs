@@ -59,7 +59,7 @@ async function run() {
       import {createRoot} from 'react-dom/client';
       import CommandCenter from './src/components/command-center/CommandCenter';
       createRoot(document.querySelector('main')).render(<CommandCenter/>);` },
-    bundle: true, jsx: 'automatic', write: false, platform: 'browser',
+    outdir: 'test-output', bundle: true, jsx: 'automatic', write: false, platform: 'browser',
     define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
     plugins: [{ name: 'navigation', setup(builder) {
       builder.onResolve({filter:/^next\/navigation$/}, () => ({ path: 'nav', namespace: 'mock' }));
@@ -126,12 +126,13 @@ async function run() {
         // An explicit IPO link wins even when the last screen only showed futures.
         if (width === 768) await page.evaluate(() => localStorage.setItem('mc:command-center:v1',
           JSON.stringify({v:3,market:'US',screen:'commodities'})));
-        await page.addScriptTag({ content: bundle.outputFiles[0].text });
+        await page.addStyleTag({ content: bundle.outputFiles.find(f=>f.path.endsWith('.css'))?.text || '' });
+        await page.addScriptTag({ content: bundle.outputFiles.find(f=>f.path.endsWith('.js')).text });
         await panel.waitFor();
         await symbols.waitFor();
         await page.getByLabel('Excluded IPO stock').getByText('ALREADY excluded').waitFor();
         assert.match(await page.getByLabel('Excluded IPO stock').innerText(),/2026-02-20 predates/);
-        const gate = page.getByRole('checkbox',{name:/Above 200 EMA/i});
+        const gate = page.getByRole('checkbox',{name:/^Above 200 EMA$/i});
         const control = name => panel.getByRole('button',{name});
         const checkWindow = async currentMarket => {
           const content = await panel.innerText();
@@ -278,7 +279,8 @@ async function run() {
         // A stock link from elsewhere must not silently open the first IPO winner.
         assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mc:command-center:v1')).screen),screen);
         await page.goto('https://fixture.test/command-center?market='+market+'&symbol=ALREADY');
-        await page.addScriptTag({ content: bundle.outputFiles[0].text });
+        await page.addStyleTag({ content: bundle.outputFiles.find(f=>f.path.endsWith('.css'))?.text || '' });
+        await page.addScriptTag({ content: bundle.outputFiles.find(f=>f.path.endsWith('.js')).text });
         await page.getByLabel('ALREADY chart fundamentals').waitFor();
         await gate.waitFor();
         assert.equal(await panel.count(),0);

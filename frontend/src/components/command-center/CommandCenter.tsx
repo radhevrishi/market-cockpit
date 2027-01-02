@@ -315,14 +315,14 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
         if(last){
           // A complete snapshot can be several MB. Check its publication
           // time before replacing the table under the investor's cursor.
-          const probe=await reviewGet(url+'&view=pulse',signal,'no-store');
+          const probe=await reviewGet(url+'&view=stamp',signal,'no-store');
           if(!probe.ok)throw Error('Update check failed');
           const meta=await probe.json();
           if(meta?.market===m&&meta.ok&&meta.builtAt===last){if(!signal.aborted)setErr(null);return true;}
         }
         if(signal.aborted)return false;
         setSnapshotLoading(true);
-        const r=await reviewGet(url,signal,last||snapshotRetry?'reload':'default');
+        const r=await reviewGet(url+'&view=rows',signal,'no-cache');
         if(!r.ok)throw Error('HTTP '+r.status);
         if(!(r.headers.get('content-type')||'').includes('application/json'))throw Error('Unexpected response type.');
         const j=await r.json();

@@ -131,3 +131,13 @@
   .coverage .toggle,.coverage summary{min-height:34px}
 }
 .rateControls{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;font-size:12px;color:var(--mc-text-2)}
+
+.audit{font-size:12px;min-width:0;overflow-wrap:anywhere}
+.audit summary{cursor:pointer;color:var(--mc-text-2)}
+.audit summary b{color:var(--accent)}
+.audit .quick{margin:8px 0;align-items:center}
+.audit input{max-width:100%;padding:5px 8px;border:1px solid var(--line);border-radius:5px;color:inherit;background:var(--mc-bg-1)}
+.auditRow{display:grid;grid-template-columns:1fr 1.15fr 1.85fr;gap:12px;align-items:start;border-top:1px solid var(--line);padding:7px 0}
+.auditRow small{display:block;color:var(--mc-text-2);font-size:11px}
+.auditRow a{color:var(--accent)}
+@media(max-width:620px){.auditRow{grid-template-columns:1fr 1fr;gap:4px 10px}.auditRow>div:last-child{grid-column:1/-1}}

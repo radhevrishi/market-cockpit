@@ -30,7 +30,7 @@ export function SavedValuationsPanel({ onLoad }: { onLoad?: (v: SavedValuation) 
       const map: Record<string, number> = {};
       for (const m of markets) {
         try {
-          const res = await fetch(`/api/market/quotes?market=${m}`, { cache: 'no-store' });
+          const res = await fetch(`/api/market/quotes?market=${m}&fields=ticker,price`, { cache: 'no-store' });
           if (!res.ok) continue;
           const j = await res.json();
           const stocks = Array.isArray(j?.stocks) ? j.stocks : [];

@@ -63,7 +63,8 @@ jobs:
           umask 077
           test -n "$CRON_SECRET"
           BASE="${CRON_BASE_URL:-https://market-cockpit-production.up.railway.app}"
-          curl -fsS --proto "=https" --max-time 120 --max-filesize 268435456 -H "x-cron-secret: $CRON_SECRET" "$BASE/api/v1/user-state?export=1&tradebook=1" -o user-data.json
+          curl -fsS --compressed --proto "=https" --max-time 120 --max-filesize 268435456 -H "x-cron-secret: $CRON_SECRET" "$BASE/api/v1/user-state?export=1&tradebook=1" -o user-data.json
+          test "$(stat -c %s user-data.json)" -le 268435456
           node .github/scripts/user-data-backup.mjs verify user-data.json --nightly
       - name: Encrypt and authenticate artifact round-trip
         env:

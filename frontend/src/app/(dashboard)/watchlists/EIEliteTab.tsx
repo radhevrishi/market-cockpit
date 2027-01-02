@@ -96,7 +96,7 @@ export function EIEliteTab() {
         allStocks=dueEliteFilings(checks,hiddenNow.current,attempts.current,Date.now());
         if(!allStocks.length){setNotice('No dated bench entries due for another check.');return;}
       }else{
-      const qres = await fetch('/api/market/quotes?market=india', { cache: 'no-store',signal:AbortSignal.timeout(20000) });
+      const qres = await fetch('/api/market/quotes?market=india&fields=ticker', { cache: 'no-store',signal:AbortSignal.timeout(20000) });
       if (!qres.ok) throw new Error('Failed to load stock list');
       const qj = await qres.json();
       allStocks = (Array.isArray(qj?.stocks) ? qj.stocks : [])

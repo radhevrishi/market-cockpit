@@ -45,7 +45,7 @@ export function useRewardedIndex(tickers: ReadonlyArray<string | null | undefine
     for (const t of todo) asked[market].add(t);
     for (let i = 0; i < todo.length; i += CHUNK) {
       const c = todo.slice(i, i + CHUNK);
-      fetch(`/api/v1/stock-screener?market=${market}&tickers=${encodeURIComponent(c.join(','))}`, { signal: AbortSignal.timeout(25_000) })
+      fetch(`/api/v1/stock-screener?market=${market}&tickers=${encodeURIComponent(c.join(','))}&view=strength`, { signal: AbortSignal.timeout(25_000) })
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => {
           if (!j || !Array.isArray(j.rows)) { for (const t of c) asked[market].delete(t); return; }   // ask again next time

@@ -36,7 +36,7 @@ export default function ScreenCompare({ screens, current, currentId, rows, other
   useEffect(() => {
     if (!crossMarket || otherRows?.length || fetched?.market === otherMarket) return;
     const ctrl = new AbortController();
-    fetch(`/api/v1/stock-screener?market=${otherMarket}`, { cache: 'no-store', signal: ctrl.signal })
+    fetch(`/api/v1/stock-screener?market=${otherMarket}&view=rows`, { cache: 'no-cache', signal: ctrl.signal })
       .then(async (r) => { const j = await r.json(); if (!r.ok || !j?.ok || !Array.isArray(j.rows)) throw new Error(j?.error || 'Could not load the other market'); return j.rows as ScreenRow[]; })
       .then((list) => setFetched({ market: otherMarket, rows: list.map((r) => { const tv = tvSectorOf(otherMarket, r.sec, r.ind, r.t); return tv && tv !== r.tvSec ? { ...r, tvSec: tv } : r; }) }))
       .catch((e) => { if (!ctrl.signal.aborted) setLoadErr({ market: otherMarket, msg: e?.message || 'Could not load the other market' }); });

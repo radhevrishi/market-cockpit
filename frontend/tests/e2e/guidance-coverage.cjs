@@ -67,6 +67,19 @@ async function run(){
       const rows=p.locator('tbody tr');
       const coverage=p.locator('summary').filter({hasText:'329 records · 257 companies'});
       await coverage.waitFor();
+      if(!process.env.MC_GUIDANCE_FIXTURE){
+        const audit=p.locator('[data-issuer-audit]');
+        assert.match(await audit.innerText(),/6 of 257 companies/);
+        await audit.locator('summary').focus();
+        await p.keyboard.press('Enter');
+        await audit.getByText('Unscored raise · 1',{exact:true}).click();
+        await audit.getByText('FIRM5 · IN',{exact:true}).waitFor();
+        await audit.getByRole('textbox').fill('unmatched');
+        await audit.getByText('0 matches',{exact:true}).waitFor();
+        await audit.getByRole('textbox').fill('');
+        assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'audit overflow at '+width);
+        await audit.locator('summary').click();
+      }
       await p.getByText(/Disclosure refresh overdue/).first().waitFor();
       assert.match(await coverage.innerText(),/7 upgrades · 6 active · 5 scored/);
       assert.equal(await rows.count(),6);

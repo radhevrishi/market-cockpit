@@ -146,6 +146,9 @@ export function growthLabelHold(label: string | null | undefined, family: string
 export function ambiguousGrowthWording(statement:string|null|undefined,family:string):string|null {
   const t=String(statement||'').replace(/\s+/g,' ').trim();
   if(!t)return null;
+  if(/\b(?:our|the company['’]s) (?:long[- ]term )?(?:ambition|aspiration) is to (?:achieve|reach|grow|deliver|cross|become)\b/i.test(t)
+    && !/\b(?:guid(?:e|ing|ance)|reaffirm|reiterate|reiterating)\b/i.test(t))
+    return 'Management calls this an ambition. Check for a separate, dated forecast.';
   const ranges=/\b(?:between\s+)?(\d{1,3}(?:\.\d+)?)\s*(?:%|per ?cent)?\s*(?:to|and|[-–—])\s*(\d{1,3}(?:\.\d+)?)\s*(?:%|per ?cent\b)/gi;
   for(const match of t.matchAll(ranges)){
     const before=t.slice(0,match.index);
@@ -157,6 +160,9 @@ export function ambiguousGrowthWording(statement:string|null|undefined,family:st
     && !/\b(?:we|our|yes|correct|confirmed)\b/i.test(t))
     return 'The excerpt addresses management in the second person. Confirm the target in its response.';
   if(family!=='REVENUE'&&family!=='REVENUE_GROWTH')return null;
+  if(/\b(?:deliver|dispatch|sell|ship|produce)\s+(?:about\s+|around\s+)?[\d,]+(?:\s*(?:to|[-–])\s*[\d,]+)?\s+(?:machines|vehicles|units|tonnes|pieces)\b/i.test(t)
+    &&!REVENUE_WORD.test(t))
+    return 'The quantity relates to units. Check for revenue growth on the same basis.';
   if(/\b(?:grew|increased|rose|expanded)\s+(?:at|by)\s+(?:about\s+|around\s+)?\d+(?:\.\d+)?\s*(?:%|per ?cent)/i.test(t)
     && !FUTURE.test(t))
     return 'Reported growth is an outcome. Verify a separate forward target.';

@@ -260,13 +260,13 @@ export default function HeatmapPage() {
         // PATCH 0544 — Shared quote fetch dedupes with /movers when user
         // toggles inside /market-snapshot within the 60s cache window.
         // zzz108 — fire Tier 2 NOW so it overlaps Tier 1's latency.
-        const broadPromise = fetchQuotesShared({ market: 'india', signal: ctrl.signal })
+        const broadPromise = fetchQuotesShared({ market: 'india', grid:true, signal: ctrl.signal })
           .catch((e) => { console.warn('[heatmap] background TIER 2 prefetch error:', e); return null as unknown as ApiResponse; });
         // ── TIER 1: live index-scoped intraday quotes ─────────────────
         const [n50Json, mcJson, scJson] = await Promise.all([
-          fetchQuotesShared({ market: 'india', index: 'nifty50', signal: ctrl.signal }),
-          fetchQuotesShared({ market: 'india', index: 'midcap150', signal: ctrl.signal }),
-          fetchQuotesShared({ market: 'india', index: 'smallcap150', signal: ctrl.signal }),
+          fetchQuotesShared({ market: 'india', grid:true, index: 'nifty50', signal: ctrl.signal }),
+          fetchQuotesShared({ market: 'india', grid:true, index: 'midcap150', signal: ctrl.signal }),
+          fetchQuotesShared({ market: 'india', grid:true, index: 'smallcap150', signal: ctrl.signal }),
         ]);
         const tier1 = {
           nifty50: n50Json as ApiResponse,

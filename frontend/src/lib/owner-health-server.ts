@@ -1,5 +1,5 @@
 import { getPool } from './db';
-import { kvMGet } from './kv';
+import { kvMGet, kvUsageSnapshot } from './kv';
 import { fetchMeterReport } from './fetch-meter';
 import { jobList } from './job-list';
 import { aiBudgetStatus } from './anthropic-meter';
@@ -59,8 +59,11 @@ async function read(now:Date):Promise<Snapshot>{
     safe(database(),null),safe(scans(),[]),safe(jobList(now),null),safe(receipts(now),{mail:[],watch:null}),safe(aiBudgetStatus(),null),
   ]);
   const meter=fetchMeterReport(0);
+  const resources=(globalThis as any).__MC_RESOURCE_SNAPSHOT__?.();
+  if(resources) { const {mb,hits,storeReads,evictions}=kvUsageSnapshot().readCache; resources.cache={mb,hits,storeReads,evictions}; }
   const version=process.env.RAILWAY_GIT_COMMIT_SHA;
   const snapshot:Snapshot={
+    resources,
     generated_at:new Date().toISOString(),overall_status:'degraded',db,scans:lists,...mail,budget,
     jobs:(jobs?.jobs??[]).map(({name,last,ok,next,paused,running,off})=>({name,last,ok,next,paused,running,off})),
     scheduler:jobs?.scheduler??null,

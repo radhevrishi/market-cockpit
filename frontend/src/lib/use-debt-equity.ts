@@ -56,7 +56,7 @@ function askDe(market: 'IN' | 'US', list: string[]): void {
   for (let i = 0; i < todo.length; i += CHUNK) chunks.push(todo.slice(i, i + CHUNK));
   for (const c of chunks) {
     const pending = new Set(c);
-    fetch(`/api/v1/stock-screener?market=${market}&tickers=${encodeURIComponent(c.join(','))}`, { signal: AbortSignal.timeout(30_000) })
+    fetch(`/api/v1/stock-screener?market=${market}&tickers=${encodeURIComponent(c.join(','))}&view=conviction`, { signal: AbortSignal.timeout(30_000) })
       .then((r) => (r.ok ? r.json() : null)).then((j) => (j && Array.isArray(j.rows) ? { de: deIndex(j.rows), st: stageIndex(j.rows), x: extrasIndex(j.rows, market), rows: j.rows as any[], only: j.forensicOnly } : null)).catch(() => null)
       .then((part) => {
         if (part) { Object.assign(_deCache[market], part.de); Object.assign(_stCache[market], part.st); Object.assign(_xCache[market], part.x); keepRows(part.rows, market); keepForensicOnly(part.only, market); for (const t of pending) _deAsked[market].add(t); _ver++; }
@@ -77,7 +77,7 @@ export async function withCbFigures<T extends { ticker?: string }>(entries: T[],
   const todo = list.filter((t) => !_deAsked[market].has(t));
   const chunks: string[][] = [];
   for (let i = 0; i < todo.length; i += CHUNK) chunks.push(todo.slice(i, i + CHUNK));
-  await Promise.all(chunks.map((c) => fetch(`/api/v1/stock-screener?market=${market}&tickers=${encodeURIComponent(c.join(','))}`, { signal: AbortSignal.timeout(timeoutMs) })
+  await Promise.all(chunks.map((c) => fetch(`/api/v1/stock-screener?market=${market}&tickers=${encodeURIComponent(c.join(','))}&view=conviction`, { signal: AbortSignal.timeout(timeoutMs) })
     .then((r) => (r.ok ? r.json() : null)).catch(() => null)
     .then((j) => {
       if (!j || !Array.isArray(j.rows)) return;

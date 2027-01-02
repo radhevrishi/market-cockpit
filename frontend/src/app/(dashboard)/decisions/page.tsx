@@ -166,7 +166,7 @@ export default function DecisionsPage() {
     const timer = setTimeout(() => ctl.abort(), 18_000);
     (async () => {
       try {
-        const r = await fetch('/api/market/quotes?market=india', { cache: 'no-store', signal: ctl.signal });
+        const r = await fetch('/api/market/quotes?market=india&fields=ticker,price', { cache: 'no-store', signal: ctl.signal });
         if (!r.ok) return;
         const j = await r.json();
         if (cancelled) return;

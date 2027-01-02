@@ -81,5 +81,35 @@
     "aliases": [
       "69b72943-f598-4937-8f18-084f50001c04.pdf"
     ]
+  },
+  {
+    "ticker": "ARVSMART",
+    "filedAt": "2026-11-11",
+    "url": "https://nsearchives.nseindia.in/corporate/539301_11112026141244_ASLTranscriptQ2H1FY27.pdf#page=6",
+    "company": "Arvind SmartSpaces",
+    "revisionQuotes": [
+      "Accordingly, we are revising our FY '27 bookings growth guidance upwards from our earlier stated range of 35% to 40%, which was about INR2,100 crores to INR2,200 crores to the range of INR2,600 crores to INR2,700 crores, translating into 70% to 75% year-on-year growth."
+    ],
+    "held": "2026-11-06"
+  },
+  {
+    "ticker": "CREDITACC",
+    "filedAt": "2026-10-26",
+    "url": "https://nsearchives.nseindia.in/corporate/CREDITACC_26102026125458_Transcript.pdf#page=5",
+    "company": "CreditAccess Grameen",
+    "revisionQuotes": [
+      "We raised our profitability guidance for FY27, ROA of 5.2% to 5.8% versus 4% to 4.8% earlier and ROE of 21% to 24% versus 16% to 20% earlier."
+    ],
+    "held": "2026-10-22"
+  },
+  {
+    "ticker": "PACEDIGITK",
+    "filedAt": "2026-11-06",
+    "url": "https://nsearchives.nseindia.in/corporate/PACE_06112026183338_Intimation_Transcript_of_Earning_Call.pdf#page=6",
+    "company": "Pace Digitek",
+    "revisionQuotes": [
+      "Given our H1 performance and the execution visibility, we have revised our FY27 revenue guidance upwards, to Rs. 3,300 to Rs. 3,500 crores range against our earlier guidance of Rs. 3,200 to Rs. 3,400 crores."
+    ],
+    "held": "2026-11-02"
   }
 ]

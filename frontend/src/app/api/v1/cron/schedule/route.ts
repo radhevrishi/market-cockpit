@@ -3,7 +3,8 @@
 // the heartbeat's last success and the next slot. Public: no secrets, nothing changes.
 
 import { NextResponse } from 'next/server';
-import { APP_JOBS, LIGHT_JOBS, GITHUB_SCHEDULED, prevSlot, nextSlot, slotWindowMs, lockKeyFor, staleAfterHoursFor, MAX_CONCURRENT } from '@/lib/app-scheduler';
+import { APP_JOBS, LIGHT_JOBS, GITHUB_SCHEDULED, lastJobSlot, nextSlot, slotWindowMs, lockKeyFor, staleAfterHoursFor, MAX_CONCURRENT } from '@/lib/app-scheduler';
+import { nextRebuild } from '@/lib/screener/rebuild-schedule';
 import { kvMGet, isRedisAvailable } from '@/lib/kv';
 
 export const runtime = 'nodejs';
@@ -11,7 +12,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   const now = new Date();
-  const slots = APP_JOBS.map((j) => prevSlot(j.crons, now));
+  const slots = APP_JOBS.map((j) => lastJobSlot(j, now));
   let rows: Array<{ last_ok_at?: string | null; last_ok?: boolean; updated_at?: string; error?: string | null } | null> = APP_JOBS.map(() => null);
   let locks: Array<{ state?: string; ok?: boolean; status?: number; at?: string } | null> = APP_JOBS.map(() => null);
   const redis = isRedisAvailable();
@@ -41,7 +42,7 @@ export async function GET() {
       last_ok_at: rows[i]?.last_ok_at ?? null,
       last_ok: rows[i]?.last_ok ?? null,
       last_error: rows[i]?.last_ok === false ? (rows[i]?.error ?? null) : null,
-      next_run: nextSlot(j.crons, now)?.toISOString() ?? null,
+      next_run: (j.name === 'build-screener-in' ? nextRebuild('IN', now) : nextSlot(j.crons, now))?.toISOString() ?? null,
       stale_after_hours: staleAfterHoursFor(j.name, 25, now),
     };
   });

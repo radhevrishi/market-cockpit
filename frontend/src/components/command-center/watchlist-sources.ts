@@ -23,10 +23,10 @@ async function json(url:string,signal:AbortSignal,cache:RequestCache='default'){
 export async function readScanSnapshot(m:CcMarket,prior:Snapshot|undefined,force:boolean,signal:AbortSignal):Promise<Snapshot>{
   const url='/api/v1/stock-screener?market='+m;
   if(prior?.builtAt&&!force){
-    const stamp=await json(url+'&view=pulse',signal,'no-store').catch(()=>null);
+    const stamp=await json(url+'&view=stamp',signal,'no-store').catch(()=>null);
     if(stamp?.market===m&&stamp.builtAt===prior.builtAt)return prior;
   }
-  const j=await json(url,signal,force||prior?'reload':'default');
+  const j=await json(url+'&view=rows',signal,'no-cache');
   if(!j.ok||j.market!==m||!Array.isArray(j.rows)||!j.rows.length||!j.rows.every((r:{t?:string;px?:number})=>
     typeof r?.t==='string'&&r.t.trim()&&(r.px==null||Number.isFinite(r.px))))throw Error('Invalid screener snapshot');
   if(prior?.builtAt&&Date.parse(j.builtAt)<Date.parse(prior.builtAt))throw Error('Earlier snapshot ignored');

@@ -2,7 +2,12 @@ name: Build stock screeners (external, opt-in)
 
 on:
   schedule:
-    - cron: '5,25,45 * * * *'
+    - cron: '5 2 * * *'
+    - cron: '45 3 * * 1-5'
+    - cron: '15,45 4-9 * * 1-5'
+    - cron: '5,25,45 10-13 * * 1-5'
+    - cron: '5 15 * * 1-5'
+    - cron: '45 16 * * 1-5'
     - cron: '45 14,18,22 * * 1-5'
     - cron: '45 2 * * 2-6'
   workflow_dispatch:
@@ -24,7 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     concurrency:
-      group: external-screener-${{ github.event.inputs.market || (github.event.schedule == '5,25,45 * * * *' && 'IN' || 'US') }}
+      group: external-screener-${{ github.event.inputs.market || ((github.event.schedule == '45 14,18,22 * * 1-5' || github.event.schedule == '45 2 * * 2-6') && 'US' || 'IN') }}
       cancel-in-progress: false
     defaults:
       run:
@@ -47,5 +52,6 @@ jobs:
         run: npm ci --no-audit --no-fund --legacy-peer-deps
       - name: Build selected market
         env:
-          MARKET: ${{ github.event.inputs.market || (github.event.schedule == '5,25,45 * * * *' && 'IN' || 'US') }}
+          SCREENER_SCHEDULE: ${{ github.event.schedule }}
+          MARKET: ${{ github.event.inputs.market || ((github.event.schedule == '45 14,18,22 * * 1-5' || github.event.schedule == '45 2 * * 2-6') && 'US' || 'IN') }}
         run: node --import tsx scripts/build-screener-external.ts "$MARKET"

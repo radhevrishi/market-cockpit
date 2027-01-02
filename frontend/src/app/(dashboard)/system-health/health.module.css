@@ -28,3 +28,8 @@
 .degraded{color:var(--mc-warning,#b87312)}
 @media(max-width:780px){.grid{grid-template-columns:minmax(0,1fr)}.stat{flex-wrap:wrap}.health button{min-height:36px}}
 .switchRow button{flex:none;white-space:nowrap;min-width:72px}
+.meter{overflow:auto;max-height:22rem;margin-block:12px}
+.meter table{width:100%;border-spacing:0;font-size:12px;font-variant-numeric:tabular-nums}
+.meter th,.meter td{padding:7px 8px;white-space:nowrap;text-align:right;border-bottom:1px solid currentColor}
+.meter th:first-child{text-align:left}
+.meter thead th{background:var(--card,Canvas);color:var(--text,CanvasText);position:sticky;top:0}

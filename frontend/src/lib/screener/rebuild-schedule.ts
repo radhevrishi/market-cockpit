@@ -1,18 +1,19 @@
 // zzz1045b — when the Stock Screener data is rebuilt on the server (the app scheduler's build-screener-us / build-screener-in jobs,
 // lib/app-scheduler.ts — a test checks the crons below still match), and the next time that happens. Pure. The page's "Refresh"
 // only loads the stored snapshot again; it never starts a rebuild.
+import {isTradingDay,marketDate} from '../exchange-calendar';
 import type { ScreenMarket } from './types';
 
 /** Copied from lib/app-scheduler.ts (that module is server-only). All times UTC. */
 export const SCREENER_REBUILD_CRONS: Record<ScreenMarket, readonly string[]> = {
   US: ['45 14,18,22 * * 1-5', '45 2 * * 2-6'],
-  IN: ['5,25,45 * * * *'],
+  IN: ['5 2 * * *', '45 3 * * 1-5', '15,45 4-9 * * 1-5', '5,25,45 10-13 * * 1-5', '5 15 * * 1-5', '45 16 * * 1-5'],
 };
 
 /** Plain words for the schedule. */
 export const SCREENER_REBUILD_TEXT: Record<ScreenMarket, string> = {
   US: 'USA data is rebuilt on weekdays at 14:45, 18:45 and 22:45 UTC, and at 02:45 UTC the night after',
-  IN: 'India data is rebuilt every 20 minutes (at :05, :25 and :45 past each hour) — prices each time, company pages a slice at a time',
+  IN: 'India updates one batch of company pages daily at 07:35 IST and on each scheduled build. On NSE trading days builds run every 30 minutes from 09:15 to 15:15, every 20 minutes from 15:35 to 19:15, then at 20:35 and 22:15 IST',
 };
 
 function field(spec: string, lo: number, hi: number): Set<number> | null {
@@ -45,6 +46,29 @@ function hits(c: Parsed, d: Date): boolean {
   return c.domStar && c.dowStar ? true : c.domStar ? dowOk : c.dowStar ? domOk : domOk || dowOk;
 }
 
+// A single rolling fundamentals pass runs even when NSE is closed.
+// The remaining slots need a session. A late restart must not replay
+// the last close slot all night, or defer a newer slot to an old one.
+export const INDIA_REBUILD_WINDOW_MIN = 45;
+const indiaCrons=SCREENER_REBUILD_CRONS.IN.map(parseCron).filter((x):x is Parsed=>!!x);
+export function indiaBuildSlot(slot:Date):boolean {
+  if(!indiaCrons.some(c=>hits(c,slot)))return false;
+  return slot.getUTCHours()===2 || isTradingDay('IN',marketDate('IN',slot));
+}
+
+/** GitHub supplies the triggering expression, without a slot timestamp. */
+export function externalIndiaBuildDue(expr:string,now:Date):boolean {
+  if(!SCREENER_REBUILD_CRONS.IN.includes(expr))return false;
+  const slot=new Date(now);
+  slot.setUTCSeconds(0,0);
+  for(let i=0;i<INDIA_REBUILD_WINDOW_MIN;i++){
+    const current=indiaCrons.findIndex(c=>hits(c,slot));
+    if(current>=0)return SCREENER_REBUILD_CRONS.IN[current]===expr&&indiaBuildSlot(slot);
+    slot.setUTCMinutes(slot.getUTCMinutes()-1);
+  }
+  return false;
+}
+
 /** The first scheduled minute strictly after `now` (UTC), across the market's crons; null if none within 8 days. */
 export function nextRebuild(market: ScreenMarket, now: Date = new Date()): Date | null {
   const parsed = SCREENER_REBUILD_CRONS[market].map(parseCron).filter((x): x is Parsed => !!x);
@@ -53,7 +77,7 @@ export function nextRebuild(market: ScreenMarket, now: Date = new Date()): Date 
   t.setUTCSeconds(0, 0);
   for (let i = 0; i < 8 * 24 * 60; i++) {
     t.setUTCMinutes(t.getUTCMinutes() + 1);
-    if (parsed.some((c) => hits(c, t))) return new Date(t.getTime());
+    if (market==='IN'?indiaBuildSlot(t):parsed.some((c) => hits(c, t))) return new Date(t.getTime());
   }
   return null;
 }

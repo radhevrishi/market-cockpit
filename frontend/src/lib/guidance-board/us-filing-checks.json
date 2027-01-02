@@ -1,0 +1,314 @@
+[
+  {
+    "t": "SKIL",
+    "date": "2026-12-09",
+    "path": "1774675/000143774926039244/ex_1016891.htm",
+    "source": "https://www.sec.gov/Archives/edgar/data/1774675/000143774926039244/ex_1016891.htm",
+    "sourceDate": "2026-12-09",
+    "metric": "EBITDA",
+    "period": "FY27",
+    "readA": [
+      116,
+      116
+    ],
+    "readB": [
+      108,
+      108
+    ],
+    "a": [
+      116,
+      120
+    ],
+    "b": [
+      108,
+      116
+    ],
+    "name": "Adjusted EBITDA",
+    "unit": "M",
+    "basis": "NON_GAAP",
+    "quote": "Adjusted EBITDA (1) $116 million – $120 million $108 million – $116 million",
+    "prior": "",
+    "priorDate": "",
+    "priorQuote": "",
+    "why": "Skillsoft raised both ends of its adjusted EBITDA range. Revenue was maintained. Check the treatment of strategic financing costs.",
+    "block": "",
+    "flag": ""
+  },
+  {
+    "t": "BAX",
+    "date": "2026-11-19",
+    "path": "10456/000162828026074973/exhibit991.htm",
+    "source": "https://www.sec.gov/Archives/edgar/data/10456/000001045626000004/bax-20260930xex991.htm",
+    "sourceDate": "2026-10-29",
+    "metric": "REVENUE_GROWTH",
+    "period": "FY26",
+    "readA": [
+      3,
+      4
+    ],
+    "readB": [
+      2,
+      3
+    ],
+    "a": [
+      3,
+      4
+    ],
+    "b": [
+      2,
+      3
+    ],
+    "name": "Organic sales growth · continuing operations",
+    "unit": "%",
+    "basis": "ORGANIC",
+    "quote": "Organic sales growth from continuing operations: 3% to 4% (previously 2% to 3%)",
+    "prior": "",
+    "priorDate": "",
+    "priorQuote": "",
+    "why": "Baxter raised organic sales growth for continuing operations on 29 October. The 19 November update repeated that range.",
+    "block": "",
+    "flag": ""
+  },
+  {
+    "t": "AVEX",
+    "date": "2026-11-13",
+    "path": "2096300/000119312526460685/d733112dex991.htm",
+    "source": "https://www.sec.gov/Archives/edgar/data/2096300/000119312526460685/d733112dex991.htm",
+    "sourceDate": "2026-11-13",
+    "metric": "REVENUE",
+    "period": "FY26",
+    "readA": [
+      820,
+      840
+    ],
+    "readB": [
+      600,
+      620
+    ],
+    "a": [
+      820,
+      840
+    ],
+    "b": [
+      700,
+      720
+    ],
+    "name": "Total sales",
+    "unit": "M",
+    "basis": "REPORTED",
+    "quote": "Total revenue of $820.0 million to $840.0 million, compared to our prior range of $700.0 million to $720.0 million",
+    "prior": "",
+    "priorDate": "",
+    "priorQuote": "",
+    "why": "The release specifies its own previous ranges and cites BlackSea in the revised forecast.",
+    "block": "Confirm whether the previous sales outlook included the same acquisition.",
+    "flag": "deal"
+  },
+  {
+    "t": "AVEX",
+    "date": "2026-11-13",
+    "path": "2096300/000119312526460685/d733112dex991.htm",
+    "source": "https://www.sec.gov/Archives/edgar/data/2096300/000119312526460685/d733112dex991.htm",
+    "sourceDate": "2026-11-13",
+    "metric": "EBITDA",
+    "period": "FY26",
+    "readA": [
+      128,
+      132
+    ],
+    "readB": [
+      88,
+      94.5
+    ],
+    "a": [
+      128,
+      132
+    ],
+    "b": [
+      105,
+      111.5
+    ],
+    "name": "Adjusted EBITDA",
+    "unit": "M",
+    "basis": "NON_GAAP",
+    "quote": "Adjusted EBITDA* of $128.0 million to $132.0 million, compared to prior range of $105.0 million to $111.5 million",
+    "prior": "",
+    "priorDate": "",
+    "priorQuote": "",
+    "why": "The release specifies its own previous ranges and cites BlackSea in the revised forecast.",
+    "block": "Confirm whether the previous EBITDA outlook included the same acquisition.",
+    "flag": "deal"
+  },
+  {
+    "t": "ENHA",
+    "date": "2026-11-12",
+    "path": "1956439/000162828026073365/0001628280-26-073365-index.htm",
+    "source": "https://www.sec.gov/Archives/edgar/data/1956439/000162828026073365/exhibit991-pressreleasex93.htm",
+    "sourceDate": "2026-11-12",
+    "metric": "EBITDA",
+    "period": "FY27",
+    "readA": [
+      26.5,
+      26.5
+    ],
+    "readB": [
+      14.1,
+      14.1
+    ],
+    "a": [
+      26.5,
+      26.5
+    ],
+    "b": null,
+    "name": "DEAG estimated EBITDA",
+    "unit": "M",
+    "basis": "NON_GAAP",
+    "quote": "5.3x DEAG’s FY2027E Adjusted EBITDA (1)(3) of approximately $26.5 million, compared with a median of 14.1x for listed live entertainment peers. FY2027E figures are Enhanced management estimates.",
+    "prior": "",
+    "priorDate": "",
+    "priorQuote": "",
+    "why": "The cited valuation multiple relates to listed peers. The EBITDA estimate belongs to the acquisition target.",
+    "block": "14.1× is a peer multiple. No previous company EBITDA guidance was disclosed here.",
+    "flag": "deal"
+  },
+  {
+    "t": "NRGV",
+    "date": "2026-11-10",
+    "path": "1828536/000182853626000116/ex991_evpressreleasex2026q.htm",
+    "source": "https://www.sec.gov/Archives/edgar/data/1828536/000182853626000116/ex991_evpressreleasex2026q.htm",
+    "sourceDate": "2026-11-10",
+    "metric": "REVENUE",
+    "period": "FY26",
+    "readA": [
+      310,
+      310
+    ],
+    "readB": [
+      270,
+      310
+    ],
+    "a": [
+      290,
+      310
+    ],
+    "b": [
+      270,
+      310
+    ],
+    "name": "Sales",
+    "unit": "M",
+    "basis": "REPORTED",
+    "quote": "Affirming full-year 2026 revenue of $290–310 million, at the top half of the previous guidance range with expected Q4 project deliveries supporting guidance",
+    "prior": "https://www.sec.gov/Archives/edgar/data/1828536/000182853626000100/ex991_evpressreleasex2026q2.htm",
+    "priorDate": "2026-08-11",
+    "priorQuote": "Raising full-year 2026 revenue guidance to $270-310 million",
+    "why": "Energy Vault affirmed a previously updated range. Check the original date of the increase.",
+    "block": "The November announcement reaffirms $290–310 million. The August guide was $270–310 million.",
+    "flag": ""
+  },
+  {
+    "t": "SDGR",
+    "date": "2026-11-04",
+    "path": "1490978/000149097826000075/sdgr-20260930x8kxexx991.htm",
+    "source": "https://www.sec.gov/Archives/edgar/data/1490978/000149097826000075/sdgr-20260930x8kxexx991.htm",
+    "sourceDate": "2026-11-04",
+    "metric": "REVENUE",
+    "period": "FY26",
+    "readA": [
+      75,
+      85
+    ],
+    "readB": [
+      65,
+      75
+    ],
+    "a": [
+      75,
+      85
+    ],
+    "b": [
+      65,
+      75
+    ],
+    "name": "Drug discovery revenue",
+    "unit": "M",
+    "basis": "REPORTED",
+    "quote": "Drug discovery revenue is expected to range from $75 million to $85 million, compared to the prior expectation of $65 million to $75 million.",
+    "prior": "",
+    "priorDate": "",
+    "priorQuote": "",
+    "why": "The disclosure raises drug discovery revenue and separately raises contract value. Neither is total company sales.",
+    "block": "Segment target only. Excluded from company-wide growth and ranking.",
+    "flag": ""
+  },
+  {
+    "t": "SGHT",
+    "date": "2026-11-04",
+    "path": "1531177/000119312526447265/0001193125-26-447265-index.htm",
+    "source": "https://www.sec.gov/Archives/edgar/data/1531177/000119312526447265/sght-ex99_1.htm",
+    "sourceDate": "2026-11-04",
+    "metric": "REVENUE",
+    "period": "FY26",
+    "readA": [
+      12,
+      12
+    ],
+    "readB": [
+      9,
+      11
+    ],
+    "a": [
+      92,
+      93
+    ],
+    "b": [
+      88,
+      92
+    ],
+    "name": "Sales",
+    "unit": "M",
+    "basis": "REPORTED",
+    "quote": "Sight Sciences raised its revenue guidance for full year 2026 to range from $92 million to $93 million, representing year-over-year growth of 19% to 20%, versus prior revenue guidance of $88 million to $92 million.",
+    "prior": "",
+    "priorDate": "",
+    "priorQuote": "",
+    "why": "The $12 million target is for Interventional Dry Eye. Sight Sciences also disclosed a separate increase for the whole company.",
+    "block": "",
+    "flag": ""
+  },
+  {
+    "t": "TALO",
+    "date": "2026-11-03",
+    "path": "1724965/000119312526445597/talo-ex99_1.htm",
+    "source": "https://www.sec.gov/Archives/edgar/data/1724965/000119312526445597/talo-ex99_1.htm",
+    "sourceDate": "2026-11-03",
+    "metric": "PRODUCTION",
+    "period": "FY26",
+    "readA": [
+      70,
+      70
+    ],
+    "readB": [
+      68,
+      68
+    ],
+    "a": [
+      68,
+      70
+    ],
+    "b": [
+      64,
+      68
+    ],
+    "name": "Average daily oil production",
+    "unit": "MBo/d",
+    "basis": "REPORTED",
+    "quote": "Avg Daily Production (MBo/d) 62.0 66.0 68.0 70.0",
+    "prior": "https://www.sec.gov/Archives/edgar/data/1724965/000119312526333122/talo-ex99_1.htm",
+    "priorDate": "2026-08-04",
+    "priorQuote": "Avg Daily Production (MBo/d) 62.0 66.0 64.0 68.0",
+    "why": "Talos raised its oil production target after an acquisition. The August update had already superseded the original range.",
+    "block": "August and November include different assets. The two endpoints of the revised range were treated as separate targets.",
+    "flag": "deal"
+  }
+]

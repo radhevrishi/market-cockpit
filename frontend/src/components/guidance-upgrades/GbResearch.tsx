@@ -101,6 +101,10 @@ export function GbResearchPanel({r,all}:{r:GbRow;all:readonly GbRow[]}){
           <div style={small}>{a.confidence} confidence · {a.known} of 100 points covered. Unmeasured factors earn no points. Compare similar coverage.</div>
           {r.usEvidence&&/^https:\/\/(?:www\.)?sec\.gov\/Archives\//i.test(r.usEvidence.url)&&
             <a style={{color:R.cyan}} href={r.usEvidence.url} target="_blank" rel="noreferrer">Reported quarter ending {r.usEvidence.end} · SEC filing ↗</a>}
+          {a.quarterSupport&&/^https:\/\/data\.sec\.gov\/api\/xbrl\/companyfacts\/CIK\d{10}\.json$/.test(a.quarterSupport.url)&&
+            <div style={small}><a style={{color:R.cyan}} href={a.quarterSupport.url} target="_blank" rel="noreferrer">SEC reported quarters · {a.quarterSupport.priorEnd} → {a.quarterSupport.end} ↗</a> · Current score only</div>}
+          {c?.usPrior&&[c.usPrior.origin,c.usPrior].map(v=>v&&v.u.startsWith('https://www.sec.gov/Archives/edgar/data/')&&
+            <div style={small} key={v.u}><a style={{color:R.cyan}} href={v.u} target="_blank" rel="noreferrer">Earlier guidance · {v.d} ↗</a> · {v.quote}</div>)}
           {a.parts.map(v=><div key={v.name} style={line}>
             <div style={{display:'grid',gridTemplateColumns:'95px 1fr 57px',alignItems:'center',gap:10}}>
               <b>{v.name}</b>

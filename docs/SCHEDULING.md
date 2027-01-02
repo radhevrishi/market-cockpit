@@ -26,7 +26,7 @@ The code is in `frontend/src/lib/app-scheduler.ts` (`APP_JOBS`). `instrumentatio
 | hub-ingest / hub-ingest-next | `7 18` / `15 18 * * *` | POST /api/market/earnings?ingest=1&force=1&month=… (the slot's month / the next month) | vercel-cron-bridge.yml |
 | build-screener-us | `45 14,18,22 * * 1-5`, `45 2 * * 2-6` | POST /api/v1/cron/build-screener?market=US | vercel-cron-bridge.yml |
 | screener-fill-us | `35 * * * *` | POST /api/v1/cron/build-screener?market=US, only when the stored snapshot was written by older code (lib/screener/rows-version) | vercel-cron-bridge.yml |
-| build-screener-in | `5,25,45 * * * *` | POST /api/v1/cron/build-screener?market=IN | vercel-cron-bridge.yml |
+| build-screener-in | `5 2 * * *`, `45 3 * * 1-5`, `15,45 4-9 * * 1-5`, `5,25,45 10-13 * * 1-5`, `5 15 * * 1-5`, `45 16 * * 1-5` | POST /api/v1/cron/build-screener?market=IN | vercel-cron-bridge.yml |
 | refresh-bench | `4 3 * * *` | GET /api/v1/cron/refresh-bench | book-watch.yml |
 | book-watch | 05:30 and 12:04 Mon–Fri, 15:04 Mon–Sat | GET refresh-bench, then GET /api/v1/cron/book-watch | book-watch.yml |
 | eo-bb-evening | `30 13 * * *` | GET /api/bot/eo-blockbuster-alert | book-watch.yml |
@@ -100,3 +100,23 @@ You can see the live schedule (last success, next run, and the state of the curr
    - `does`
    - `run`: use `http(method, path, timeoutMs)` for a single call, or write a small function for a loop, and keep its round logic pure and tested.
 3. Add a row to the table above. The test `src/lib/__tests__/zzz907-app-scheduler.test.ts` checks that every cron is valid, that names are unique, that every lock is shorter than every window, and that the moved workflows have no `schedule:` left.
+
+
+## India stock screener
+
+The 02:05 UTC (07:35 IST) build runs daily, including weekends and NSE holidays.
+It refreshes a rolling batch, prioritizing missing company data, older formats,
+failed reads and the oldest due companies. The weekly refresh target depends on
+source availability. Each build retains the three-worker limit, six-and-a-half
+minute fundamentals budget and last usable data when an upstream read fails.
+
+On NSE trading days, the scheduler also builds every 30 minutes from 09:15 to
+15:15 IST, then every 20 minutes from 15:35 to 19:15 IST as the closing file
+and technical histories arrive. Two further checks at 20:35 and 22:15 IST allow
+late data before the last support and IPO email windows. These jobs use daily
+NSE price files. Intraday quotes and alerts have their own schedules. Missed
+slots expire at the next slot or after 45 minutes, whichever comes first.
+A normal five-session week has 142 planned builds, down from 504. This is a
+count of scheduled slots. Actual resource savings depend on work per build.
+
+The opt-in external workflow mirrors the UTC slots. Manual builds stay available.

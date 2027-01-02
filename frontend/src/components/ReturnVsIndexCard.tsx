@@ -134,8 +134,8 @@ export function ReturnVsIndexCard() {
 
       // Fetch live quotes for both markets + benchmark indices in parallel.
       const [indiaRes, usRes, idxRes] = await Promise.allSettled([
-        fetch('/api/market/quotes?market=india', { cache: 'no-store' }).then((r) => r.json()),
-        fetch('/api/market/quotes?market=us', { cache: 'no-store' }).then((r) => r.json()),
+        fetch('/api/market/quotes?market=india&fields=ticker,price,changePercent', { cache: 'no-store' }).then((r) => r.json()),
+        fetch('/api/market/quotes?market=us&fields=ticker,price,changePercent', { cache: 'no-store' }).then((r) => r.json()),
         fetch('/api/market/indices', { cache: 'no-store' }).then((r) => r.json()),
       ]);
 

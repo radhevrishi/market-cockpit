@@ -17,6 +17,12 @@ const cash=String.raw`(?:(?:₹|INR|Rs\.?)\s*)?${num}\s*(?:crores?|cr)\b`;
 const amount=String.raw`${cash}(?:\s*(?:to|[-–—]|,)\s*${cash})?`;
 const value=String.raw`(?:${amount}|${rate})`;
 const approx=String.raw`(?:(?:about|around|approximately|roughly|the|earlier|previous|prior|range of|guidance of)\s+){0,3}`;
+// "to Rs. 3,300 to Rs. 3,500 crores range against our earlier
+// guidance of Rs. 3,200 to Rs. 3,400 crores". The scale is shared within
+// a pair of endpoints, never across forecasts, currencies or periods.
+const inr=String.raw`(?:₹|INR|Rs\.?)\s*`;
+const inrBand=String.raw`${inr}${num}\s*(?:to|[-–—])\s*(?:${inr})?${num}\s*(?:crores?|cr)\b`;
+const versusEarlier=new RegExp(String.raw`\bto\s+(${inrBand})\s*(?:range\s+)?(?:against|versus|compared (?:to|with))\s+(?:our |the )?(?:earlier|prior|previous) (?:guidance|outlook|forecast) of\s+(${inrBand})`,'i');
 const toFrom=new RegExp(String.raw`\b(?:to|of|at|is)\s+${approx}(${value})\s*,?\s*(?:(?:up\s+)?from|compared (?:with|to)|versus|vs\.?)\s+${approx}(${value})`,'i');
 const fromTo=new RegExp(String.raw`\bfrom\s+${approx}(${value})\s+to\s+${approx}(${value})`,'i');
 const priorThenNow=new RegExp(String.raw`\b(?:prior|previous(?:ly)?|earlier|initial(?:ly)?)\b[^.?!]{0,105}?\bguidance\s+(?:of|at|was)\s+(${value})(?:\s+by\s+(\d+)\s+(?:basis points|bps))?\.\s+(?:Accordingly,?\s+)?we\s+(?:are|have)\s+(?:rais|revis|increas|upgrad)\w*\s+our\s+(?:full[- ]year\s+)?(?:growth\s+)?guidance\s+(?:upwards?\s+)?to\s+${approx}(${value})`,'i');
@@ -37,7 +43,7 @@ function readPair(text:string):Pair|undefined{
   const dates=new Set(Array.from(periods.matchAll(yr),m=>'FY'+m[1]));
   if(dates.size!==1||/\b(?:FY|fiscal(?: year)?)\s*['’]?\d{2,4}\s*[-–—/]\s*\d\d/i.test(periods))return;
   const period=[...dates][0];
-  const cmp=priorThenNow.exec(text),up=toFrom.exec(text),reverse=fromTo.exec(text);
+  const cmp=priorThenNow.exec(text),up=versusEarlier.exec(text)??toFrom.exec(text),reverse=fromTo.exec(text);
   const match=cmp??up??reverse;
   if(!match)return;
   // A lone 'from' followed by a range means neither of its endpoints is
