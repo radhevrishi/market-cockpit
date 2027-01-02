@@ -130,7 +130,7 @@ export default function GrowthGuidancePage() {
         </div>
         {state === 'ok' && companies.length === 0 && (
           <div style={box({ padding: 14, fontSize: 13, color: R.dim })}>
-            {levels.loading ? "Checking closing prices…" : levels.active&&data?.companies?.length ? "No companies pass the price filter. Clear it to review all targets." : incomplete ? SCAN_INCOMPLETE_NOTE : `No guidance of ${f.threshold}%+ found with these filters. Try a lower threshold or widen the size filter. Quiet periods are normal.`}
+            {levels.loading ? "Checking trend filters…" : levels.active&&data?.companies?.length ? "No companies pass the trend filters. Clear them to review all targets." : incomplete ? SCAN_INCOMPLETE_NOTE : `No guidance of ${f.threshold}%+ found with these filters. Try a lower threshold or widen the size filter. Quiet periods are normal.`}
           </div>
         )}
         {companies.length > 0 && (

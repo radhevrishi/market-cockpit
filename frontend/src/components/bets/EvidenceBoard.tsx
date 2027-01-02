@@ -1,4 +1,5 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 import {Fragment} from 'react';
 import type {Best} from '@/lib/bets-overall';
 import {riskBlock} from '@/lib/bets-risk';
@@ -17,7 +18,7 @@ export function EvidenceRow({lead,b,m,open,expand,pinned,pin,chosen,full,toggle}
   const money=(v:number|undefined)=>v==null?'—':(m==='IN'?'₹':'$')+v.toLocaleString(m==='IN'?'en-IN':'en-US',{maximumFractionDigits:2});
   const label=slot==='reset'||slot==='avoid'?waitFor(b):c?.buy==='yes'&&slot==='signal'&&c.baseState==='yes'&&c.trend==='yes'?'Chart is ready. A company check is still open.':waitFor(b);
   return <article className="eb-row" data-ticker={b.t} data-market={m}>
-    <div><button className="eb-name" aria-expanded={open} onClick={expand}>{b.t} {open?'−':'+'}</button>
+    <div><button className="eb-name" aria-expanded={open} onClick={expand}>{b.t} {open?'−':'+'}</button> <AdrBadge label ticker={b.t} market={m}/>
     <small>{b.n}</small><small>{b.theme||b.ind} · {b.mc==null?'—':m==='IN'?'₹'+Math.round(b.mc).toLocaleString('en-IN')+' Cr':'$'+Math.round(b.mc).toLocaleString('en-US')+'M'}</small>
     <div className="eb-actions"><button aria-label={'Pin '+b.t} aria-pressed={pinned} onClick={pin}>{pinned?'★':'☆'}</button>
     <button disabled={full&&!chosen} aria-pressed={chosen} onClick={toggle}>{chosen?'− Compare':'+ Compare'}</button>

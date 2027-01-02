@@ -1,4 +1,6 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
+import {useStageTwo, StageTwoControl, type StageGate} from '@/components/StageTwoFilter';
 import { PeerCheck } from '@/components/rotation/PeerCheck';
 import { watchMoves } from '@/lib/investor-glance';
 // zzz940 — the watchlist panel on the right of /charts (TradingView-style): lists with sections, Symbol / Last / Chg%
@@ -287,6 +289,7 @@ const ScanWatchlist = dynamic(() => import('./ScanWatchlist'), {
   ssr:false,loading:()=> <div role="status" style={{padding:12}}>Opening screens…</div>,
 });
 type WatchlistProps = {
+  stage?:StageGate;
   store: WlStore | null; update: (fn: (s: WlStore) => WlStore) => void; currentKey: string; onPick: (m: Market, t: string, exchange?: string) => void;
   navOverride?: WatchlistNavOverride | null;
   /** the chart is loading the selected ticker (announced to screen readers with the selection) */
@@ -297,11 +300,13 @@ type WatchlistProps = {
 };
 export default function WatchlistPanel(props:WatchlistProps) {
   const [source,setSource]=useState<string|null>(null);
-  if(source)return <ScanWatchlist initial={source} currentKey={props.currentKey} onClose={()=>setSource(null)}
+  const localStage=useStageTwo('ALL',props.stage?'':'charts-watchlist');
+  const stage=props.stage??localStage;
+  if(source)return <ScanWatchlist stage={stage} embedded={!!props.stage} initial={source} currentKey={props.currentKey} onClose={()=>setSource(null)}
     onPick={it=>props.onPick(it.m,it.t,it.x)}/>;
-  return <ManualWatchlist {...props} openScan={id=>{props.onScanOpen?.();setSource(id)}}/>;
+  return <ManualWatchlist {...props} stage={stage} embedded={!!props.stage} openScan={id=>{props.onScanOpen?.();setSource(id)}}/>;
 }
-function ManualWatchlist({store, update, currentKey, onPick, navOverride, loading, prefetch, openScan}:WatchlistProps & {openScan:(id:string)=>void}) {
+function ManualWatchlist({store, update, currentKey, onPick, navOverride, loading, prefetch, openScan, stage, embedded}:WatchlistProps & {stage:StageGate;embedded:boolean;openScan:(id:string)=>void}) {
 
   const [editing, setEditing] = useState<{ list: string; key: string; symbol: string; text: string } | null>(null);
   const [flagFilter, setFlagFilter] = useState<Flag | null>(null);
@@ -348,7 +353,10 @@ function ManualWatchlist({store, update, currentKey, onPick, navOverride, loadin
   const keys = useMemo(() => (list ? list.sections.flatMap((s) => s.items.map(itemKey)) : []), [list]);
   const sort = list?.sort ?? null;
   const { quotes, settled, retryQuotes } = useQuotes(keys);
-  const view = useMemo(() => ({ query: search, market: marketFilter }), [search, marketFilter]);
+  // Keep the stored list and section identity intact, including collapsed sections.
+  const view = useMemo(() => ({ query: search, market: marketFilter,
+    include:stage.enabled?(it:WlItem)=>stage.pass(it.t,it.m,it.x):undefined,
+  }), [search, marketFilter,stage]);
   // zzz969 — sorted by price / change: rows keep their order while quotes tick (so a click never lands on the wrong ticker);
   // "Re-sort" applies the newest quotes. The values shown are always live.
   const liveSort = sort?.key === 'last' || sort?.key === 'chg';
@@ -525,7 +533,7 @@ function ManualWatchlist({store, update, currentKey, onPick, navOverride, loadin
   const down = pricedRows.filter(({ item }) => (quotes[itemKey(item)]?.chgPct ?? 0) < 0).length;
   const unknown = rows.filter(({ item }) => quotes[itemKey(item)]?.chgPct == null).length;
   const flat = pricedRows.filter(({ item }) => quotes[itemKey(item)]?.chgPct === 0).length;
-  const filtered = Boolean(search.trim() || flagFilter || marketFilter !== 'ALL');
+  const filtered = Boolean(stage.enabled || search.trim() || flagFilter || marketFilter !== 'ALL');
   // zzz1000 (improvement 1) — a filtered view shows only sections with matches ("1 of 13"); the stored grouping and
   // collapse choices are untouched and come back when the filters clear
   const shownGroups = visibleSections(groups, filtered, showEmpty);
@@ -815,11 +823,13 @@ function ManualWatchlist({store, update, currentKey, onPick, navOverride, loadin
         </>)}
       </div>
 
+      {!embedded&&<div style={{paddingInline:8}}><StageTwoControl gate={stage}/></div>}
       {/* status — counts and one panel-level quote state */}
       <div className="mcwl-status" title="Counts for visible rows, using the last received daily-change figures. Unknown quotes are excluded from up/down counts.">
         <span>{rows.length}/{listCount(list)} shown</span>
+        {stage.enabled&&rows.length>0&&<button type="button" className="mcwl-ib" onClick={()=>copyText(rows.map(r=>copySymbolText(r.item)).join(','))}>Copy shown</button>}
         <span style={{ color: 'var(--wl-up)' }}>↑ {up}</span><span style={{ color: 'var(--wl-down)' }}>↓ {down}</span>{flat > 0 && <span>{flat} flat</span>}{unknown > 0 && <span>{unknown} unknown</span>}
-        {filtered && <button type="button" className="mcwl-ib" style={{ color: 'var(--mc-accent)' }} onClick={() => { setSearch(''); setFlagFilter(null); setMarketFilter('ALL'); }}>Clear filters</button>}
+        {filtered && <button type="button" className="mcwl-ib" style={{ color: 'var(--mc-accent)' }} onClick={() => { setSearch(''); setFlagFilter(null); setMarketFilter('ALL'); if(stage.enabled)stage.toggle(); }}>Clear filters</button>}
         <span style={{ flex: 1 }} />
         {fresh.stale > 0
           ? <span className="mcwl-stale" title="The last refresh failed for these symbols; their rows are marked ⚠ and show the last value received.">⚠ {fresh.stale} stale · last known quotes{fresh.newest != null && ' · Yahoo ' + agoLabel(fresh.newest)}</span>
@@ -870,7 +880,7 @@ function ManualWatchlist({store, update, currentKey, onPick, navOverride, loadin
       )}
 
       {/* zzz1000 (improvement 1) — filter feedback sits right under the filter controls */}
-      {filtered && listCount(list) > 0 && (totalMatches === 0 || emptyHidden > 0 || showEmpty) && (
+      {!stage.loading && filtered && listCount(list) > 0 && (totalMatches === 0 || emptyHidden > 0 || showEmpty) && (
         <div role="status" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '5px 8px', fontSize: 12, color: 'var(--mc-text-3)', borderBottom: '1px solid var(--mc-border-3)' }}>
           {totalMatches === 0 && <span>No matching symbols. Clear filters to see the list.</span>}
           {totalMatches > 0 && emptyHidden > 0 && !showEmpty && <span>{emptyHidden} section{emptyHidden === 1 ? '' : 's'} without matches hidden.</span>}
@@ -959,7 +969,11 @@ function ManualWatchlist({store, update, currentKey, onPick, navOverride, loadin
                     {q?.name && <span className="mcwl-company" title={q.name}>{q.name}</span>}
                   </span>
                   <span role="gridcell" className="mcwl-num" title={q ? `${cur} ${q.stale ? '— refresh failed, last known value. ' : ''}${q.marketTime ? `Market quote: ${new Date(q.marketTime).toLocaleString()}. ` : ''}${q.at ? `Received: ${new Date(q.at).toLocaleString()}` : ''}` : 'No quote received'}
-                    style={{ color: 'var(--mc-text-0)' }}>{q?.stale && <span aria-label={`Stale quote for ${it.t}`} className="mcwl-stale">⚠ </span>}{q?.last != null ? fmtPrice(q.last, Math.abs(q.last) < 1 ? 4 : 2) : '—'}</span>
+                    style={{ color: 'var(--mc-text-0)' }}>{q?.stale && <span aria-label={`Stale quote for ${it.t}`} className="mcwl-stale">⚠ </span>}{q?.last != null ? fmtPrice(q.last, Math.abs(q.last) < 1 ? 4 : 2) : '—'}
+                    <small style={{display:'block',fontSize:10.5,lineHeight:'12px',color:'var(--mc-text-2)'}} data-watch-adr={k}>
+                      <AdrBadge ticker={it.t} market={it.m} exchange={it.x} label/>
+                    </small>
+                  </span>
                   <span role="gridcell" className={`mcwl-num mcwl-chg ${chg == null || chg === 0 ? 'flat' : chg > 0 ? 'up' : 'down'}`}>
                     {chg != null ? `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%` : '—'}
                   </span>

@@ -69,7 +69,7 @@ export function GuUniverseSummary({ onFull }: { onFull?: (c: GgCompany) => void 
         <>
           {/* zzz880 — the plain summary first; the technical checks are folded below it */}
           {levels.active ? <div role="status" style={{fontSize:13,color:R.dim}}>
-            {priceState || <><b style={{color:R.text}}>{eligible.length}</b> active guidance records pass the price filter · {eligible.filter(r=>r.record.market==='IN').length} India · {eligible.filter(r=>r.record.market==='US').length} USA</>}
+            {priceState || <><b style={{color:R.text}}>{eligible.length}</b> active guidance records pass the trend filters · {eligible.filter(r=>r.record.market==='IN').length} India · {eligible.filter(r=>r.record.market==='US').length} USA</>}
             <details><summary style={{cursor:'pointer'}}>Full market coverage before filters</summary><GuAtAGlance data={data} threshold={thr} /></details>
           </div> : <GuAtAGlance data={data} threshold={thr} />}
           {(data.invariantViolations?.length ?? 0) > 0 && (() => {

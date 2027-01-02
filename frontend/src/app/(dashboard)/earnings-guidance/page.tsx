@@ -1,4 +1,5 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 import { useGuidanceLevels } from '@/components/guidance-upgrades/GuidanceLevels';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -249,7 +250,7 @@ export default function EarningsGuidancePage() {
   }, [computing, pollCount, pollStopped, fetchData]);
 
   const levels=useGuidanceLevels();
-  const eligible=useMemo(()=>(data?.events||[]).filter(e=>levels.pass('IN',e.symbol.replace(/\.(?:NS|BO)$/i,''))),[data,levels]);
+  const eligible=useMemo(()=>(data?.events||[]).filter(e=>levels.pass('IN',e.symbol)),[data,levels]);
   // Filtered events
   const filteredEvents = useMemo(() => {
     if (!data?.events) return [];
@@ -384,7 +385,7 @@ export default function EarningsGuidancePage() {
           <div style={{ fontSize: '48px', marginBottom: '16px' }}>{computing ? '⟳' : pollStopped ? '⚠' : '📊'}</div>
           <p style={{ margin: '0 0 8px', fontSize: '16px', fontWeight: 500, color: computing ? ACCENT : pollStopped ? RED : TEXT_DIM }}>
             {data?.events?.length
-              ? 'No events match your filters'
+              ? levels.loading?'Checking trend filters…':'No events match your filters'
               : pollStopped && !computing
               ? '⚠ Upstream slow — backend compute exhausted'
               : computing
@@ -520,7 +521,7 @@ function GuidanceCard({ event, expanded, onToggle, compact, isConviction }: { ev
             backgroundColor: gradeColor + '22', color: gradeColor,
             padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 700,
           }}>{event.grade}</span>
-          <span style={{ fontWeight: 700, fontSize: compact ? '13px' : '14px' }}>{event.symbol}</span>
+          <span style={{ fontWeight: 700, fontSize: compact ? '13px' : '14px' }}>{event.symbol}</span> <AdrBadge label ticker={event.symbol} market="IN"/>
           {/* PATCH 0273 — Conviction Beats overlay badge. Amber 🏆 means the
               ticker is on the institutional Conviction Beats bench so users
               know guidance is landing on a high-conviction name. */}

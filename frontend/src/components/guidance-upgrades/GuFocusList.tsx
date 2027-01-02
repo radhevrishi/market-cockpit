@@ -1,4 +1,5 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 import {disclosureNotes} from '@/lib/gu-disclosure-notes';
 import {focusCounts} from '@/lib/gu-focus-counts';
 import { FocusCoverage } from './FocusCoverage';
@@ -92,7 +93,7 @@ function CompanyCell({ levels, r, td, rw, forensic }: { levels: ReturnType<typeo
     <td style={td} className="gu-co">
       <b>{cleanCompany(r.company)}</b>
       {levels.active&&r.ticker&&<LevelMatch levels={levels} m={r.market} t={r.ticker}/>}
-      <div style={{ fontSize: 11.5, color: R.dim }}>{FLAG[r.market]} {r.ticker || ''}{r.capText ? ` · ${r.capText}` : ' · size not known'}</div>
+      <div style={{ fontSize: 11.5, color: R.dim }}>{FLAG[r.market]} {r.ticker || ''} {r.ticker&&<AdrBadge label ticker={r.ticker} market={r.market}/>}{r.capText ? ` · ${r.capText}` : ' · size not known'}</div>
       <div style={{ marginTop: 3 }}><GuForensicChip f={forensic(r.market, r.ticker)} /></div>
       {rw?.rewarded === true && <div title={`Already rewarded: ${rw.why.join('; ')}. In the focus order this row is listed after the names that have not run yet.`} style={{ fontSize: 11, fontWeight: 800, color: R.amber }}>already rewarded · {rw.why[0]}</div>}
     </td>
@@ -457,15 +458,15 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
       {!!failedBoards.length&&<div role="alert">Raise data may be incomplete for {failedBoards.join(' and ')}. <button type="button" onClick={()=>void board.read(true)}>Retry raises</button></div>}
       {aic.unavailable&&<div role="alert">Stored guidance checks could not refresh. {aic.report?'Showing earlier checks.':'Some companies may be missing.'} <button type="button" onClick={()=>void aic.retry()}>Retry checks</button></div>}
       {!priceState&&!loadingSources&&<details data-focus-counts key={term?'search':'all'} open={term&&counts.hidden.some(h=>matches(h.row))?true:undefined} style={{fontSize:12.5,color:R.dim}}>
-        <summary style={{cursor:'pointer',color:R.cyan}}>All Focus candidates · {counts.total} before filters · {counts.afterPrice} after price · {counts.afterSize} after size · {counts.matching} shown</summary>
+        <summary style={{cursor:'pointer',color:R.cyan}}>All Focus candidates · {counts.total} before filters · {counts.afterPrice} after {levels.stageActive?'trend filters':'price'} · {counts.afterSize} after size · {counts.matching} shown</summary>
         <div style={{display:'grid',gap:5,paddingBlock:6}}>
           <span>One company per row across A and B for the selected growth horizon. A company with both signals counts once. Evidence under review is separate.</span>
           <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
             {smid&&counts.afterSize!==counts.afterPrice&&<button type="button" onClick={()=>setSmid(false)}>Include large caps</button>}
-            {levels.active&&counts.total!==counts.afterPrice&&<button type="button" onClick={()=>levels.setEnabled(false)}>Clear price filter across Guidance</button>}
+            {levels.active&&counts.total!==counts.afterPrice&&<button type="button" onClick={levels.clearTrend}>Clear trend filters across Guidance</button>}
             {(counts.matching!==counts.afterSize||horizon!=='ALL')&&<button type="button" onClick={resetList}>Reset list filters</button>}
           </div>
-          {counts.hidden.filter(h=>matches(h.row)).map(({row:r,reason,gate})=><span key={r.key}><b>{r.market} · {r.ticker||r.company}</b> · {gate==='price'?'Price filter · ':''}{reason}
+          {counts.hidden.filter(h=>matches(h.row)).map(({row:r,reason,gate})=><span key={r.key}><b>{r.market} · {r.ticker||r.company}</b> · {gate==='price'?(levels.stageActive?'Trend filters · ':'Price filter · '):''}{reason}
             {r.growthSourceUrl&&/^https?:/.test(r.growthSourceUrl)&&<> · <a href={r.growthSourceUrl} target="_blank" rel="noreferrer" style={{color:R.cyan}}>Source ↗</a></>}</span>)}
         </div>
       </details>}
@@ -587,7 +588,7 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
         );
       })()}
       {raisedAll.length + growthAll.length === 0 ? (
-        <div style={{ fontSize: 13, color: R.dim }}>{uni.state === 'loading' ? 'Reading the guidance data…' : uni.state === 'error' && !events.length ? 'Nothing to show until the guidance data loads (see above).' : priceState || (levels.active?'No companies match this market and price filter.':'No names for this market in the current data.')}</div>
+        <div style={{ fontSize: 13, color: R.dim }}>{uni.state === 'loading' ? 'Reading the guidance data…' : uni.state === 'error' && !events.length ? 'Nothing to show until the guidance data loads (see above).' : priceState || (levels.active?'No companies match this market and trend filters.':'No names for this market in the current data.')}</div>
       ) : (<>
         <FocusTable tableId="A" title={`A. Raised their guidance (${raisedSorted.length})`} sub={`Last 120 days · Previous → revised. ${smallRaises} smaller or sector-specific revisions ${majorOnly?'hidden':'included'}. Price moves are measured from the announcement close.`}
           head={[<RankHead key="n" sort={sortA} onReset={() => setSortA('rank')} />, 'Company', 'What was raised (old → new)', <DateHead key="d" sort={sortA} onSort={() => setSortA((v) => (v === 'new' ? 'old' : 'new'))} />, ...FV_HEAD, 'EPS scenario', <OppHead key="o" sort={sortA} onSort={() => setSortA((v) => (v === 'opp' ? 'rank' : 'opp'))} />, <ScoreHead key="s" sort={sortA} onSort={() => setSortA((v) => (v === 'score' ? 'rank' : 'score'))} />, <MbHead key="m" on={sortA === 'mb'} onSort={() => setSortA((v) => (v === 'mb' ? 'conv' : 'mb'))} />, <DecHead key="v" sort={sortA} onSort={() => setSortA('conv')} />]} colIds={COLS_A} empty="No raises match the selected filters.">
@@ -654,7 +655,7 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
                     {shown.map(({ r, d }, i) => (
                       <tr key={`${r.entityKey || r.record?.id}-${i}`} data-ticker={r.record?.ticker || undefined} data-market={r.record?.market === 'US' ? 'US' : 'IN'}>
                         <td style={{ ...td, color: R.dim }}>{i + 1}</td>
-                        <td style={td}><b>{cleanCompany(r.record?.company)}</b>{levels.active&&r.record?.ticker&&<LevelMatch levels={levels} m={r.record.market} t={r.record.ticker}/>}<div style={{ fontSize: 11.5, color: R.dim }}>{FLAG[(r.record?.market === 'US' ? 'US' : 'IN') as 'IN' | 'US']} {r.record?.ticker || ''}</div><GuForensicChip f={forensic(r.record?.market === 'US' ? 'US' : 'IN', r.record?.ticker)} /></td>
+                        <td style={td}><b>{cleanCompany(r.record?.company)}</b> {r.record?.ticker&&(r.record.market==='IN'||r.record.market==='US')&&<AdrBadge label ticker={r.record.ticker} market={r.record.market}/>}{levels.active&&r.record?.ticker&&<LevelMatch levels={levels} m={r.record.market} t={r.record.ticker}/>}<div style={{ fontSize: 11.5, color: R.dim }}>{FLAG[(r.record?.market === 'US' ? 'US' : 'IN') as 'IN' | 'US']} {r.record?.ticker || ''}</div><GuForensicChip f={forensic(r.record?.market === 'US' ? 'US' : 'IN', r.record?.ticker)} /></td>
                         <td style={td}><b style={{ color: guideHasGrowth(r.display) ? R.green : R.dim }}>{metricWord(r.metric)} {shortGuide(r.display)}</b>{(r.alsoDisplay || []).slice(0, 2).map((a: any, j: number) => <div key={j} style={{ fontSize: 11.5, color: R.dim }}>{metricWord(a.metric)} {shortGuide(a.display)}</div>)}</td>
                         <td style={{ ...td, whiteSpace: 'nowrap' }}>{r.period || ''}</td>
                         <td style={{ ...td, whiteSpace: 'nowrap' }}>{reportedLabel(d)}</td>

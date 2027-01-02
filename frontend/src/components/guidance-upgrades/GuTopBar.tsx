@@ -61,8 +61,8 @@ export function GuTopBar(p: {
         </div>
       </div>
       <div style={{ fontSize: 12, color: R.dim }}>{s?.trend?'Trend matches in this window, before group and metric filters. Review matches are separate from events.':'The time window only filters these events. It does not filter the guidance universe above.'}
-        {s?.trend?.loading&&<span role="status"> Checking closing prices…</span>}
-        {!!s?.trend?.failed?.length&&<span role="status" style={{color:R.amber}}> Prices unavailable for {s.trend.failed.join(' and ')}. Those markets are excluded.</span>}
+        {s?.trend?.loading&&<span role="status"> Checking trend filters…</span>}
+        {!!s?.trend?.failed?.length&&<span role="status" style={{color:R.amber}}> Trend data unavailable for {s.trend.failed.join(' and ')}. Those markets are excluded.</span>}
         {s?.trend?.partial&&<span style={{color:R.amber}}> Only part of the review queue was loaded.</span>}</div>
       {p.incomplete && <div data-gu-incomplete-note role="note" style={{ fontSize: 12, color: R.amber, fontWeight: 700 }}>{s?.trend?'Market scan incomplete. Some filings have yet to be read.':incompleteNote(s?.pipeline, s?.pipelineByMarket)}</div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 8 }}>

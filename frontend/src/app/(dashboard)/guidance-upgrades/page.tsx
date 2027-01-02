@@ -219,7 +219,7 @@ export default function GuidanceUpgradesPage() {
       )}
       {state === 'ok' && shown.length === 0 && (
         <div style={box({ padding: 14, fontSize: 13, color: R.dim })}>
-          {levels.loading ? "Checking closing prices…" : levels.active && allEvents.length && events.length === 0 ? "No raises pass the price filter. Clear it to review every company." : events.length === 0 ? zeroEventWording(window_, data?.scan) : auditList.length > 0 && filtered.length === auditList.length ? 'No clean raises in this window. See the audit area below for what was found.' : 'Nothing matches these filters. Clear a filter to see the other raises.'}
+          {levels.loading ? "Checking trend filters…" : levels.active && allEvents.length && events.length === 0 ? "No raises pass the trend filters. Clear them to review every company." : events.length === 0 ? zeroEventWording(window_, data?.scan) : auditList.length > 0 && filtered.length === auditList.length ? 'No clean raises in this window. See the audit area below for what was found.' : 'Nothing matches these filters. Clear a filter to see the other raises.'}
         </div>
       )}
       {state === 'ok' && !levels.active && (scope === 'INDIA' || scope === 'USA') && shown.length === 0 && (() => {

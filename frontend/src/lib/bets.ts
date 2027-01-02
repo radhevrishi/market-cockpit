@@ -269,3 +269,13 @@ export function stressedMultiple(b: Bet): number|null {
   if (!b.quality || g5 == null || !Number.isFinite(g5) || g5 <= -100 || pe == null || !Number.isFinite(pe) || pe <= 0) return null;
   return (1 + g5 / 100) ** BET_RULES.years * Math.min(1, BET_RULES.stressPe / pe);
 }
+
+// Weekly price stage is independent of the business transformation ladder.
+// The original snapshot remains intact for dated AI reviews and linked evidence.
+export function stageBets(full:BetsAnswer, stage:{enabled:boolean;pass:(t:string,market:BetMarket)=>boolean}){
+  if(!stage.enabled)return full;
+  const eligible=(r:{t:string})=>stage.pass(r.t,full.market);
+  const bets=full.bets.filter(eligible);
+  const checked=full.checked?.length?full.checked.filter(eligible):undefined;
+  return {...full,bets,checked,scored:checked?.length??bets.length,thin:checked?.filter(b=>b.state==='thin').length??0};
+}

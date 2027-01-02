@@ -1,4 +1,5 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 // zzz1341 — the whole-market Next Cupid scan on Transformational Gainers: every small / mid grower in the stock screener read
 // with the Next Cupid rules by the daily job (not only the companies on this board). Opens with ?cupid=1.
 import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
@@ -26,7 +27,7 @@ export function CupidScanPanel({ market }: { market: 'ALL' | 'IN' | 'US' }) {
     catch (e: any) { setErr(String(e?.message || e)); } finally { setBusy(false); }
   };
   const sc = scans?.[m] ?? null;
-  const gate = useTrendGate(m);
+  const gate = useTrendGate(m,'business-change');
   const candidates: CupidScanRow[] = sc?.rows || [];
   const rows = candidates.filter(r=>gate.pass(r.t));
   const strong = rows.filter((r) => r.score >= 65).length;
@@ -56,7 +57,7 @@ export function CupidScanPanel({ market }: { market: 'ALL' | 'IN' | 'US' }) {
                       <tr onClick={() => setOpenT(openT === r.t ? null : r.t)} style={{ cursor: 'pointer', borderBottom: `1px solid ${R.border}` }}>
                         <td style={{ padding: '5px 6px', color: R.faint }}>{i + 1}</td>
                         <td style={{ padding: '5px 6px', minWidth: 170 }}>
-                          <b>{r.t}</b>{r.onBoard && <span style={{ fontSize: 10, color: R.violet, marginLeft: 5 }} title="also on the Transformational Gainers board">ON BOARD</span>}
+                          <b>{r.t}</b> <AdrBadge label ticker={r.t} market={m}/>{r.onBoard && <span style={{ fontSize: 10, color: R.violet, marginLeft: 5 }} title="also on the Transformational Gainers board">ON BOARD</span>}
                           <div style={{ fontSize: 11, color: R.dim }}>{r.n}</div>
                           <div style={{ fontSize: 11, color: R.faint }}>{money(m, r.mc)}{r.ind ? ` · ${r.ind}` : ''}</div>
                         </td>

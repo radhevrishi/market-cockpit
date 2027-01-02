@@ -1,4 +1,5 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 import { PeerCheck } from '@/components/rotation/PeerCheck';
 import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import { BusinessSupport } from './BusinessSupport';
@@ -32,7 +33,7 @@ export const LeadersTable = React.memo(function LeadersTable({ period, p, market
   const listSet = useMemo(() => (chosen ? new Set(chosen.t) : null), [chosen]);
   const names = useMemo(() => new Map(p.groups.map((g) => [g.id, g.name])), [p]);
   const nameOf = useCallback((id: string | null) => (id ? names.get(id) ?? id.replace(/^(ind|sec):/, '') : ''), [names]);
-  const gate = useTrendGate(m);
+  const gate = useTrendGate(m,'rotation');
   const eligible = useMemo(() => sortStocks(filterStocks(p.stocks, { group, list: listSet, smallMid, stage2, minScore: good ? SCORE_BANDS.strong : 0, hideFlags: clean, q: dq }, m).map(row=>alignedReturns(row,p.session,p.indexClose)), ...sort), [p, group, listSet, smallMid, stage2, good, clean, dq, sort, m]);
 
   const rows = useMemo(() => eligible.filter(r => gate.pass(r.t)), [eligible, gate.pass]);
@@ -139,7 +140,7 @@ export const LeadersTable = React.memo(function LeadersTable({ period, p, market
           <H k="chg" title={`Session of ${p.session}`}>Session</H>
         </div>
         <div style={{ height: rows.length * ROW, position: 'relative' }}>
-          {rows.slice(from, to).map((s, i) => <Row key={s.t} period={period} session={p.session} s={s} top={(from + i) * ROW} on={open === s.t} watched={watched.has(s.t)} held={held.has(s.t.toUpperCase())} sub={nameOf(group && s.th !== group ? s.ind : s.th ?? s.ind)} onOpen={setOpen} />)}
+          {rows.slice(from, to).map((s, i) => <Row market={m} key={s.t} period={period} session={p.session} s={s} top={(from + i) * ROW} on={open === s.t} watched={watched.has(s.t)} held={held.has(s.t.toUpperCase())} sub={nameOf(group && s.th !== group ? s.ind : s.th ?? s.ind)} onOpen={setOpen} />)}
         </div>
         {!rows.length ? <p className="rot-empty">No stock passes these filters. {smallMid ? 'Try switching “Small + mid only” off.' : ''}</p> : null}
       </div>
@@ -148,11 +149,11 @@ export const LeadersTable = React.memo(function LeadersTable({ period, p, market
   );
 });
 
-const Row = React.memo(function Row({ s, period, session, top, on, held, watched, sub, onOpen }: { s: StockRow; period: MomentumWindow; session:string; top: number; on: boolean; held: boolean; watched:boolean; sub: string; onOpen: (t: string | null) => void }) {
+const Row = React.memo(function Row({ market, s, period, session, top, on, held, watched, sub, onOpen }: { market:'IN'|'US'; s: StockRow; period: MomentumWindow; session:string; top: number; on: boolean; held: boolean; watched:boolean; sub: string; onOpen: (t: string | null) => void }) {
   const d4 = s.rs != null && s.rs4 != null ? s.rs - s.rs4 : null;
   return (
     <div role="row" tabIndex={0} aria-expanded={on} className={`rot-lr rot-abs${on ? ' on' : ''}`} style={{ top, height: ROW }} onClick={() => onOpen(on ? null : s.t)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(on ? null : s.t); } }}>
-      <span className="rot-co"><b>{s.t}</b><HeldDot on={held} />{watched && <em>Watch</em>}{s.fl.includes('circuit') ? <em title="Closed locked at a circuit limit: not a free market price">locked</em> : null}{s.fl.includes('danger') ? <em title="Forensic score 40 or less">accounts</em> : null}<small title={s.n}>{s.n}{sub ? ` · ${sub}` : ''}</small></span>
+      <span className="rot-co"><b>{s.t}</b><HeldDot on={held} />{watched && <em>Watch</em>}{s.fl.includes('circuit') ? <em title="Closed locked at a circuit limit: not a free market price">locked</em> : null}{s.fl.includes('danger') ? <em title="Forensic score 40 or less">accounts</em> : null}<small title={s.n}><AdrBadge ticker={s.t} market={market}/> · {s.n}{sub ? ` · ${sub}` : ''}</small></span>
       <span className="rot-score" title={s.s == null ? `Only ${s.cov} of 100 points could be judged` : s.cap ? `Held down: ${s.cap}` : undefined}><b style={{ color: scoreTone(s.s) }}>{s.s ?? '—'}{s.cap ? '*' : ''}</b><i><u style={{ width: `${s.s ?? 0}%`, background: scoreTone(s.s) }} /></i></span>
       <span>{s.rs ?? '—'}<small style={{ color: toneOf(d4) }}>{d4 == null ? '' : n1(d4, 0)}</small></span>
       <span style={{ color: toneOf(s[period]) }}>{n1(s[period])}<small>{period === 'x1' ? '3M ' + n1(s.x3) : '1M ' + n1(s.x1)}</small></span>

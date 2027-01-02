@@ -33,7 +33,7 @@ async function run(){
     import {createRoot} from 'react-dom/client';
     import ResultsBoard from './src/components/results/ResultsBoard';
     createRoot(document.querySelector('main')).render(<ResultsBoard market="IN" mode="conviction"/>);`},
-   bundle:true,jsx:'automatic',write:false,plugins:[{name:'fixture',setup(b){
+   bundle:true,jsx:'automatic',write:false,define:{'process.env':'{}'},plugins:[{name:'fixture',setup(b){
      b.onResolve({filter:/.*/},({path})=>{
        const key=path in mocks?path:path.split('/').pop();
        if(key in mocks)return {path:key,namespace:'mock'};
@@ -56,6 +56,8 @@ async function run(){
    const ok=data=>route.fulfill({json:{market:'IN',...data}});
    if(path==='watchlists')return route.fulfill({contentType:'text/html',body:'<meta charset="utf-8"><style>*{box-sizing:border-box}body{font:14px Arial;--mc-bg-0:white;--mc-bg-1:#eff4fa;--mc-border-2:#b8c5cc;--mc-text-3:#425261;--mc-text-1:#192432;--mc-accent:#007e77}</style><main></main>'});
    if(path==='results-book')return ok({rows:boardRows,v:version,log,unread:[],builtAt:at,pricesAt:at});
+   if(path==='results-trend'&&url.searchParams.get('adr'))return ok({rows:[['ACE',3.24],['MENONBE',6]],at,session:'2026-11-18'});
+   if(path==='results-trend'&&url.searchParams.get('stage'))return ok({rows:[['ACE',2],['MENONBE',2],['BELOW',2],['ACER',1]],week:'2026-11-13',at,unknown:0});
    if(path==='results-trend')return ok({rows:boardRows.map(r=>[r.t,r.t==='BELOW'?95:105,100]),at});
    if(path==='results-transformations'){
     reads++;

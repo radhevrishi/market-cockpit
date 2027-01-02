@@ -11,6 +11,10 @@ const {chromium}=require('playwright-core'),es=require('esbuild'),assert=require
  const items=rows.map(({t},i)=>({id:t,ticker:t,company:t,market:'IN',eventDate:i===0?'2026-06-30':'2026-10-02',sessionDate:'2026-10-12',kind:'ORDERS',theme:'Orders',evidence:'official',sourceUrl:'https://example.test/x',headline:t+' order',quote:'We won an order of INR 80 crore.'}))
  window.reads=0
  window.fetch=async url=>{
+   if(url.includes('results-trend?')){
+    const market=url.includes('market=US')?'US':'IN',week=market==='IN'?'2027-01-01':'2026-12-31',at='2027-01-02T03:00:00Z';
+    return Response.json(url.includes('stage=2')?{market,week,at,rows:[['M&M',2],['COST',3]],unknown:1}:{market,at,session:week,rows:[['M&M',4.22],['COST',null,'2026-12-29']]});
+   }
    window.reads++;
    if(window.fail)return Response.json({}, {status:403})
    await new Promise(resolve=>setTimeout(resolve,200));
@@ -28,6 +32,7 @@ const {chromium}=require('playwright-core'),es=require('esbuild'),assert=require
   p.setDefaultTimeout(7500);
   const errors=[];p.on('pageerror',e=>errors.push(String(e)));
   await p.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<meta charset=utf-8><style>*{box-sizing:border-box}body{font:14px Arial;--mc-bg-1:#f6fafc;--mc-text-1:#142332;--mc-text-2:#243652}</style><main></main>'}));
+  await p.clock.setFixedTime(new Date('2027-01-02T03:00:00Z'));
   await p.goto('https://fixture.test/');
   await p.addScriptTag({content:js.outputFiles[0].text});
   const [results,bets,changes]=[0,1,2].map(n=>p.locator('.test-desk').nth(n));
@@ -53,6 +58,13 @@ const {chromium}=require('playwright-core'),es=require('esbuild'),assert=require
   await shot(bets,'bets-model');
   await open(changes);
   await changes.getByText(/Matching announcements/).waitFor();
+  await changes.getByText(/4\.22%/).first().waitFor();
+  const stage=changes.getByRole('checkbox',{name:'Stage 2 only'});
+  assert(!await stage.isChecked());await stage.check();
+  await changes.getByText(/Week ending IN/).first().waitFor();
+  assert.equal(await changes.locator('tbody tr').count(),1);
+  assert.match(await changes.locator('tbody').innerText(),/M&M/);
+  await stage.uncheck();assert.equal(await changes.locator('tbody tr').count(),3);
   await button(changes,/Full quarter after/);assert.match(await changes.innerText(),/M&M/);
   await button(changes,/Results predate/);await button(changes,/Fragile economics/);
   await changes.getByLabel('Find a catalyst').fill('NOPE');

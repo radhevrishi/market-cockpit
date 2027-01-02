@@ -123,7 +123,7 @@ function UsConvictionBeatsCards() {
   const fullBench = useCbFounderMoat(entriesDe, presetKept, 'US');
   // Keep the entire filing history for ingestion and search. Gate only display,
   // analytics, filter counts and exports, folding archived quarters into a ticker.
-  const gate = useTrendGate('US');
+  const gate = useTrendGate('US','conviction');
   const trendPass = gate.pass;
   const benchSymbols = useMemo(() => [...new Set(entriesRaw.map(e => e.ticker.split('@')[0].toUpperCase()))], [entriesRaw]);
   const entries = useMemo(() => fullBench.filter(e => trendPass(e.ticker.split('@')[0])), [fullBench, trendPass]);
@@ -136,7 +136,7 @@ function UsConvictionBeatsCards() {
   }, [entries]);
   // zzz703 — A/B/F/G pattern filter; independent of tier.
   const [patternOnly, setPatternOnly] = useState<AbfgPattern | null>(null);
-  const [filters, setFilters] = useState<UsConvFilters>(() => {
+  const [savedFilters, setFilters] = useState<UsConvFilters>(() => {
     // zzz811 — the initializer (saved set + the zzz662 legacy-preset
     // migration) lives in lib/conviction-beats-us (usCbSavedFilters) so US
     // Portfolio Catalysts reads the owner's criteria exactly as this page does.
@@ -146,6 +146,7 @@ function UsConvictionBeatsCards() {
     } catch {}
     return US_FILTER_DEFAULT;
   });
+  const filters=useMemo(()=>gate.stage.enabled?{...savedFilters,stage2:null}:savedFilters,[gate.stage.enabled,savedFilters]);
   const [benchWindow, setBenchWindow] = useState<number>(() => {
     try { const n = Number(localStorage.getItem(WINDOW_KEY)); return WINDOWS.some(([, v]) => v === n) ? n : 42; } catch { return 42; }
   });
@@ -170,7 +171,7 @@ function UsConvictionBeatsCards() {
   const [openCards, setOpenCards] = useState<Set<string>>(() => new Set());
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => { try { localStorage.setItem(FILTERS_KEY, JSON.stringify(filters)); } catch {} }, [filters]);
+  useEffect(() => { try { localStorage.setItem(FILTERS_KEY, JSON.stringify(savedFilters)); } catch {} }, [savedFilters]);
   useEffect(() => { try { localStorage.setItem(VIEW_KEY, JSON.stringify({ sort, dir: sortDir, view })); } catch {} }, [sort, sortDir, view]);
 
   const [persistError, setPersistError] = useState<string | null>(null);
@@ -1167,7 +1168,7 @@ function UsConvictionBeatsCards() {
         tagline="NYSE · NASDAQ"
         storageKey="us-conviction"
         stats={[
-          { value: entries.length, label: gate.enabled ? 'after EMA filter' : 'on the bench', hint: 'Bench filings before the other criteria. Archived quarters count separately.' },
+          { value: entries.length, label: gate.stage.enabled ? 'after trend filters' : gate.enabled ? 'after EMA filter' : 'on the bench', hint: 'Bench filings before the other criteria. Archived quarters count separately.' },
           { value: confCounts.aligned || 0, label: 'aligned', color: (confCounts.aligned || 0) > 0 ? '#22C55E' : undefined,
             onClick: () => setConfFilter(confFilter === 'aligned' ? null : 'aligned'),
             hint: 'A qualifying quarter inside a theme the rotation board rates BUY or EARLY BUY — the filing and the tape pointing the same way. Click to filter.' },
@@ -1270,7 +1271,7 @@ function UsConvictionBeatsCards() {
           {presetOn ? '✓ ON' : presetCustom ? '✓ ON · customised' : '· OFF — click to enable'}
         </button>
         {/* zzz1207 — Stage 2 yes / no (weekly Stage Analysis), part of the preset and remembered */}
-        <span data-testid="us-cb-stage2" style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}
+        {gate.stage.enabled ? (savedFilters.stage2 && <small>Weekly Stage 2 overrides the saved stage choice while checked.</small>) : <span data-testid="us-cb-stage2" style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}
           title="Weekly Stage Analysis (the Stage Analysis page's own rules, completed weeks only). A company with no stage yet passes neither Yes nor No.">
           <span style={{ fontSize: 10.5, color: 'var(--mc-text-3)', fontWeight: 700 }}>Stage 2:</span>
           {STAGE2_PICKS.map((o) => {
@@ -1282,7 +1283,7 @@ function UsConvictionBeatsCards() {
             );
           })}
           {(() => { const unk = entries.filter((e) => stageOf(e).st == null).length; return unk ? <span style={{ fontSize: 10.5, color: 'var(--mc-text-4)' }}>· stage unknown {unk}</span> : null; })()}
-        </span>
+        </span>}
         <MomentumChip on={emOnly} ai={aiCols} n={filteredPre.length} onClick={() => setEmOnly((v) => !v)} />
         {/* Deliberately a SEPARATE control. Folding "show the numbers" into the
             same click as "turn it on" means a reader cannot look without also
@@ -1709,7 +1710,7 @@ function UsConvictionBeatsCards() {
 
       {/* ── status strip ── */}
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14, padding: '10px 14px', borderRadius: 'var(--mc-radius)', backgroundColor: 'var(--mc-bg-2)', border: '1px solid var(--mc-bg-4)', fontSize: 'var(--mc-text-xs)', color: 'var(--mc-text-2)' }}>
-        <span><b style={{ color: 'var(--mc-text-0)' }}>{entries.length}</b> {gate.enabled ? 'filings after EMA filter' : 'on the bench'}</span>
+        <span><b style={{ color: 'var(--mc-text-0)' }}>{entries.length}</b> {gate.stage.enabled ? 'filings after trend filters' : gate.enabled ? 'filings after EMA filter' : 'on the bench'}</span>
         <span><b style={{ color: '#F59E0B' }}>{tierCounts.BLOCKBUSTER}</b> blockbuster</span>
         <span><b style={{ color: '#10B981' }}>{tierCounts.STRONG}</b> strong</span>
         <span><b style={{ color: 'var(--mc-text-0)' }}>{filtered.length}</b> passing filters</span>
@@ -1730,7 +1731,7 @@ function UsConvictionBeatsCards() {
       {onBench && filtered.length === 0 && (
         <div role="status" style={panel()}>
           <b>{onBench}</b> is on the bench. {!trendPass(onBench)
-            ? (gate.state(onBench) === 'below' ? 'Price is at or below the 200 EMA.' : 'The 200 EMA cannot be verified yet.')
+            ? gate.stage.enabled&&!gate.stage.pass(onBench)?'No confirmed weekly Stage 2.':(gate.state(onBench) === 'below' ? 'Price is at or below the 200 EMA.' : 'The 200 EMA cannot be verified yet.')
             : 'Other filters or review marks hide its filings.'}
         </div>
       )}

@@ -12,7 +12,7 @@ const mocks = {
   '@/lib/engines': 'export const openPassport=()=>{}',
   '@/lib/config': 'export const CHAT_ID="FIXTURE",BOT_SECRET="FIXTURE"',
   '@/components/conviction/Transformations':
-    'export function useTrendGate(){return {enabled:false,pass:()=>true}};export const TrendControl=()=>null',
+    'export function useTrendGate(){return {stage:{enabled:false},enabled:false,pass:()=>true}};export const TrendControl=()=>null',
 };
 (async () => {
   const build = await es.build({

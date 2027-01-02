@@ -305,14 +305,15 @@ export function watchlistWindow(items: readonly WlItem[], first: number, last: n
 }
 
 export interface ViewRow { sectionId: string; item: WlItem }
-export interface WatchlistView { query?: string; market?: Market | 'ALL' }
+export interface WatchlistView { query?: string; market?: Market | 'ALL'; include?: (item: WlItem) => boolean }
 /** Rows in the order they are on screen: per section, sorted, collapsed sections skipped, optional flag filter. */
 /** `rows` = what is drawn (empty while the section is collapsed, unless searching); `matches` = how many of the section's symbols
  *  pass the filters whatever the collapse state (zzz1000: a filtered view hides sections with no matches). */
 export function viewRows(l: WlList, sort: SortState, quotes: Record<string, Quote | undefined>, flagFilter: Flag | null, view: WatchlistView = {}): { section: WlSection; rows: WlItem[]; matches: number }[] {
   const query = (view.query || '').trim().toLocaleLowerCase();
   return l.sections.map((s) => {
-    const items = s.items.filter((it) => (!flagFilter || it.flag === flagFilter)
+    const items = s.items.filter((it) => (!view.include || view.include(it))
+      && (!flagFilter || it.flag === flagFilter)
       && (!view.market || view.market === 'ALL' || it.m === view.market)
       && (!query || `${it.t} ${it.x || ''} ${it.note || ''} ${quotes[itemKey(it)]?.name || ''}`.toLocaleLowerCase().includes(query)));
     // Search includes collapsed sections, without changing their stored state.

@@ -1,4 +1,5 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 // zzz846 — the simple headline table: # | Company | Revenue growth | PAT growth | Guidance period | Status.
 import React from 'react';
 import type { GgCompany } from '@/lib/growth-guidance-types';
@@ -22,7 +23,7 @@ export function GgList({ items, onOpen }: { items: GgCompany[]; onOpen: (id: str
                 style={{ opacity: muted ? 0.6 : 1, outline: analyst ? `1px dashed ${R.violet}` : undefined }}>
                 <td style={{ color: R.dim }}>{i + 1}</td>
                 <td>
-                  <b>{c.company}</b> <span style={{ fontSize: 11, color: R.dim }}>{c.ticker || 'ticker not resolved'}</span>
+                  <b>{c.company}</b> <span style={{ fontSize: 11, color: R.dim }}>{c.ticker || 'ticker not resolved'}</span> {c.ticker&&(c.market==='IN'||c.market==='US')&&<AdrBadge label ticker={c.ticker} market={c.market}/>}
                   {c.portfolio?.held && <> <Chip color={R.green}>IN PORTFOLIO</Chip></>}
                   {analyst && <> <Chip color={R.violet} dashed title="Analyst number. Not management guidance.">ANALYST</Chip></>}
                   {muted && <> <Chip color={R.grey} dashed>{c.validity}</Chip></>}

@@ -22,6 +22,7 @@ const { chromium } = require('playwright-core');
  const thin={...full,evidence:[],res:{TI:{...result,checks:[]}}}
  window.calls=[]
  window.fetch=async (url)=>{
+  if(url.includes('adr=1'))return Response.json({market:'IN',session:'2027-01-01',rows:[['TEST',3.43]],at:'2027-01-02T03:00:00Z'})
   window.calls.push(url)
   if(window.calls.length===2)return Response.json({}, {status:503})
   if(window.calls.length>=3)result.score=84
@@ -48,7 +49,7 @@ const { chromium } = require('playwright-core');
           );
           b.onLoad({ filter: /.*/, namespace: 'm' }, () => ({
             contents:
-              'export default ()=>null;const pass=()=>true; export const useBusinessSelection=()=>null, useAskScope=()=>{},Coverage=()=>null,SavedProof=()=>null,TrendControl=()=>null,useTrendGate=()=>({pass})',
+              'export default ()=>null;const pass=()=>true; export const useBusinessSelection=()=>null, useAskScope=()=>{},Coverage=()=>null,SavedProof=()=>null,TrendControl=()=>null,useTrendGate=()=>({pass,stage:{enabled:false}})',
           }));
         },
       },
@@ -71,11 +72,12 @@ const { chromium } = require('playwright-core');
         }),
       );
       await p.goto('https://fixture.test/');
-      await p.clock.install();
+      await p.clock.install({time:new Date('2027-01-02T03:00:00Z')});
       await p.addScriptTag({ content: js.outputFiles[0].text });
       const section = (name) => p.getByRole('region', { name, exact: true });
       const cards = section('Proof and exceptions');
       await cards.waitFor();
+      await p.locator('#proof-TEST').getByText(/ADR 3\.43%/).waitFor();
       await section('What the study supports').waitFor();
       await section('What rules out an entry').waitFor();
       assert.match(await cards.innerText(), /TEST · 71/);

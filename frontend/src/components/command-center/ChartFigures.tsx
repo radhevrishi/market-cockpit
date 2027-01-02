@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import type {ScreenRow} from '@/lib/screener/types';
+import {AdrBadge,AdrValue,adrReading} from '@/components/AdrBadge';
+import { Fragment, useEffect, useId, useState } from 'react';
 import { bareSymbol } from '@/lib/thesis/filing-dates';
 import type { ChartStat } from '@/lib/command-center/chart-fundamentals';
 
@@ -44,7 +46,7 @@ function CashDetails({ stat, loading }: { stat: ChartStat; loading: boolean }) {
 }
 
 /** Both ratios stay together. Tap or use the keyboard to check their periods and evidence. */
-export function ChartFigures({ ticker, stats, loading, onCheckRule, cashBasis }: { ticker: string; cashBasis?:string; stats: ChartStat[]; loading: boolean; onCheckRule?:(signal:AbortSignal)=>Promise<void> }) {
+export function ChartFigures({ ticker, market, snapshotRow, stats, loading, onCheckRule, cashBasis }: { ticker: string; market?:'IN'|'US'; snapshotRow?:ScreenRow|null; cashBasis?:string; stats: ChartStat[]; loading: boolean; onCheckRule?:(signal:AbortSignal)=>Promise<void> }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const [detail,setDetail]=useState<string|null>(null);
@@ -91,6 +93,12 @@ export function ChartFigures({ ticker, stats, loading, onCheckRule, cashBasis }:
   const three = stats.find(x => x.k === threeLabel);
   return <div className="mc-cc-stats mc-cc-chart-fund" aria-label={ticker + ' chart fundamentals'}>
     {stats.map(x => {
+      if (market&&metricKey(x)==='Daily change') return <Fragment key={x.k}>
+        <Metric stat={x}/>
+        <span className="mc-cc-stat" data-cc-adr=""><i>ADR% · 20D</i>
+          <b>{snapshotRow?<AdrValue {...adrReading(snapshotRow,market)}/>:<AdrBadge ticker={ticker} market={market} label={false}/>}</b>
+        </span>
+      </Fragment>;
       if (x.quality) return <button key={metricKey(x)} type="button" className="mc-cc-cash-pair mc-cc-quality" aria-expanded={focused===x}
         aria-controls={id+'-quality'} onClick={()=>{setOpen(false);setDetail(focused===x?null:metricKey(x))}}>
         <Metric stat={x.k==='Rule of 40'&&pending?{...x,v:'Checking…',tip:'Checking reported free cash flow'}:x}/><span aria-hidden="true">{focused===x?'▴':'▾'}</span>

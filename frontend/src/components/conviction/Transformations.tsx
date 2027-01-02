@@ -1,4 +1,5 @@
 'use client';
+import {useStageTwo,StageTwoControl} from '@/components/StageTwoFilter';
 import {BridgeDesk} from '../research/TestDesk';
 import {useResearchRefresh} from './useResearchRefresh';
 import {marketDate} from '@/lib/exchange-calendar';
@@ -34,7 +35,8 @@ function snapshot(m:BookMarket){
  }).finally(()=>pending.delete(m));
  pending.set(m,p);return p;
 }
-export function useTrendGate(m:BookMarket){
+export function useTrendGate(m:BookMarket,stageScope=''){
+ const stage=useStageTwo(m,stageScope);
  const enabled=useSyncExternalStore(subscribe,()=>switches.get(m)??true,()=>true);
  const data=useSyncExternalStore(subscribe,()=>cached.get(m),()=>undefined);
  const [failed,setFailed]=useState(false),[attempt,retry]=useState(0);
@@ -47,14 +49,14 @@ export function useTrendGate(m:BookMarket){
   return ()=>{alive=false;clearInterval(timer);document.removeEventListener('visibilitychange',refresh)};
  },[m,attempt]);
  const state=useCallback((t:string)=>{const gap=data?.by.get(symbolKey(t));return gap==null?'unknown' as const:gap>0?'above' as const:'below' as const},[data]);
- const pass=useCallback((t:string)=>!enabled||state(t)==='above',[enabled,state]);
- return {enabled,state,pass,failed,data,retry:()=>retry(n=>n+1),toggle:()=>{switches.set(m,!enabled);listeners.forEach(fn=>fn())}};
+ const pass=useCallback((t:string)=>(!enabled||state(t)==='above')&&stage.pass(t),[enabled,state,stage.pass]);
+ return {stage,stageScope,enabled,state,pass,failed,data,retry:()=>retry(n=>n+1),toggle:()=>{switches.set(m,!enabled);listeners.forEach(fn=>fn())}};
 }
 type Gate=ReturnType<typeof useTrendGate>;
 export function TrendControl({gate,symbols}:{gate:Gate;symbols:readonly string[]}){
  const [expanded,expand]=useState(false);
  const [band,setBand]=useState('Near EMA');
- const members=useMemo(()=>[...new Set(symbols.map(symbolKey).filter(Boolean))].map(t=>({t,gap:gate.data?.by.get(t)})).sort((a,b)=>(a.gap??Infinity)-(b.gap??Infinity)||a.t.localeCompare(b.t)),[symbols,gate.data]);
+ const members=useMemo(()=>[...new Set(symbols.map(symbolKey).filter(Boolean))].filter(t=>gate.stage.pass(t)).map(t=>({t,gap:gate.data?.by.get(t)})).sort((a,b)=>(a.gap??Infinity)-(b.gap??Infinity)||a.t.localeCompare(b.t)),[symbols,gate.data,gate.stage.pass]);
  const bands:Record<string,typeof members>={
   'Near EMA':members.filter(({gap:g})=>finite(g)&&g>0&&g<=5),
   'Above 5%':members.filter(({gap:g})=>finite(g)&&g>5),
@@ -63,6 +65,7 @@ export function TrendControl({gate,symbols}:{gate:Gate;symbols:readonly string[]
  };
  return <div style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:'6px 14px',padding:'10px 12px',border:'1px solid var(--mc-border-2)',borderRadius:10,fontSize:12,margin:'8px 0'}}>
   <label style={{cursor:'pointer',fontWeight:700}}><input type="checkbox" checked={gate.enabled} onChange={gate.toggle}/> Above 200 EMA</label>
+  {gate.stageScope&&<StageTwoControl gate={gate.stage}/>}
   {gate.data?<><strong>{bands['Near EMA'].length+bands['Above 5%'].length} above</strong>
    <button type="button" aria-expanded={expanded} onClick={()=>expand(!expanded)}>{expanded?'Hide EMA breakdown':'Review EMA distances'} · {bands['Near EMA'].length} within 5%</button>
    <span>Snapshot {gate.data.at.slice(0,10)}</span>
@@ -500,7 +503,7 @@ export function Transformations({market,rows,gate,isNew,version,lastDay,full,car
  {!cardsOnly&&<>
   <div className="line"><strong className="number">Transformation analytics</strong>
     <button className="tools" onClick={reset}>Reset filters</button></div>
-  <div className="muted">{all.length} earnings results {gate.enabled?'above EMA 200':'with EMA filter off'} · {all.filter(a=>a.top).length} top grades · {data?all.filter(a=>a.x.dated||a.x.callTopics?.length).length+' with dated text':'Checking text'} · {data?.checkedAt?'Checked '+new Date(data.checkedAt).toLocaleString():''}{data?.at?' · Text archive '+data.at.slice(0,10):''}. {lastDay?'New disclosures are dated after '+lastDay+'.':''}</div>
+  <div className="muted">{all.length} earnings results {gate.stage.enabled?"in Stage 2 ":""}{gate.enabled?'above EMA 200':'with EMA filter off'} · {all.filter(a=>a.top).length} top grades · {data?all.filter(a=>a.x.dated||a.x.callTopics?.length).length+' with dated text':'Checking text'} · {data?.checkedAt?'Checked '+new Date(data.checkedAt).toLocaleString():''}{data?.at?' · Text archive '+data.at.slice(0,10):''}. {lastDay?'New disclosures are dated after '+lastDay+'.':''}</div>
   {market==='IN'&&<BridgeDesk rows={matched.map(a=>a.r)} at={aligned.at??'Evidence time unavailable'} show={t=>{update({...initial,q:t});setGroup('All');setMode('Theses');open(t)}}/>}
   {mode==='Theses'&&matched.length>0&&<FirstLook a={matched[0]}/>}
   {aligned&&<section aria-label="Transformation decisions">
@@ -548,7 +551,7 @@ export function Transformations({market,rows,gate,isNew,version,lastDay,full,car
    </div>
   </div>
  </>}
- {linked&&!all.some(a=>symbolKey(a.r.t)===linked)&&<p role="status">{linked} is outside these results. {gate.enabled?'Check the EMA filter above.':''}</p>}
+ {linked&&!all.some(a=>symbolKey(a.r.t)===linked)&&<p role="status">{linked} is outside these results. {gate.enabled||gate.stage.enabled?'Check the active trend filters above.':''}</p>}
  <div className="line"><b aria-live="polite">{matched.length} {matched.length===1?'match':'matches'}</b>
  {!cardsOnly&&<>
   {mode==='Theses'&&<select aria-label="Thesis order" value={order} onChange={e=>orderBy(e.target.value)}>{['Research order','Independent drivers','Newest disclosure','Lowest EPS hurdle','Column order'].map(k=><option key={k}>{k}</option>)}</select>}

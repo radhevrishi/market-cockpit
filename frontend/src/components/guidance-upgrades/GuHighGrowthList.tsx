@@ -1,4 +1,5 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 // zzz849 — the SHORT compact active high-growth list: rank, company, guidance, period, forensic score, Details.
 import { LevelMatch } from '@/components/SnapshotTrendFilter';
 import type { useGuidanceLevels } from './GuidanceLevels';
@@ -25,13 +26,13 @@ export function priceEligible(levels: Pick<Levels,'active'|'pass'>, market?:stri
 }
 export function trendListState(levels:Levels, market?:string|null) {
   if(!levels.active)return '';
-  if(levels.loading)return 'Checking closing prices…';
+  if(levels.loading)return 'Checking trend filters…';
   if(levels.failed.length && (!market || market==='ALL' || levels.failed.includes(market)))
-    return levels.failed.join(', ')+' closing prices unavailable. Retry above or clear the price filter.';
+    return levels.failed.join(', ')+(levels.stageActive?' trend data unavailable. Retry above or clear the relevant filter.':' closing prices unavailable. Retry above or clear the price filter.');
   return '';
 }
 function PriceLabel({levels,m,t}:{levels?:Levels;m:string;t?:string|null}){
-  return levels?.active && (m==='IN'||m==='US') && t ? <LevelMatch levels={levels} m={m} t={t}/> : null;
+  return (m==='IN'||m==='US') && t ? <> <AdrBadge label ticker={t} market={m}/>{levels?.active&&<LevelMatch levels={levels} m={m} t={t}/>}</> : null;
 }
 
 

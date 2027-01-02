@@ -1,4 +1,5 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 import BookRisk from '@/components/decision-risk/BookRisk';
 import {useTrendGate,TrendControl} from '@/components/conviction/Transformations';
 
@@ -449,7 +450,7 @@ export default function PortfolioPage() {
   // PATCH 1100 — cap normalization + cap-filtered view for the holdings table.
   // The trend filter only changes the holdings list. Full-book totals, edits
   // and risk checks use the complete ledger.
-  const gate=useTrendGate('IN');
+  const gate=useTrendGate('IN','portfolio');
   const holdingsSymbols=useMemo(()=>sortedRows.filter(r=>!isCashFund(r.symbol)).map(r=>holdingKey(r.symbol)),[sortedRows]);
   const displayRows = useMemo(() => {
     let out = capFilter === 'all' ? sortedRows : sortedRows.filter(r => normCapBucket(sizeFor(r, health)) === capFilter);
@@ -460,7 +461,7 @@ export default function PortfolioPage() {
   }, [sortedRows, capFilter, tierFilter, tickerToTier, health,editSymbol,gate.pass]);
 
   const [limit, setLimit] = useState(100);
-  useEffect(() => setLimit(100), [sortField, sortOrder, capFilter, tierFilter, gate.enabled]);
+  useEffect(() => setLimit(100), [sortField, sortOrder, capFilter, tierFilter, gate.enabled, gate.stage.enabled]);
   // Limit DOM work only. Retain the full filtered export and keep an
   // open editor attached to its holding across quote refreshes and sorting.
   const visibleRows = displayRows.slice(0, Math.max(limit, editSymbol
@@ -469,7 +470,7 @@ export default function PortfolioPage() {
     summary={lotReturns} data={comparison.data} loading={comparison.isLoading} error={comparison.isError}
     retry={() => void comparison.refetch()} />;
   useAskScope('IN',displayRows.map(r=>({t:holdingKey(r.symbol)})),undefined,
-    !loading && viewTab==='holdings' ? {label:['Portfolio Book',gate.enabled?'Above EMA 200':null,capFilter!=='all'?capFilter:null,tierFilter].filter(Boolean).join(' · '),asOf:lastRefresh?.toISOString()} : null);
+    !loading && viewTab==='holdings' ? {label:['Portfolio Book',gate.enabled?'Above EMA 200':null,gate.stage.enabled?'Stage 2':null,capFilter!=='all'?capFilter:null,tierFilter].filter(Boolean).join(' · '),asOf:lastRefresh?.toISOString()} : null);
 
   // The bulk quote already carries classification for most holdings.
   useEffect(() => {
@@ -897,7 +898,7 @@ export default function PortfolioPage() {
             </p>
           </div>
           <TrendControl gate={gate} symbols={holdingsSymbols}/>
-          {gate.enabled&&<p style={{fontSize:12,color:'var(--mc-text-3)'}}>Only the equity list is filtered. Cash funds and active edits stay visible. Totals and risk checks cover every holding. Clear Above 200 EMA to see all positions.</p>}
+          {(gate.enabled||gate.stage.enabled)&&<p style={{fontSize:12,color:'var(--mc-text-3)'}}>Only the equity list is filtered. Cash funds and active edits stay visible. Totals and risk checks cover every holding. Clear all list filters to see every position.</p>}
           {phone ? <HoldingCards rows={visibleRows.map((r) => cardRow(r, health))} editing={editSymbol} onEdit={(k) => setEditSymbol(editSymbol === k ? null : k)} onRemove={handleRemove} busy={savingHolding}
             form={(k) => { const x = displayRows.find((r) => r.symbol === k); return x ? <EditHoldingRow row={x} colSpan={1} onSave={(patch) => handleSaveRow(x.symbol, patch)} onCancel={() => closeEdit(x.symbol)} /> : null; }} /> :
           <div style={{ overflowX: 'auto', border: '1px solid var(--mc-border-2)', borderRadius: '12px' }}>
@@ -964,7 +965,7 @@ export default function PortfolioPage() {
                   const isStale = r.staleEOD || (r.cmp > 0 && lastRefresh && (Date.now() - lastRefresh.getTime()) > 5 * 60_000);
                   const row = (
                     <tr key={r.symbol} data-ticker={r.symbol} data-market="IN" style={{ borderBottom: idx < displayRows.length - 1 ? '1px solid var(--mc-bg-2)' : 'none', backgroundColor: idx % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)' }}>
-                      <td onClick={() => openPassport(r.symbol)} title="Open Stock Passport" style={{ padding: '10px 12px', color: 'var(--mc-info)', fontWeight: '700', cursor: 'pointer' }}>{r.symbol}</td>
+                      <td onClick={() => openPassport(r.symbol)} title="Open Stock Passport" style={{ padding: '10px 12px', color: 'var(--mc-info)', fontWeight: '700', cursor: 'pointer' }}>{r.symbol}{!isCashFund(r.symbol)&&<div><AdrBadge ticker={holdingKey(r.symbol)} market="IN"/></div>}</td>
                       <td style={{ padding: '10px 12px', color: 'var(--mc-text-0)', maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.company}</td>
                       <td style={{ padding: '10px 12px', color: 'var(--mc-text-3)', fontSize: '11px', maxWidth: '100px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.sector}</td>
                       <td title={read?.mc ? `Market value ₹${Math.round(read.mc).toLocaleString('en-IN')} Cr` : 'Market value not known; label from the exchange list'} style={{ padding: '10px 12px' }}>{capBadge(sizeFor(r, health))}</td>

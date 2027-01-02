@@ -1,4 +1,6 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
+import {StageTwoControl,useStageTwo} from '@/components/StageTwoFilter';
 import { DecisionStrip } from '@/components/research/DecisionStrip';
 import { betFocus } from '@/lib/bets-decisions';
 import {sameList,type Overall} from '@/lib/bets-overall';
@@ -24,7 +26,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {entryRange,riskBlock} from '@/lib/bets-risk';
 import { qualityOf } from '@/lib/bets-quality';
 import { QualityDetail, QualityLine } from './Quality';
-import { BETS_V, stressedMultiple, above200, DEAD, falls, HAND, missing, OWN_KEY, QUESTIONS, signalNow, STAGES, waitFor, withMarks, type Bet, type BetMarket, type BetsAnswer, type Group, type OwnMark, type OwnMarks, type QId, type St } from '@/lib/bets';
+import { BETS_V, stageBets, stressedMultiple, above200, DEAD, falls, HAND, missing, OWN_KEY, QUESTIONS, signalNow, STAGES, waitFor, withMarks, type Bet, type BetMarket, type BetsAnswer, type Group, type OwnMark, type OwnMarks, type QId, type St } from '@/lib/bets';
 import { RESULTS_CSS } from '@/components/results/results-css';
 import { useKept } from '@/lib/use-kept';
 import { BETS_CSS } from './bets-css';
@@ -172,7 +174,7 @@ function CatCell({ b }: { b: Bet }) {
   return <span className="bt-w"><b>{catName(c)}{size ? `, ${size}` : ''}</b><span className="bt-c">{c.t}</span><span className="mut sm">{catWhen(c)}{c.sum ? ', total of several orders' : ''}{c.done ? '' : `, ${catStand(c).toLowerCase()}`}{b.cats.length > 1 ? `, ${b.cats.length - 1} more` : ''}</span></span>;
 }
 function Row({ asOf, b, m, open, onOpen, own, save }: { asOf:string; b: Bet; m: BetMarket; open: boolean; onOpen: () => void; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void }) {
-  const c = b.ch, sub = `${b.t} · ${cap(b.mc, m)}${b.theme ? ` · ${b.theme}` : b.ind ? ` · ${b.ind}` : ''}`, name = <span className="rb-nm"><b>{b.n}</b><span>{sub}</span></span>, sig = signalNow(b), miss = missing(b);
+  const c = b.ch, sub = `${b.t} · ${cap(b.mc, m)}${b.theme ? ` · ${b.theme}` : b.ind ? ` · ${b.ind}` : ''}`, name = <span className="rb-nm"><b>{b.n}</b> <AdrBadge label ticker={b.t} market={m}/><span>{sub}</span></span>, sig = signalNow(b), miss = missing(b);
   const live = c?.base && c.toPivot != null && !c.heavyBreak && c.trend !== 'no' && !DEAD.includes(c.setup), pc = (v: number) => (v < 1 ? 'under 1%' : `${v}%`);
   const wait = <span className="bt-w"><b className={sig ? 'up' : ''}>{sig ? `Entry signal, up to ${px(entryRange(c!.entry)?.to, m)}` : live ? `${c!.base!.name}, ${Math.abs(c!.toPivot!)}% ${c!.toPivot! < 0 ? 'below' : 'above'} ${px(c!.base!.pivot, m)}` : c?.base && c.toPivot == null ? 'Pivot distance unavailable' : c ? (c.trend === 'no' ? 'No uptrend' : 'No base to buy from') : 'No chart read'}</b>{b.g === 'ignore' ? b.qs.filter((q) => q.s === 'no').map((q) => QUESTIONS.find((z) => z.id === q.id)!.short).join(', ') + ': no.' : waitFor(b)}</span>;
   const ten = <span className="bt-t"><Strip b={b} own={own} /><span className="sm mut">{b.yes} of 10 yes{miss.length ? `. Missing: ${miss.slice(0, 4).join(', ')}${miss.length > 4 ? ` +${miss.length - 4}` : ''}` : ''}</span></span>;
@@ -236,7 +238,10 @@ const BX=`
 function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
   // owner, 30 Dec 2026: only shares above their 200-day EMA; the rest stays one click away and pinned or linked names are always found
   const [line,setLine]=useKept<'above'|'all'>('mc:kept:bets:ema200','above',v=>v==='above'||v==='all');
-  const over=useMemo(()=>full.bets.filter(above200),[full]), d=useMemo(()=>line==='all'?full:{...full,bets:over},[full,over,line]);
+  const stage=useStageTwo(m,'bets');
+  const staged=useMemo(()=>stageBets(full,stage),[full,stage]);
+  const over=useMemo(()=>staged.bets.filter(above200),[staged]);
+  const d=useMemo(()=>line==='all'?staged:{...staged,bets:over},[staged,over,line]);
   const [show, setShow] = useKept<Show>('mc:kept:bets:show', 'all'), [q, setQ] = useState(''), [open, setOpen] = useState<string | null>(null), [more, setMore] = useState<Record<string, number>>({}), own = useOwn(m);
   const [quality,setQuality]=useState('');
   const qualityMap=useMemo(()=>new Map(full.bets.map(b=>[b.t,qualityOf(b,m)])),[full,m]);
@@ -253,6 +258,7 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
   const bySymbol=useMemo(()=>new Map(full.bets.map(b=>[b.t,b])),[full]);
   const lookup=useMemo(()=>new Map(full.bets.map(b=>[b.t,[b.t,b.n,b.theme,b.ind,...b.cats.map(c=>c.t)].join(' ').toLowerCase()])),[full]);
   const absent=pins.filter(t=>!bySymbol.has(t));
+  const shownPins=pins.filter(t=>bySymbol.has(t)&&stage.pass(t,m)).length;
 
   const [review,report]=useState<Overall|null>(null);
   const leads=useMemo(()=>{
@@ -283,13 +289,13 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
       const q=qualityMap.get(b.t);
       return !quality || (q && (quality==='pass'?q.pass:quality==='core'?q.core:quality==='growth'?q.runway:quality==='risks'?q.failed.length>0:q.missing.length>0));
     };
-    const out=(linked||pinned?full.bets:d.bets).map(b=>withMarks(b,own.own[m+":"+b.t])).filter(b=>linked?b.t.toUpperCase()===linked:
+    const out=(linked?full.bets:pinned?staged.bets:d.bets).map(b=>withMarks(b,own.own[m+":"+b.t])).filter(b=>linked?b.t.toUpperCase()===linked:
       matchesQuality(b) && (!metric||(metric==='cat'?b.cats.length>0:metric==='close'?['signal','near'].includes(lane(b,m)):metric==='ready'?lane(b,m)==='ready':true))&&(!pinned||pins.includes(b.t))&&(!theme||(b.theme||b.ind)===theme)&&(!s||lookup.get(b.t)?.includes(s))
       && (show==='all'||(show==='cat'?b.cats.length>0:show==='pass'?b.co==='pass':show==='up'?b.ch?.trend==='yes':show==='early'?b.stage===3||b.stage===4:nearPivot(b.ch?.setup,b.ch?.toPivot))));
     const value=(b:Bet)=>order==='sales'?b.fig.sales:order==='roce'?b.fig.roce:order==='cash'?b.fig.cash:order==='peg'?qualityMap.get(b.t)?.peg:order==='stress'?stressedMultiple(b):order==='risk'?b.ch?.entry?.risk:order==='yes'?b.yes:null;
     if(order!=='default')out.sort((a,b)=>{const x=value(a),y=value(b);return x==null?(y==null?0:1):y==null?-1:order==='risk'||order==='peg'?x-y:y-x});
     return out;
-  },[d,full,m,own.own,linked,metric,pinned,pins,theme,s,lookup,show,order,qualityMap,quality]);
+  },[d,full,staged,m,own.own,linked,metric,pinned,pins,theme,s,lookup,show,order,qualityMap,quality]);
   const {scoped,counts,groups}=useMemo(()=>{
     const active=lenses.filter(([k])=>lens.includes(k));
     const scoped=active.length?baseRows.filter(b=>active.every(([,fn])=>fn(b))):baseRows;
@@ -299,7 +305,7 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
   const rows=section?groups[section]:scoped;
   const ordered=useMemo(()=>GROUPS.filter(g=>!section||section===g.id).flatMap(g=>groups[g.id]),[groups,section]);
   useAskScope(m,ordered,open&&ordered.some(b=>b.t===open)?open:undefined,metric==='checked'?null:{
-    label:['Multibagger Bets',linked,pinned?'Pinned':'',section,metric,theme,s,show,quality,...lens,order,!linked&&!pinned&&line==='above'?'Above 200 EMA':''].filter(Boolean).join(' · '),
+    label:['Multibagger Bets',linked,pinned?'Pinned':'',section,metric,theme,s,show,quality,...lens,order,!linked&&stage.enabled?'Stage 2 only':'',!linked&&!pinned&&line==='above'?'Above 200 EMA':''].filter(Boolean).join(' · '),
     asOf:full.at
   });
   const clear=()=>{setQuality('');setMetric('');setSection('');onlyPins(false);setLens([]);setQ('');setShow('all');setTheme('');setLinked('');setOrder('default');setOpen(null);setMore({});window.history.replaceState(window.history.state,'','/bets?market='+m)};
@@ -308,19 +314,23 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
     requestAnimationFrame(()=>document.getElementById('bet-row-'+b.t)?.scrollIntoView({block:'start'}));
   }}));
   const readyCount=ordered.filter(b=>lane(b,m)==='ready').length;
-  const chosen=picks.map(t=>bySymbol.get(t)).filter((b):b is Bet=>!!b).map(b=>withMarks(b,own.of(b.t)));
+  const chosen=picks.filter(t=>t===linked||stage.pass(t,m)).map(t=>bySymbol.get(t)).filter((b):b is Bet=>!!b).map(b=>withMarks(b,own.of(b.t)));
   const toggle=(t:string)=>setPicks(chosen.some(b=>b.t===t)?chosen.filter(b=>b.t!==t).map(b=>b.t):[...chosen.map(b=>b.t),t].slice(0,3));
   return <>
     <style>{BX+evidenceCSS}</style>
     {full.v!==BETS_V&&<p role="status">Earlier snapshot · waiting for updated checks. Some ratios and risk flags may be incomplete.</p>}
+    <div className="bx-line" role="group" aria-label="Company trend filters">
+      <StageTwoControl gate={stage}/>
+      {metric!=='checked'&&<label style={{cursor:'pointer',fontWeight:700}}><input type="checkbox" checked={line==='above'} onChange={e=>setLine(e.target.checked?'above':'all')}/> Above 200 EMA</label>}
+      <span className="sm mut" role="status">{linked?'Direct links show company evidence regardless of trend filters.':stage.loading?'Checking weekly stages…':stage.failed?'Weekly stages unavailable. Retry above or clear Stage 2.':metric==='checked'?'Coverage includes all outcomes before the EMA filter.':pinned?shownPins+' matching pins · pins bypass the EMA filter.':d.bets.length+' of '+full.bets.length+' listed companies match the trend filters.'}</span>
+    </div>
     {metric!=='checked'&&<DecisionStrip title="First checks" scope={readyCount+' pass company and entry checks · '+ordered.length+' shown · '+(full.session||full.at.slice(0,10))}
-      cards={focus} empty="No matching setups. Review the current filters."/>}
+      cards={focus} empty={stage.loading?'Checking weekly stages…':'No matching setups. Review the current filters.'}/>}
+    {stage.enabled&&<p className="sm mut">Saved reviews and AI reports cover the original full list. Stage 2 filters the live research list and checked companies.</p>}
     <ReviewDirectory market={m}/>
     {linked&&!rows.length&&<OutsideListReviews key={m+linked} market={m} ticker={linked}/>}
     <ReviewBoundary label="AI review of the list"><OverallReview report={report} key={m+d.at} d={full} m={m} select={t=>{clear();setLinked(t);setOpen(t);setClassic(false);setTimeout(()=>document.querySelector('.rb-tbl')?.scrollIntoView({block:'start',behavior:'smooth'}),60)}}/></ReviewBoundary>
     <details className="bx-each" onToggle={e=>{if(e.currentTarget.open)setDetailStarted(true)}}><summary>Detailed AI review · all {full.bets.length} listed companies</summary>{detailStarted&&<ReviewBoundary label="AI review" key={m+d.at}><AIReview market={m} at={d.at} count={full.bets.length} open={t=>{clear();setLinked(t);setOpen(t);requestAnimationFrame(()=>document.querySelector(".rb-tbl")?.scrollIntoView())}}/></ReviewBoundary>}</details>
-    <div className="bx-line" role="group" aria-label="200-day EMA"><label style={{cursor:'pointer',fontWeight:700}}><input type="checkbox" checked={line==='above'} onChange={e=>setLine(e.target.checked?'above':'all')}/> Above 200 EMA</label>
-      <span className="sm mut">{over.length} of {full.bets.length} above · {linked||pinned?'Linked and pinned names bypass this filter.':line==='above'?`${full.bets.length-over.length} at or below the line or without enough price history hidden.`:'All listed companies included.'}</span></div>
     <div className="eb-kpis" role="group" aria-label="Screen totals">
       {cards.map(([id,label,value,caption])=><button type="button" key={id} aria-pressed={metric===id} onClick={()=>{clear();setMetric(metric===id?'':id)}}>
         <small>{label} ↗</small><strong>{value.toLocaleString('en-US')}</strong><span>{caption}</span>
@@ -329,14 +339,14 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
     {metric&&<div className="bx-line" role="status"><strong>{cards.find(c=>c[0]===metric)?.[1]}</strong>
       {metric==='ready'&&!totals.ready?'No company meets the four must-haves and all three chart checks today.':metric==='close'?'Failed breakouts are left out.':metric==='cat'?'Small and planned events are included. Look at the date and the source.':metric==='checked'?'Search the companies below.':'All seven checks are met.'}
       <button onClick={clear}>Show all listed</button></div>}
-    {metric==='checked'?<CheckedCompanies d={full} select={t=>{clear();setLinked(t);setOpen(t);setClassic(false)}}/>:<>
+    {metric==='checked'?<CheckedCompanies d={staged} stageOnly={stage.enabled} select={t=>{clear();setLinked(t);setOpen(t);setClassic(false)}}/>:<>
 
     {error&&<p role="alert">Browser storage unavailable. Pins could not be saved.</p>}
     {!linked&&<><div className="eb-lanes" role="group" aria-label="Review stage">
       <button aria-pressed={!section} onClick={()=>setSection('')}>All results<b>{scoped.length}</b></button>
       {GROUPS.filter(g=>section===g.id||groups[g.id].length>0).map(g=><button key={g.id} data-lane={g.id} title={g.what} aria-pressed={section===g.id} onClick={()=>setSection(section===g.id?'':g.id)}>{g.name}<b>{groups[g.id].length}</b></button>)}</div>
     <div className="bx-line"><button aria-pressed={!classic} onClick={()=>setClassic(false)}>Evidence</button><button aria-pressed={classic} onClick={()=>setClassic(true)}>With chances</button>
-    <button aria-pressed={pinned} onClick={()=>{onlyPins(!pinned);setSection('')}}>★ Pinned · {pins.length}</button>
+    <button aria-pressed={pinned} onClick={()=>{onlyPins(!pinned);setSection('')}}>★ Pinned · {stage.enabled?shownPins+' of '+pins.length:pins.length}</button>
     </div>
     {pinned&&absent.length>0&&<div className="bx-line">Not on today’s list: {absent.map(t=><a key={t} href={'/command-center?market='+m+'&symbol='+encodeURIComponent(t)}>{t} ↗</a>)}</div>}</>}{own.failed&&<p role="alert">Browser storage unavailable. Copy your latest edits before continuing.</p>}
     {linked?<div className="bx-line"><strong>{linked} · {rows.length?'Company evidence':'Not on today’s list'}</strong><button className="bx-back" onClick={clear}>← Back to all {d.bets.length} companies</button></div>:<>
@@ -360,7 +370,7 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
     <div className="bx-line"><input style={{minWidth:0,flex:"1 1 190px",padding:8,borderRadius:7,border:"1px solid #879cab66"}} type="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="Company, industry, catalyst" aria-label="Find a company"/>
       <select value={show} onChange={e=>setShow(e.target.value as Show)} aria-label="Which companies">{SHOWS.map(([id,t])=><option key={id} value={id}>{t}</option>)}</select>
       <select aria-label="Sort within each group" value={order} onChange={e=>setOrder(e.target.value)}>{[['default','Site order'],['yes','Most yes answers'],['sales','Sales growth'],['roce','Return on capital'],['cash','Profit that becomes cash'],['stress','Five years, P/E falls to 25'],['peg','Lowest trailing PEG'],['risk','Nearest stop']].map(([k,label])=><option key={k} value={k}>{label}</option>)}</select>
-      <button onClick={clear}>Reset filters</button><span role="status">{rows.length} of {pinned?full.bets.length:d.bets.length} shown</span></div>
+      <button onClick={clear}>Reset filters</button><span role="status">{rows.length} of {pinned?shownPins:d.bets.length} shown</span></div>
     <div className="bx-line" role="group" aria-label="Operating and valuation filters">{lenses.map(([k],i)=>(counts[i]>0||lens.includes(k))&&<button key={k} aria-pressed={lens.includes(k)} onClick={()=>{setSection('');setLens(a=>a.includes(k)?a.filter(x=>x!==k):[...a,k])}}>{k} · {counts[i]}</button>)}</div></>}
     <div className="bx-line"><select aria-label="Add company to comparison" value="" disabled={chosen.length>=3} onChange={e=>toggle(e.target.value)}><option value="" disabled>{chosen.length===3?'Comparison full':'Compare up to 3 companies'}</option>{rows.filter(b=>!picks.includes(b.t)).map(b=><option value={b.t} key={b.t}>{b.t} · {b.n}</option>)}</select>
     {open&&rows.some(b=>b.t===open)&&<button disabled={chosen.length>=3&&!picks.includes(open)} onClick={()=>toggle(open)}>{picks.includes(open)?'Remove':'Compare'} {open}</button>}</div>
@@ -370,7 +380,7 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
     }}>Command Center charts ({rows.length})</button>}
     <CompoundingDesk rows={ordered} market={m} at={full.dataAt||full.at} focus={open}/>
     {chosen.length>0&&<Comparison m={m} items={chosen} remove={toggle}/>}
-    {!rows.length&&!linked&&<p>No companies match these filters. Reset filters to see the full list.</p>}
+    {!rows.length&&!linked&&!stage.loading&&!stage.failed&&<p>No companies match these filters. Check trend filters and list settings.</p>}
     {!classic&&<p className="mut sm">The four must-haves are growth, trust, cash and the 3x test. The five-year figure is arithmetic, not a forecast. A dash means that we do not have the figure.</p>}
     {classic && st && <p className="sm bt-exp"><b>Chance</b> is how often a share in the same chart position gave an entry signal within 20 trading days, measured on {st.shares} companies since 2023 (usual: {st.all20}%). It is not the chance of a profit: {st.after['60'].up}% of those entries were higher after 60 days, against {st.after['60'].upAll}% of all shares. The chart gives a price and a stop, the company has to earn the gain.</p>}
     <div className="bt-leg"><span>Ten answers per company: {QUESTIONS.slice(0, 7).map((x) => x.short).join(', ')} | {QUESTIONS.slice(7).map((x) => x.short).join(', ')}.</span><span className="bt-s"><i data-s="yes">✓</i>yes <i data-s="part">~</i>partly <i data-s="no">✕</i>no <i data-s="?">?</i>not known</span></div>

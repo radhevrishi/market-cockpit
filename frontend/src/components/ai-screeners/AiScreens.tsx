@@ -1,4 +1,5 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 import { DecisionStrip } from '@/components/research/DecisionStrip';
 import { useResearchRefresh } from '@/components/research/useResearchRefresh';
 import { focusRows, proofFocus } from '@/lib/research-decisions';
@@ -13,7 +14,7 @@ import { useAskScope } from '@/components/useAskScope';
 // sell framework). Data: /api/v1/ai-screeners (lib/ai-screeners) — the stock-screener snapshot + the Intelligence evidence.
 // No model call. A missing figure is "not known" and never passes.
 import { Coverage, useBusinessSelection } from '@/components/BusinessSelection';
-import { selectCompanies } from '@/lib/change-investigation';
+import { selectCompanies, trendListing } from '@/lib/change-investigation';
 import ListRecord from '@/components/ListRecord';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -166,8 +167,9 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
     if (!scope) return list;
     return selectCompanies(list.map(r=>({ticker:r.t, market:r.m, r})),scope).map(x=>x.r);
   }, [scope,d,tab]);
-  const gate = useTrendGate(market);
-  const eligible = useMemo(()=>candidates.filter(r=>gate.pass(r.t)),[candidates,gate.pass]);
+  const gate = useTrendGate(market,proofOnly?'business-change':undefined);
+  const venueByTicker=useMemo(()=>chartVenues(scope??undefined),[scope]);
+  const eligible = useMemo(()=>candidates.filter(r=>gate.pass(trendListing(r.t,venueByTicker,gate.stage.enabled))),[candidates,gate.pass,gate.stage.enabled,venueByTicker]);
   const rows = useMemo(() => {
     return eligible.filter((r) => !rejected(r) && (tab === 'CV' || !onlyPass || r.res[tab as ScreenId].pass));
   }, [eligible, tab, onlyPass, dec]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -175,7 +177,6 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
     label:'Proof · '+(scope?.label ?? 'Transformation')+(onlyPass?' · passes only':''),
     asOf:d.intelAt || d.snapshotAt,
   }:null);
-  const venueByTicker=chartVenues(scope ?? undefined);
   const focus=scope && candidates.find(r=>r.t===scope.selected);
   const challenge=(r:AsRow)=>r.evidence.some(e=>challengeText(e.line));
   const comparison = scope && tab==='TI' ? contrast(eligible.filter(r=>!rejected(r) && !challenge(r))) : null;
@@ -288,7 +289,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
             cards={focusCards} empty={onlyPass?'No passing companies shown. Inspect the remaining checks below.':'No companies pass the current filters.'}
             action={onlyPass&&!rows.length&&eligible.some(r=>!rejected(r))?<button onClick={()=>setOnlyPass(false)}>Review non-passes</button>:null}/>}
           {scope ? <Coverage available={candidates.map(r=>r.t)} visible={rows.map(r=>r.t)}
-            missing="outside screen coverage" hidden="hidden by EMA, rejection or pass threshold" />
+            missing="outside screen coverage" hidden="hidden by trend filters, rejection or pass threshold" />
             : <ListRecord market={market} ids={[`ai:${tab}`]} />}
           {scope && <div style={{fontSize:13,lineHeight:1.55,marginBottom:10}}>
             {Object.entries(d.excluded || {}).map(([why,names])=><details key={why}>
@@ -297,8 +298,8 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
             <div>All eligible selected names checked before ranking. Untick passes only to inspect weaker evidence.
               {!!d.withheld && ` ${d.withheld} dated call excerpts excluded because the current document index could not confirm them. This can change the stage.`}
               {!d.textAt && ' Company text store unavailable.'} {!d.intelAt && ' Intelligence feed unavailable.'}</div>
-            {focus && !gate.pass(focus.t) && <div>{focus.t} hidden by the EMA filter. Untick Above 200 EMA to include it.</div>}
-            {focus && gate.pass(focus.t) && !rejected(focus) && <button type="button" onClick={()=>inspect(focus)}>Inspect {focus.t} · {focus.res.TI.pass?'passes':'below threshold'}</button>}
+            {focus && !eligible.includes(focus) && <div>{focus.t} hidden by the trend filters. Review the selected filters above.</div>}
+            {focus && eligible.includes(focus) && !rejected(focus) && <button type="button" onClick={()=>inspect(focus)}>Inspect {focus.t} · {focus.res.TI.pass?'passes':'below threshold'}</button>}
             {scope.selected && !focus && <div>{scope.selected} has no eligible Proof row.</div>}
             {focus && rejected(focus) && <div>{focus.t} hidden by your rejection.</div>}
             {comparison && <div>Cash check among stage 3+ names, including non-passes ·
@@ -311,7 +312,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
             // your own rejects live in this browser, the server does not know them
             const mark = a.verdict === 'listed' ? decisionLookup(dec, a.t, market) : null;
             return mark?.status === 'REJECTED' ? { ...a, verdict: 'hidden' as const, headline: `${a.t} passes, but you rejected it, so it is hidden here.` }
-              : a.verdict === 'listed' && !gate.pass(a.t) ? {...a,verdict:'hidden' as const,headline:a.t+' is hidden by the EMA filter. Untick Above 200 EMA to include it.'}
+              : a.verdict === 'listed' && !gate.pass(a.t) ? {...a,verdict:'hidden' as const,headline:a.t+' is hidden by the trend filters. Review the selected filters above.'}
               : a.verdict === 'listed' && !rows.some((r) => r.t === a.t) ? { ...a, verdict: 'hidden' as const, headline: `${a.t} is on the newest list. Reload the page to see it.` } : a;
           }} />}
           <div style={{overflowX:"auto"}}><table className="mc-as-list" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
@@ -327,7 +328,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
                 return [
                   <tr key={r.key} id={tab==='TI'?'proof-'+r.t:undefined} className="mc-as-row" tabIndex={0} aria-expanded={isOpen} onKeyDown={e=>{if(e.currentTarget===e.target&&(e.key==="Enter"||e.key===" ")){e.preventDefault();setOpen(isOpen?null:r.key)}}} onClick={() => setOpen(isOpen ? null : r.key)} style={{ borderBottom: `1px solid ${C.border}`, cursor: 'pointer', background: isOpen ? C.bg2 : 'transparent' }}>
                     <td style={{ padding: 6, color: C.dim }}>{i + 1}</td>
-                    <td style={{ padding: 6 }}><b>{r.t}</b>{r.held && <span style={{ color: C.green, marginLeft: 6, fontSize: 11 }}>● held</span>}{dm && <span style={{ color: C.amber, marginLeft: 6, fontSize: 11 }}>{dm.status}</span>}<div style={{ color: C.muted, fontSize: 12 }}>{r.n}{r.ind ? ` · ${r.ind}` : ''}</div></td>
+                    <td style={{ padding: 6 }}><b>{r.t}</b> {proofOnly&&<AdrBadge label ticker={r.t} market={market} exchange={venueByTicker.get(r.t)}/>}{r.held && <span style={{ color: C.green, marginLeft: 6, fontSize: 11 }}>● held</span>}{dm && <span style={{ color: C.amber, marginLeft: 6, fontSize: 11 }}>{dm.status}</span>}<div style={{ color: C.muted, fontSize: 12 }}>{r.n}{r.ind ? ` · ${r.ind}` : ''}</div></td>
                     <td style={{ padding: 6 }}>{tab === 'CV' ? <span style={{ fontSize: 15 }}>{r.passes.map((p) => ICON[p]).join(' ')} <b>{r.passes.length}</b></span> : <Chip v={res.verdict} />}</td>
                     <td style={{ padding: 6, fontWeight: 700 }}>{tab === 'CV' ? Math.round(r.passes.reduce((a, p) => a + r.res[p].score, 0) / r.passes.length) : res.score}</td>
                     <td style={{ padding: 6, color: C.text2, maxWidth: 520 }}>{tab === 'CV' ? r.passes.map((p) => `${ICON[p]} ${r.res[p].headline}`).join('  ·  ') : res.headline}{tab==='TI' && challenge(full(r.key)??r) && <div><b>Check possible contradiction before relying on this score.</b></div>}</td>

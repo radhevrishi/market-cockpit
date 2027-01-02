@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { dollarVolumeAverage, dollarVolumeBars } from '@/lib/dollar-volume';
 import { commoditySpec } from '@/lib/commodities';
 import { TOTAL_RETURN_LABEL, aggregateBars, backAdjustDividendsDetailed, cleanTicker, floatPct, headerStats, validTicker, type Bar, type Market, type Timeframe } from '@/lib/chart-math';
+import { lastCompletedSession } from '@/lib/exchange-calendar';
 import { dbAvailable } from '@/lib/db';
 import { getSnapshot } from '@/lib/screener/snapshot-cache';
 import { DATA_RANGES, getDailySeries, seriesAgeMs, type DataRange } from '@/lib/chart-data';
@@ -66,7 +67,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ ticker: str
 
   const ttl = tf === 'D' ? 5 * 60_000 : 30 * 60_000;
   // N-05: 'tr2' — the reinvest-at-ex-date-close formula; never serve bars cached under the old factor
-  const ck = `${market}:${ticker}:${interval}:${range}:${exchange || 'auto'}:${basis === 'tr' ? 'tr2' : basis}`;
+  const adrAt=commoditySpec(ticker)?undefined:lastCompletedSession(market,new Date());
+  const ck = `${adrAt??''}:${market}:${ticker}:${interval}:${range}:${exchange || 'auto'}:${basis === 'tr' ? 'tr2' : basis}`;
   const hit = _resp.get(ck);
   const headers = { 'Cache-Control': `private, max-age=${Math.round(ttl / 1000)}` };
   const t = serverTiming();
@@ -95,7 +97,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ ticker: str
   const body = {
     ok: true, ticker, market, interval, range, basis, dividends: divs.length - (adj?.skipped ?? 0), skippedDividends: adj?.skipped ?? 0, requestedExchange: market === 'IN' ? (exchange ?? null) : null,   // zzz967 (CH-02)
     symbol: series.symbol, name: series.name, currency: series.currency, exchange: series.exchange,
-    stats: { ...headerStats(series.bars), floatPct: await floatP },
+    stats: { ...headerStats(series.bars,adrAt), floatPct: await floatP },
     bars: { ...packBars(bars), ...(dv.some(v => v !== null) ? { dv } : {}) },
     dollarVolume: { latest: dailyDv.at(-1) ?? null, average20: dollarVolumeAverage(dailyDv, 20), contract: contract?.unit ?? null },
     asOf: new Date().toISOString(),

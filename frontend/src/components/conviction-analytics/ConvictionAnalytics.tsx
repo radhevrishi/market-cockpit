@@ -2,6 +2,7 @@
 // zzz1192 — Conviction Analytics tab (India on /watchlists, USA on /us-conviction-beats). Reads the bench the Conviction Beats
 // tab shows and answers: which themes lead, which are crowded, which are one company's story, and which names to research
 // first inside each — with every score broken into named parts. Logic: lib/conviction-analytics.ts (pure).
+import {AdrBadge} from '@/components/AdrBadge';
 import React, { useEffect, useMemo, useState } from 'react';
 import { TrendControl, useTrendGate } from '@/components/conviction/Transformations';
 import {useResearchRefresh} from '@/components/conviction/useResearchRefresh';
@@ -93,7 +94,7 @@ function BenchFocus({companies,picks,review}:{companies:CaCompany[];picks:CaComp
 }
 
 export function ConvictionAnalytics(props: Bench) {
-  const gate = useTrendGate(props.market);
+  const gate = useTrendGate(props.market,'conviction');
   return <ConvictionAnalyticsPanel {...props} gate={gate} />;
 }
 
@@ -197,7 +198,7 @@ export function ConvictionAnalyticsPanel({ market, entries, gate }: Bench & { ga
   const mapped = rows.filter(r => r.themeId).length;
   const unclassified = rows.length - a.themes.reduce((sum,t) => sum + t.n, 0);
   const withVerdict = rows.filter(r => !!r.tape).length;
-  const checking = gate.enabled && !gate.data;
+  const checking = gate.stage.loading || (gate.enabled && !gate.data);
   const capWord = market === 'US' ? '$10B' : '₹25,000 Cr';
   const fmtCap = (v: number | null) => (v == null ? '—' : market === 'US' ? (v >= 1000 ? `$${(v / 1000).toFixed(1)}B` : `$${Math.round(v)}M`) : `₹${Math.round(v).toLocaleString('en-IN')} Cr`);
   const chip = (on: boolean, c = C.blue): React.CSSProperties => ({ cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 999, border: `1px solid ${on ? c : C.border}`, background: on ? `${c}18` : C.bg, color: on ? c : C.dim });
@@ -219,8 +220,8 @@ export function ConvictionAnalyticsPanel({ market, entries, gate }: Bench & { ga
 
       <TrendControl gate={gate} symbols={symbols} />
       {!latest.length ? <div role="status" style={card}>No filings on this bench yet.</div>
-       : checking ? <div role="status" style={card}>{gate.failed ? 'Turn off the EMA filter to analyse this bench without price data.' : 'Waiting for the EMA snapshot…'}</div>
-       : !rows.length ? <div role="status" style={card}>No companies pass these filters. {gate.enabled && 'Untick Above 200 EMA to include lower prices and unverified names.'}</div>
+       : checking ? <div role="status" style={card}>{gate.stage.loading?'Checking weekly stages…':gate.failed ? 'Turn off the EMA filter to analyse this bench without price data.' : 'Waiting for the EMA snapshot…'}</div>
+       : !rows.length ? <div role="status" style={card}>No companies pass these filters. {gate.stage.enabled&&"Only confirmed weekly Stage 2 stocks are included. "}{gate.enabled && 'Untick Above 200 EMA to include lower prices and unverified names.'}</div>
        : <>
       <div style={{fontSize:12, color:C.dim, display:'flex', alignItems:'center', flexWrap:'wrap', gap:'4px 12px'}} aria-label="Classification coverage">
         <span><b>Theme coverage</b> · {mapped} mapped · {rows.length - mapped - unclassified} grouped by industry · {unclassified} unclassified</span>
@@ -329,7 +330,7 @@ export function ConvictionAnalyticsPanel({ market, entries, gate }: Bench & { ga
             <thead><tr style={{ textAlign: 'left', color: C.faint, fontSize: 11, textTransform: 'uppercase' }}>
               {['#', 'Company', 'EMA gap', 'Theme', 'Score', 'Grade', 'Sales', 'Profit', 'Margin Δ', 'ROCE', 'P/E', 'PEG', 'Since results', 'Size', 'Why'].map((h) => <th key={h} style={{ padding: '6px 8px', borderBottom: `1px solid ${C.border}`, whiteSpace: 'nowrap' }}>{h}</th>)}
             </tr></thead>
-            <tbody>{compShown.slice(0, expanded ? compShown.length : 80).map((c, i) => <CompanyRow key={c.ticker} c={c} gap={gate.data?.by.get(c.ticker)} i={i} fmtCap={fmtCap} />)}</tbody>
+            <tbody>{compShown.slice(0, expanded ? compShown.length : 80).map((c, i) => <CompanyRow market={market} key={c.ticker} c={c} gap={gate.data?.by.get(c.ticker)} i={i} fmtCap={fmtCap} />)}</tbody>
           </table>
         </div>
         {compShown.length > 80 && <button type="button" aria-expanded={expanded} style={{...chip(expanded),marginTop:8}} onClick={() => setExpanded(v => !v)}>{expanded ? 'Show top 80' : 'Show all '+compShown.length+' companies'}</button>}
@@ -393,7 +394,7 @@ function ThemeRow({ t, open, onOpen, onPick, picked }: { t: CaTheme; open: boole
   );
 }
 
-function CompanyRow({ c, i, gap, fmtCap }: { c: CaCompany; i: number; gap?: number; fmtCap: (v: number | null) => string }) {
+function CompanyRow({ c, i, gap, fmtCap, market }: { market:CaMarket; c: CaCompany; i: number; gap?: number; fmtCap: (v: number | null) => string }) {
   const [open, setOpen] = useState(false);
   const td: React.CSSProperties = { padding: '6px 8px', borderBottom: `1px solid ${C.border}`, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' };
   const dm = c.opm != null && c.opmPrev != null ? c.opm - c.opmPrev : null;
@@ -402,7 +403,7 @@ function CompanyRow({ c, i, gap, fmtCap }: { c: CaCompany; i: number; gap?: numb
     <>
       <tr onClick={() => setOpen((v) => !v)} style={{ cursor: 'pointer', opacity: c.mark === 'REJECTED' ? 0.5 : 1 }}>
         <td style={{ ...td, color: C.faint }}>{i + 1}</td>
-        <td style={td}><button style={{fontWeight:700,cursor:'pointer'}} type="button" aria-expanded={open} onClick={e=>{e.stopPropagation();setOpen(v=>!v)}}>{c.ticker}</button> <span style={{ color: C.faint }}>{c.company.slice(0, 28)}</span>{c.mark && c.mark !== 'NEUTRAL' && <span style={{ marginLeft: 4, fontSize: 10, fontWeight: 800, color: c.mark === 'BUY' ? C.green : c.mark === 'REJECTED' ? C.red : C.cyan }}>{c.mark}</span>}</td>
+        <td style={td}><button style={{fontWeight:700,cursor:'pointer'}} type="button" aria-expanded={open} onClick={e=>{e.stopPropagation();setOpen(v=>!v)}}>{c.ticker}</button> <AdrBadge ticker={c.ticker} market={market}/> <span style={{ color: C.faint }}>{c.company.slice(0, 28)}</span>{c.mark && c.mark !== 'NEUTRAL' && <span style={{ marginLeft: 4, fontSize: 10, fontWeight: 800, color: c.mark === 'BUY' ? C.green : c.mark === 'REJECTED' ? C.red : C.cyan }}>{c.mark}</span>}</td>
         <td style={{ ...td, color: gap == null ? C.faint : gap > 0 ? C.green : C.dim, fontWeight:700 }}>
           {gap == null ? 'Unverified' : gap === 0 ? 'At EMA' : Math.abs(gap) < .05 ? (gap > 0 ? '<0.05% above' : '<0.05% below') : pct(gap, 1)}
         </td>

@@ -7,7 +7,7 @@ import {EARLY_URL,EARLY_TITLE,earlyMatches,START,validEarly} from '@/lib/command
 import type {EarlyScan} from '@/lib/screener/early-change-server';
 import css from './EarlyChange.module.css';
 
-export function useEarlyChange(enabled:boolean){
+export function useEarlyChange(enabled:boolean,pass?:(t:string,m:'IN',x:string)=>boolean){
   const [data,setData]=useState<EarlyScan>();
   const [filter,set]=useState(START);
   const [error,setError]=useState('');
@@ -34,7 +34,9 @@ export function useEarlyChange(enabled:boolean){
     },600000);
   },[enabled,day,attempt]);
   const current=enabled&&data?.asOf===day?data:undefined;
-  const result=useMemo(()=>current?earlyMatches(current,filter):{matches:[],signals:0,watch:0},[current,filter]);
+  const result=useMemo(()=>current?earlyMatches(pass?
+    {...current,rows:current.rows.filter(row=>pass(row.t,'IN',row.exchange))}:current,filter)
+    :{matches:[],signals:0,watch:0},[current,filter,pass]);
   return {...result,filter,set,data:current,error,busy,refresh:()=>retry(x=>x+1)};
 }
 
