@@ -36,5 +36,8 @@ export function earlyMatches(data:EarlyScan, filter=START){
     matches.sort((a,b)=>count(b)-count(a)||recent(a,b));
   }
   if(filter.sort==='small')matches.sort((a,b)=>a.mc-b.mc||recent(a,b));
-  return {signals,priorities,clues,watch:rows.length-signals,matches};
+  const small=rows.filter(r=>r.mc<=1000&&Date.parse(r.date)>=Date.parse(data.asOf)-89*86400000);
+  const funnel={recent:small.length,confirmed:small.filter(r=>(r.research?.confirmed??0)>=2).length,
+    pairs:small.filter(r=>r.research?.paired).length};
+  return {signals,priorities,clues,funnel,watch:rows.length-signals,matches};
 }

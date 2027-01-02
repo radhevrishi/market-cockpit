@@ -1,6 +1,7 @@
 import {annualColumns} from '../company-lab/cash-three';
 import type {ScreenRow} from './types';
 import type {EarlyCompany,EarlyEvent,EarlyRow} from './early-change';
+import projectReviews from '../../data/early-history/project-reviews.json';
 import reviews from './early-reviewed.json';
 
 type Table=Parameters<typeof annualColumns>[0];
@@ -14,7 +15,7 @@ const within=(day:string,asOf:string,days:number)=>{
 
 // A document annotation can qualify only that exchange attachment. The
 // underlying disclosure remains intact. No annotation travels back in time.
-const reviewed=new Map(reviews.map(r=>[r.t+'|'+r.date+'|'+r.doc,r]));
+const reviewed=new Map([...reviews,...projectReviews].map(r=>[r.t+'|'+r.date+'|'+r.doc,r]));
 export function attachReview(t:string,e:EarlyEvent,asOf:string){
   if(!e.primary||!e.url)return;
   const u=new URL(e.url);
@@ -78,8 +79,18 @@ export function research(row:EarlyRow,c:EarlyCompany,s:Partial<ScreenRow>|undefi
   const cash=accounts?.cfo;
   const operating=finite(revenue)&&revenue>=20&&finite(eps)&&eps>=20;
   const paired=(capital||control)&&(capacity||demand)||capacity&&demand;
-  const priority=row.status==='signal'&&small&&fresh&&paired&&liquid&&finite(c.de)&&finite(c.plg)&&finite(c.fsc)&&
-    finite(cash)&&cash>0&&!row.risks.some(x=>!/Check dilution/.test(x));
+  const blocked:string[]=[];
+  if(!small)blocked.push('Above ₹1,000 Cr');
+  if(!fresh)blocked.push('Lead older than 90 days');
+  if(!paired)blocked.push(proof.length<2?'Fewer than two confirmed changes':'Changes do not form a qualifying pair');
+  if(row.status!=='signal')blocked.push('Watch only');
+  if(!liquid)blocked.push('Trading below ₹25 lakh a day or unknown');
+  if(!finite(cash)||cash<=0)blocked.push(finite(cash)?'Operating cash not positive':'Operating cash unknown');
+  if(!finite(c.de))blocked.push('Debt/equity unknown');
+  if(!finite(c.plg))blocked.push('Promoter pledge unverified');
+  if(!finite(c.fsc))blocked.push('Forensic score unavailable');
+  if(row.risks.some(x=>!/Check dilution/.test(x)))blocked.push('Open risk checks');
+  const priority=blocked.length===0;
   const restart=!!order&&proof.some(e=>e.label==='Production resumed'&&!/maintenance|routine|scheduled shutdown/i.test(e.text));
   const lead=row.evidence.some(e=>within(e.date,asOf,90)&&!e.review?.watch&&
     ['control','leadership','capital','credit','product','acquisition','turnaround'].includes(e.kind));
@@ -94,6 +105,6 @@ export function research(row:EarlyRow,c:EarlyCompany,s:Partial<ScreenRow>|undefi
       finite(move)&&move>=50?'Already up '+move.toFixed(1)+'% in three months':
       uncertainOrder?'Check new award size separately from total backlog':!liquid?'Liquidity needs verification':!paired?'No second qualifying business change':
       !small?'Above ₹1,000 Cr':!finite(cash)?'Operating cash unavailable':priority?'Check execution and dilution':'Risk data incomplete');
-  row.research={priority,clue,confirmed:proof.length,headline,caution,...accounts,quarter:validQuarter?s!.q!:undefined,revenue,eps,move};
+  row.research={priority,clue,paired,blocked,confirmed:proof.length,headline,caution,...accounts,quarter:validQuarter?s!.q!:undefined,revenue,eps,move};
   return row;
 }

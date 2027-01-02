@@ -56,6 +56,17 @@ export async function runFilingArchive(budgetMs = 6 * 60_000): Promise<{ ok: boo
   const t0 = Date.now(), notes: string[] = [], days: string[] = [];
   let stored = 0;
   const today = istDay(Date.now());
+  // BSE and NSE fail independently. Preserve the rolling BSE feed before
+  // its next refresh even when the dated NSE endpoint ignores the window.
+  try{
+    const {persistBseUpdates}=await import('./bse-archive');
+    const added=await persistBseUpdates(new Date(t0));
+    if(added)notes.push('BSE additions '+added);
+  }catch{notes.push('BSE archive update unavailable');}
+  try{
+    const {refreshListingIndex}=await import('../screener/early-history');
+    await refreshListingIndex();
+  }catch{notes.push('BSE instrument refresh incomplete');}
   const recent = [today, istDay(Date.now() - 86_400_000), istDay(Date.now() - 2 * 86_400_000)];
   let nseIgnores = false;
   for (const d of recent) {
