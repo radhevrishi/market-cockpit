@@ -6,6 +6,8 @@ import { lastCompletedSession, marketDate } from '../exchange-calendar';
 import type { RsScan } from '../rs-scanner/core';
 import { BUILT_IN_SCREENS, runScreen, type Screen } from '../screener/filters';
 import { TREND_SCREENS, trendScreenFor, trendScreenId, trendSortDir, trendSortKey } from '../screener/fresh-trends';
+import { EARLY_ID, EARLY_TITLE, validEarly } from './early-view';
+import type { EarlyScan } from '../screener/early-change-server';
 import type { HiddenPayload } from '../screener/hidden-types';
 import { ipoCrossScan } from '../screener/ipo-cross';
 import { IPO_SCREEN, IPO_LABEL, isIpoWinner } from '../screener/ipo-winner-route';
@@ -37,6 +39,7 @@ export interface ScanInput {
   researchLists?:Partial<Record<ShortlistId,{hits:readonly ShortlistHit[];error?:boolean}>>;
   ai?:{hits:readonly AiSetupHit[];history?:readonly AiSetupHit[];unavailable?:readonly string[]}|null;
   setups?:{entries:readonly SetupEntry[];ibdWeekly?:IbdWeekly}|null;
+  early?:EarlyScan;
   hidden?:HiddenPayload|null; rs?:RsScan|null; live?:Record<string,LiveQuote>;
   status?:(ticker:string)=>string|null|undefined; flag?:(ticker:string)=>FlagNumber|undefined;
   review?:ReviewFilter; ipoReview?:ReviewFilter; ignored?:ReadonlySet<string>;
@@ -61,6 +64,7 @@ export function scanCatalog(m:CcMarket,saved:readonly Screen[]=[]):ScanChoice[] 
     if (!choices.has(id)) choices.set(id,{id,name,include});
   }
   add(IPO_SCREEN,IPO_LABEL);
+  if(m==='IN')add(EARLY_ID,EARLY_TITLE);
   add(NEW_SETUPS_ID,'New Stocks · 7 days');
   add(CONVERGENCE_ID,'Prime Setups · All Screens');
   if (m==='IN') for (const k of hiddenKeys) add(hiddenId(k),HIDDEN_RULES[k].title);
@@ -186,6 +190,18 @@ function scanEngine(m:CcMarket,input:ScanInput) {
       return finish(input.active.rows);
     }
     if (!input.rows) {missing('snapshot');return list;}
+    if(id===EARLY_ID&&m==='IN'){
+      const feed=input.early;
+      if(!feed)missing('early');
+      else if(!validEarly(feed,today))warn('Early Business Change is awaiting current data');
+      else{
+        if(feed.notes.length)warn('Partial Early Business Change coverage');
+        return finish(feed.rows.filter(r=>r.status==='signal').map(r=>({
+          ...lookup(symbol(r.t)),t:r.t,n:r.n,mc:r.mc,...(/^\d{6}$/.test(r.t)?{exch:['BSE']}:{})
+        } as ScreenRow)));
+      }
+      return list;
+    }
     const hidden=hiddenKey(id);
     if (hidden && m==='IN') {
       const feed=input.hidden;

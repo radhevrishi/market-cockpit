@@ -16,6 +16,8 @@ import ReviewBoundary from '@/components/ReviewBoundary';
 // owner's database, so the same screen opens on another device.
 import ScreenProof from '@/components/ScreenProof';
 import ScreenFinder from './ScreenFinder';
+import { EARLY_TITLE, EARLY_ID } from '@/lib/command-center/early-view';
+import { EarlyChangePanel, useEarlyChange } from './EarlyChange';
 import { HiddenStrengthPanel, useHiddenStrength } from './HiddenStrength';
 import { HIDDEN_RULES, hiddenId, hiddenKey, hiddenKeys } from '@/lib/command-center/hidden-view';
 import { focusOf } from '@/lib/review-tools';
@@ -209,6 +211,8 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   }, [setL]);
   const m = L.market;
   const ipoScreen = L.screen === IPO_SCREEN;
+  const early=m==='IN'&&L.screen===EARLY_ID;
+  const changes=useEarlyChange(early);
   const hidden = m==='IN' ? hiddenKey(L.screen) : null;
   const sharedGate = useTrendGate(m);
   const supportLens = SUPPORT_LENSES.some(s=>s.id===L.screen);
@@ -248,12 +252,12 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     if (source) return;
     const q=new URLSearchParams(window.location.search),requested=q.get('screen');
     const screen=isIpoWinner(requested) ? IPO_SCREEN : requested;
-    const market=hiddenKey(screen) ? 'IN' : q.get('market') ?? (screen===IPO_SCREEN && requested!==IPO_SCREEN ? 'IN' : null);
+    const market=screen===EARLY_ID||hiddenKey(screen) ? 'IN' : q.get('market') ?? (screen===IPO_SCREEN && requested!==IPO_SCREEN ? 'IN' : null);
     const trend = screen?.startsWith('ss:') && (market === 'US' || market === 'IN') ? trendScreenFor(screen.slice(3), market) : undefined;
-    const deepLinkScreen = screen && (hiddenKey(screen) || SUPPORT_LENSES.some(s=>s.id===screen) || trend || CC_SCREENS.some(s=>s.id===screen) || [IPO_SCREEN, PORTFOLIO_ID, NEW_SETUPS_ID, CONVERGENCE_ID, AI_SETUPS_ID, OTHER_SCREENERS_ID, IBD_LEADERS_ID, 'commodities', ...SHORTLISTS.map(s => s.id)].includes(screen));
+    const deepLinkScreen = screen && (screen===EARLY_ID || hiddenKey(screen) || SUPPORT_LENSES.some(s=>s.id===screen) || trend || CC_SCREENS.some(s=>s.id===screen) || [IPO_SCREEN, PORTFOLIO_ID, NEW_SETUPS_ID, CONVERGENCE_ID, AI_SETUPS_ID, OTHER_SCREENERS_ID, IBD_LEADERS_ID, 'commodities', ...SHORTLISTS.map(s => s.id)].includes(screen));
     if (deepLinkScreen) setSort(null);
     if (screen === IPO_SCREEN && !q.get('symbol')) setSym(null);
-    if (hiddenKey(screen) && !q.get('symbol')) setSym(null);
+    if ((screen===EARLY_ID||hiddenKey(screen)) && !q.get('symbol')) setSym(null);
     if (screen === 'commodities') {
       save({ market: 'US', screen });
       pickFuture(q.get('symbol') ?? q.get('t') ?? '');
@@ -362,7 +366,8 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const ipoHits = useMemo(() => new Map(ipoScan?.matched.map(h => [h.t,h])),[ipoScan]);
   // The saved chart, a deep link and a previously valid ticker may all be
   // outside today's results. Never present one as the current IPO candidate.
-  const sym = hidden ? (requestedSym?.m==='IN' && requestedSym.x!=='BSE' && hiddenTickers.has(requestedSym.t) ? requestedSym : null)
+  const sym = early ? (requestedSym?.m==='IN' && changes.matches.some(x=>x.t===requestedSym.t) && isBse(requestedSym.t)===(requestedSym.x==='BSE') ? requestedSym : null)
+    : hidden ? (requestedSym?.m==='IN' && requestedSym.x!=='BSE' && hiddenTickers.has(requestedSym.t) ? requestedSym : null)
     : !ipoScreen || (requestedSym?.m === m && requestedSym.x !== 'BSE' && ipoHits.has(requestedSym.t)) ? requestedSym : null;
   const selectedIpo = ipoScreen && sym?.m === m && sym.x !== 'BSE' ? ipoHits.get(sym.t) : null;
   const volumeDates=new Set([volumeCut]);let volumeDay=volumeCut;for(let i=0;i<3;i++){volumeDay=prevTradingDay(m,volumeDay);volumeDates.add(volumeDay)}
@@ -392,12 +397,12 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const linkQuery = useSearchParams(), linked = linkQuery?.get('symbol')?.trim().toUpperCase() ?? '', linkedM = linkQuery?.get('market') ?? null, linkedScreen = linkQuery?.get('screen') ?? null;
   useEffect(() => {
     if (source || !linked || linkedScreen === 'commodities' || !/^[A-Z0-9][A-Z0-9.&_-]{0,24}$/.test(linked)) return;
-    const mm: CcMarket = hiddenKey(linkedScreen) ? 'IN' : linkedM === 'US' ? 'US' : linkedM === 'IN' ? 'IN' : m;
+    const mm: CcMarket = linkedScreen===EARLY_ID||hiddenKey(linkedScreen) ? 'IN' : linkedM === 'US' ? 'US' : linkedM === 'IN' ? 'IN' : m;
     // A standalone chart link must open its stock even if the last visit was
     // to a restricted list. Explicit screen links use the screen chosen above.
-    const standalone = !linkedScreen && (commoditiesMode || ipoScreen || !!hidden);
+    const standalone = !linkedScreen && (commoditiesMode || ipoScreen || early || !!hidden);
     save({ market: mm, ...(standalone ? { screen: 'rs-stage2' } : {}) });
-    setSym({ t: linked, m: mm });
+    setSym(linkedScreen===EARLY_ID?chartPick('IN',linked,new Map()):{ t: linked, m: mm });
     if (window.innerWidth <= 1100) setTimeout(() => chartsRef.current?.scrollIntoView({ block: 'start' }), 300);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linked, linkedM, linkedScreen]);
@@ -469,7 +474,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const [cbLate, setCbLate] = useState(false);
   const cbLateCount = cbList ? (shortlistResult?.hits ?? []).filter(h => h.late && review.record(h.ticker).status !== 'REJECTED').length : 0;
   const shortlistHits = useMemo(() => technicalShortlist ? technicalHits : cbList && !cbLate ? shortlistResult?.hits.filter(h => !h.late) : shortlistResult?.hits, [technicalShortlist, technicalHits, cbList, cbLate, shortlistResult]);
-  const noMarketFilters = !!hidden || ipoScreen || !!trendScreen || reviewUniverse || newSetups || !!shortlist || ibdLeaders || portfolio;
+  const noMarketFilters = early || !!hidden || ipoScreen || !!trendScreen || reviewUniverse || newSetups || !!shortlist || ibdLeaders || portfolio;
   const ccScreen = CC_SCREENS.find((s) => s.id === L.screen) || null;
   const ssScreen: Screen | null = ccScreen || convergence || researchLens ? null
     : [...saved, ...BUILT_IN_SCREENS].find((s) => `ss:${s.id}` === L.screen && s.market === m) || null;
@@ -481,7 +486,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => { const h = setInterval(() => setNowTick(Date.now()), 60_000); return () => clearInterval(h); }, []);
   const [useLevels,setUseLevels]=useKept('mc:cc:above-ema-or-ipo:v1',false);
-  const allowLevels=!hidden&&!supportLens&&!ipoScreen&&!commoditiesMode&&!SHORT_SCREENS.has(L.screen);
+  const allowLevels=!early&&!hidden&&!supportLens&&!ipoScreen&&!commoditiesMode&&!SHORT_SCREENS.has(L.screen);
   const levels=usePriceLevels(allowLevels&&useLevels,m);
   const levelPass=useCallback((t:string)=>levels.pass(m,t),[levels,m]);
   const ctx: CcCtx = useMemo(() => { const now = new Date(nowTick); return { market: m, now, pricePass:ccScreen&&levels.active?levelPass:undefined, sessionDone: sessionDone(m, now), smallMid: L.smallMid, liquidOnly: L.liquidOnly }; }, [m, nowTick, L.smallMid, L.liquidOnly,ccScreen,levelPass,levels.active]);
@@ -641,7 +646,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const lineNeed = useMemo(() => listed.filter(r=>!isBse(r.t)).filter(r => !marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).map(r => r.t), [listed, marketRowsByTicker,isBse]);
   const lines = useLines(lineNeed, m);
   const shortScreen = SHORT_SCREENS.has(L.screen);
-  const showTrend=!ipoScreen&&!commoditiesMode&&!shortScreen;
+  const showTrend=!early&&!ipoScreen&&!commoditiesMode&&!shortScreen;
   const trendSymbols=useMemo(()=>listed.filter(r=>!isBse(r.t)).map(r=>r.t),[listed,isBse]);
   const gated = useMemo(() => {
     const keep: ScreenRow[] = [];
@@ -748,6 +753,10 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     k==='crossDistance'?ipoHits.get(r.t)?.pct??null :
     k==='salesYoY'?salesOf(r):k === 'fsc' ? r.fsc ?? null : k === 'cpY' || k === 'cp3' ? cpSort(r[k]) : k === 'ibdComposite' ? ibdCard(normalizeDecisionSymbol(r.t))?.composite ?? null : k === 'ibdRefRs' ? ibdReferenceByTicker.get(normalizeDecisionSymbol(r.t))?.rs ?? null : k === 'ctrS' ? ctrOf(r)?.s ?? null : k === 'volumeQuality' ? volumeOf(r)?.score ?? null : k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
   const sorted = useMemo(() => {
+    if(early)return changes.matches.map(row=>({
+      ...(isBse(row.t)?{exch:['BSE']}:marketRowsByTicker.get(normalizeDecisionSymbol(row.t))),
+      t:row.t,n:row.n,mc:row.mc,
+    } as ScreenRow));
     if(hidden)return strength.matches.map(({row})=>{
       const stock=marketRowsByTicker.get(normalizeDecisionSymbol(row.t));
       return {...stock,t:row.t,n:row.n,px:row.px,chg:row.chg} as ScreenRow;
@@ -774,7 +783,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
 
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hidden,strength.matches,marketRowsByTicker,ipoHits,salesOf,rowQuery, vcpLive, result, sort, ranks, buyOf, minBuy, groups, topGroups, reviewFilter, reviewMap, review.decisions, m, bothStrong, noDanger, businessOf, convergenceOf, convergence, techOnly, techKeys, volumeReports, tableVolume, volumeCut, otherSetups, otherSearch, noMarketFilters, ibdRanks, ibdComparison, ibdReferenceByTicker, stageOf]);
+  }, [early,changes.matches,hidden,strength.matches,marketRowsByTicker,ipoHits,salesOf,rowQuery, vcpLive, result, sort, ranks, buyOf, minBuy, groups, topGroups, reviewFilter, reviewMap, review.decisions, m, bothStrong, noDanger, businessOf, convergenceOf, convergence, techOnly, techKeys, volumeReports, tableVolume, volumeCut, otherSetups, otherSearch, noMarketFilters, ibdRanks, ibdComparison, ibdReferenceByTicker, stageOf]);
   const selectable = useCallback((row: ScreenRow) => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(row.t)),[ibdLeaders,ibdReference,marketRowsByTicker]);
   useEffect(() => {
     const row = sorted.find(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t)));
@@ -784,11 +793,11 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   }, [sym, sorted, m, ibdLeaders, ibdReference, marketRowsByTicker, ipoScreen, pickListing]);
   // The open screen owns its list, including its source, search and late-filing controls.
   // Never run a second, less filtered scan while its inputs are loading.
-  const scanPending=!!(levels.loading||(showTrend&&gate.enabled&&!gate.data)||
+  const scanPending=!!((early&&!changes.data&&!changes.error)||levels.loading||(showTrend&&gate.enabled&&!gate.data)||
     (shortlist&&(technicalShortlist?techList?.market!==m:!shortlistResult))||
     (portfolio&&!review.bookAt&&!review.bookError)||(hidden&&!strength.data&&!strength.error)||
     (aiSetups&&!aiRead)||(newSetups&&(researchLoading||!aiRead||(!newRead&&!setupError))));
-  const scanIssue=ipoScreen&&ipoScan&&ipoScan.checked<ipoScan.total?'IPO history verified for '+ipoScan.checked+' of '+ipoScan.total:
+  const scanIssue=early&&(changes.error||changes.data?.notes.length)?'Early change coverage is incomplete':ipoScreen&&ipoScan&&ipoScan.checked<ipoScan.total?'IPO history verified for '+ipoScan.checked+' of '+ipoScan.total:
     hidden&&(strength.error||strength.stale)?'Hidden Strength may be out of date':
     technicalShortlist&&techList?.error?'Technicals unavailable':
     shortlistResult?.error?'Latest shortlist unavailable':
@@ -796,10 +805,16 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     ibdLeaders&&!ibdWeekly?'Weekly ranking unavailable':
     newSetups&&(setupError||Object.values(researchLists??{}).some(s=>s.error))?'Some dated sources are unavailable':
     (newSetups||aiSetups)&&aiRead?.unavailable.length?'Some AI sources are unavailable':undefined;
+  // A Watch lead must never become a signal through the combined list.
+  const scanRows=useMemo(()=>{
+    if(!early)return sorted;
+    const signals=new Set(changes.matches.filter(r=>r.status==='signal').map(r=>r.t));
+    return sorted.filter(r=>signals.has(r.t));
+  },[early,changes.matches,sorted]);
   const scanContext=useMemo(()=>({layout:L,rows,waiting:!rows&&!err,builtAt:snap?.m===m?snap.builtAt:null,above200:sharedGate.enabled,
     bothEMA:localEma,salesOnly:localSales,useLevels,live:freshQuotes,refresh:()=>setSnapshotRetry(n=>n+1),
-    active:rows&&!selection&&!err&&!commoditiesMode&&!(ibdLeaders&&ibdReference)?{id:L.screen,rows:sorted,error:scanIssue,pending:scanPending}:undefined}),
-    [L,rows,err,snap,m,sharedGate.enabled,localEma,localSales,useLevels,freshQuotes,selection,commoditiesMode,ibdLeaders,ibdReference,sorted,scanIssue,scanPending]);
+    active:rows&&!selection&&!err&&!commoditiesMode&&!(ibdLeaders&&ibdReference)?{id:L.screen,rows:scanRows,error:scanIssue,pending:scanPending}:undefined}),
+    [L,rows,err,snap,m,sharedGate.enabled,localEma,localSales,useLevels,freshQuotes,selection,commoditiesMode,ibdLeaders,ibdReference,scanRows,scanIssue,scanPending]);
   const whyScope = useMemo(() => JSON.stringify([emaOnly,salesOnly,L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, noDanger, otherSearch, sorted.map(r => r.t).sort().join()]),
     [emaOnly,salesOnly,L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, noDanger, otherSearch, sorted]);
   // zzz1415 — why one company is not on the screen now, from the same rows, switches and filters the list uses
@@ -1020,7 +1035,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const heldReview = pendingBook && selection && sym && sym.x!=='BSE' && sym.m===selection.market && sym.t===selection.selected
     ? pendingBook : null;
   const bookLink = sym?.m==='US'?'/us-portfolio-book':'/portfolio';
-  const shownCells = (ipoScreen && !selectedIpo ? [] : cells).slice(0, L.charts).map((stored, i): GridCell => {
+  const shownCells = ((ipoScreen && !selectedIpo)||(early&&!sym) ? [] : cells).slice(0, L.charts).map((stored, i): GridCell => {
     const c = commoditiesMode && (L.sync || i === 0) ? { ...stored, t: future, m: 'US' as const, x: undefined }
       : sym && (L.sync || i===0 || (ipoScreen && (stored.m!==m || stored.x==="BSE" || !ipoHits.has(stored.t)))) ? {...stored,t:sym.t,m:sym.m,x:sym.x} : stored;
     return commoditySpec(c.t) && c.tf !== 'D' && c.tf !== 'W' && c.tf !== 'M' ? { ...c, tf: 'D' } : c;
@@ -1041,7 +1056,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     setLookup({key:lookupKey,text:''});
   };
   const pickScreen = (id: string) => { if(id===IPO_SCREEN)resetIpoFilters(); save({ screen: id }); setSym(null); setSort(id === CONVERGENCE_ID ? { k: 'convergence', d: -1 } : CC_SCREENS.some((x) => x.id === id) ? { k: 'buy', d: -1 } : null); if (id === PORTFOLIO_ID) setSavedReviewFilter('all'); };
-  const screenName = selection ? selection.label : hidden ? 'Hidden Strength · '+HIDDEN_RULES[hidden].title : ipoScreen ? IPO_LABEL : newSetups ? 'New Stocks · 7 days' : ccScreen ? `${ccScreen.num} ${ccScreen.name}` : convergence ? '12 Prime Setups' : aiSetups ? '13 AI Screeners' : otherSetups ? OTHER_SCREENERS_LABEL : portfolio ? (m === 'IN' ? 'My India Portfolio' : 'My US Portfolio')
+  const screenName = selection ? selection.label : early ? EARLY_TITLE : hidden ? 'Hidden Strength · '+HIDDEN_RULES[hidden].title : ipoScreen ? IPO_LABEL : newSetups ? 'New Stocks · 7 days' : ccScreen ? `${ccScreen.num} ${ccScreen.name}` : convergence ? '12 Prime Setups' : aiSetups ? '13 AI Screeners' : otherSetups ? OTHER_SCREENERS_LABEL : portfolio ? (m === 'IN' ? 'My India Portfolio' : 'My US Portfolio')
     : shortlist ? `${shortlist.num} ${shortlist.name}` : trendScreen ? TREND_SCREENS.find((x) => x.id === trendScreen)?.name ?? 'Trend' : ibdLeaders ? IBD_LEADERS_NAME : commoditiesMode ? 'Commodities'
     : [...RS_LENSES, ...SUPPORT_LENSES].find((x) => x.id === L.screen)?.label ?? ssScreen?.name ?? 'Choose a screen';
   const researchRows=useMemo(()=>sorted.filter(r=>selectable(r)&&!isBse(r.t)),[sorted,isBse,selectable]);
@@ -1105,6 +1120,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
               {id:IPO_SCREEN,name:IPO_LABEL,group:'Discovery',hint:'IPO winners · Reclaimed IPO VWAP in the last 30 calendar days and still above',run:()=>pickScreen(IPO_SCREEN)},
               {id:NEW_SETUPS_ID,name:'New Stocks · 7 days',group:'Discovery',run:()=>pickScreen(NEW_SETUPS_ID)},
               {id:CONVERGENCE_ID,num:'12',name:'Prime Setups · All Screens',group:'Discovery',hint:'Cross-screen confirmation, entry risk and business quality',run:()=>pickScreen(CONVERGENCE_ID)},
+              ...(m==='IN'?[{id:EARLY_ID,name:EARLY_TITLE,group:'Discovery',hint:'Small and micro caps · new promoters, management, equity infusion, products, capacity, turnaround, credit and order wins',run:()=>pickScreen(EARLY_ID)}]:[]),
               ...(m==='IN'?hiddenKeys.map(k=>({id:hiddenId(k),name:HIDDEN_RULES[k].title,group:'Hidden Strength',hint:HIDDEN_RULES[k].rule,run:()=>pickScreen(hiddenId(k))})):[]),
               ...CC_SCREENS.map(s=>({id:s.id,num:String(s.num),name:s.name,live:!!s.live,hint:s.plain,
                 group:[1,2,3,11].includes(Number(s.num))?'Leaders & momentum':[5,6,9].includes(Number(s.num))?'Stage & trend':'Breakouts & bases',
@@ -1122,7 +1138,10 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
                 save({screen:'ss:'+s.id});setSym(null);if(s.id===REJECT_SCANNER_ID)setSavedReviewFilter('all');setSort({k:'buy',d:-1});
               }}))
             ]}/>
-          {hidden ? <HiddenStrengthPanel key={hidden} active={hidden} scan={strength} list={listRef}
+          {early ? <EarlyChangePanel scan={changes} list={listRef} selected={sym?.t??null}
+            pick={t=>setSym(pickListing(t))} chart={showChart} full={listFull} toggle={listFull?closeListFull:openListFull}
+            copy={copyList} copied={copied}/>
+          : hidden ? <HiddenStrengthPanel key={hidden} active={hidden} scan={strength} list={listRef}
             linked={hiddenKey(linkedScreen)===hidden?linked:''} selected={sym?.t??null}
             onPick={t=>setSym(pickListing(t))} onChart={showChart} onSwitch={k=>{if(k!==hidden)pickScreen(hiddenId(k));}}
             full={listFull} toggleFull={listFull?closeListFull:openListFull} copy={copyList} copied={copied}/>
@@ -1502,8 +1521,8 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
           {sym && liveRow && <ForensicPanel f={readForensic(liveRow, sym.m)} style={{ padding: '4px 10px' }} />}
           {selectedSupport&&liveRow&&<div className="mc-cc-plain"><b>Support research:</b> {selectedSupport.stopMa} · {pct(selectedSupport.pivotD)} from the average · indicative risk {selectedSupport.riskPct?.toFixed(1)??'—'}%. Confirm support before entry; no automatic buy plan.</div>}
           {supportLens&&!selectedSupport&&<div className="mc-cc-plain">Selected stock no longer meets this support lens.</div>}
-          {!hidden&&!supportLens&&symBuy && <div className="mc-cc-plain" title={symBuy.entryCheck.reason}><b>Entry:</b> {symBuy.entryCheck.reason}{symBuy.entryCheck.distancePct!==null?' · '+pct(symBuy.entryCheck.distancePct)+' vs pivot':''}</div>}
-          {!hidden&&!aiSetups&&!reviewUniverse&&!shortlist&&!ibdLeaders&&!supportLens&&selectedRecord?.status!=='REJECTED'&&symBuy?.plan && liveRow && (symBuy.grade==='A'||symBuy.grade==='B') && <TradePlanRow key={[m,liveRow.t,symBuy.plan.entry,symBuy.plan.stop].join(':')} source={priceAt} plan={symBuy.plan} m={m} t={liveRow.t} />}
+          {!early&&!hidden&&!supportLens&&symBuy && <div className="mc-cc-plain" title={symBuy.entryCheck.reason}><b>Entry:</b> {symBuy.entryCheck.reason}{symBuy.entryCheck.distancePct!==null?' · '+pct(symBuy.entryCheck.distancePct)+' vs pivot':''}</div>}
+          {!early&&!hidden&&!aiSetups&&!reviewUniverse&&!shortlist&&!ibdLeaders&&!supportLens&&selectedRecord?.status!=='REJECTED'&&symBuy?.plan && liveRow && (symBuy.grade==='A'||symBuy.grade==='B') && <TradePlanRow key={[m,liveRow.t,symBuy.plan.entry,symBuy.plan.stop].join(':')} source={priceAt} plan={symBuy.plan} m={m} t={liveRow.t} />}
           {sym && <ResearchPanel key={"research:"+selectedReview} symbol={sym} estimatedDays={symBuy?.plan?.earningsInDays} />}
           {stats && <div className="mc-cc-statwrap">
             <div className="mc-cc-stats" aria-label="Price and trend"><span className="mc-cc-stlab">Price</span>
@@ -1528,7 +1547,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
               <WatchlistPanel store={wl} update={wlUpdate} currentKey={sym ? itemKey({ m: sym.m, t: sym.t, x: sym.x }) : ''}
                 onPick={(mm,t,x)=>{
                   // Never relabel a stock from another source as an IPO or hidden-strength match.
-                  if(commoditiesMode||((ipoScreen||hidden)&&(mm!==m||x==='BSE'||!sorted.some(r=>r.t===t)))){
+                  if(commoditiesMode||((ipoScreen||hidden||early)&&(mm!==m||(early?isBse(t)!==(x==='BSE'):x==='BSE')||!sorted.some(r=>r.t===t)))){
                     window.open('/charts?'+new URLSearchParams({m:mm,t,...(x?{x}:{})}),'_blank','noopener');
                     return;
                   }

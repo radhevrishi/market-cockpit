@@ -1,0 +1,325 @@
+[
+  {
+    "asOf": "2020-03-16",
+    "company": {
+      "t": "BAFNAPH",
+      "n": "Bafna Pharmaceuticals Limited",
+      "sec": "Pharmaceuticals",
+      "exchange": "NSE",
+      "mc": null,
+      "mcAt": null,
+      "advCr": null,
+      "events": [
+        {
+          "date": "2020-03-16",
+          "title": "Handover of the Management of Corporate Debtor to the Resolution Applicant",
+          "text": "handed over the Corporate Debtor to the successful Resolution Applicant Mr. Mahaveer Chand Bafna.",
+          "source": "NSE",
+          "url": "https://nsearchives.nseindia.in/corporate/BAFNAPH_16032020145145_updatetostockexchange16thmar2020.pdf#page=1",
+          "primary": true
+        }
+      ]
+    },
+    "expected": "none"
+  },
+  {
+    "asOf": "2020-09-10",
+    "company": {
+      "t": "BAFNAPH",
+      "n": "Bafna Pharmaceuticals Limited",
+      "sec": "Pharmaceuticals",
+      "exchange": "NSE",
+      "mc": 5.5592399,
+      "mcAt": "2020-09-07",
+      "advCr": 0.00017848,
+      "events": [
+        {
+          "date": "2020-09-10",
+          "title": "Outcome of the Board meeting",
+          "text": "Preferential Allotment of 21290701 equity shares … to SRJR Lifesciences LLP",
+          "source": "NSE",
+          "url": "https://nsearchives.nseindia.in/corporate/BAFNAPH_10092020150911_outcomeofboardmeetingMR.pdf#page=1",
+          "primary": true
+        }
+      ]
+    },
+    "expected": "watch"
+  },
+  {
+    "asOf": "2023-02-24",
+    "company": {
+      "t": "517467",
+      "n": "Marsons Limited",
+      "sec": "Transformers",
+      "exchange": "BSE",
+      "mc": 43.625,
+      "mcAt": "2023-02-23",
+      "advCr": 0.02545628,
+      "events": [
+        {
+          "date": "2023-02-24",
+          "title": "Outcome of Board Meeting",
+          "text": "The Board has approved plans to sell non-core assets of the company (such as vacant land) within the existing premises situated in Kolkata. The proposed sale will help the Company to pare its debt in full and also fund its working capital requirements.",
+          "source": "BSE",
+          "url": "https://assets.stockscans.in/docs/mbbu4h5uo1lfhn8opj4wwegj.pdf#page=1",
+          "primary": true
+        }
+      ]
+    },
+    "expected": "none"
+  },
+  {
+    "asOf": "2023-04-21",
+    "company": {
+      "t": "517467",
+      "n": "Marsons Limited",
+      "sec": "Transformers",
+      "exchange": "BSE",
+      "mc": 86.75,
+      "mcAt": "2023-04-20",
+      "advCr": 0.07274987,
+      "events": [
+        {
+          "date": "2023-04-21",
+          "title": "Outcome of Board Meeting",
+          "text": "the Board has decided to issue and allot Equity Shares of the Company on a Preferential Basis to Strategic Investors (Non-Promoters) towards raising of additional capital",
+          "source": "BSE",
+          "url": "https://assets.stockscans.in/docs/um00igcktglyk2a40abqzgyx.pdf#page=1",
+          "primary": true
+        }
+      ]
+    },
+    "expected": "watch"
+  },
+  {
+    "asOf": "2023-06-27",
+    "company": {
+      "t": "517467",
+      "n": "Marsons Limited",
+      "sec": "Transformers",
+      "exchange": "BSE",
+      "mc": 83.375,
+      "mcAt": "2023-06-26",
+      "advCr": 0.05052736,
+      "events": [
+        {
+          "date": "2023-06-27",
+          "title": "Outcome of Board Meeting",
+          "text": "approved allotment of 1,50,00,000 Equity Shares … to Strategic Investors being Non-Promoters on Preferential Allotment basis … The Company has received Rs. 10,57,50,000/- on allotment of 1,50,00,000 Equity Shares from the allottees.",
+          "source": "BSE",
+          "url": "https://assets.stockscans.in/docs/ezryui6js7nkr95tunb2wh2y.pdf#page=1",
+          "primary": true
+        }
+      ]
+    },
+    "expected": "watch"
+  },
+  {
+    "asOf": "2024-02-15",
+    "company": {
+      "t": "517467",
+      "n": "Marsons Limited",
+      "sec": "Transformers",
+      "exchange": "BSE",
+      "mc": 298.34,
+      "mcAt": "2024-02-14",
+      "advCr": 0.49499263,
+      "events": [
+        {
+          "date": "2024-02-15",
+          "title": "Business Update",
+          "text": "the company has secured orders worth nearly 40 Crores as part of the 1st phase of the RDSS scheme in West Bengal. This has taken the total current order book to 55 Crores with an execution timeline upto June 2024. … the company has fully operationalised its manufacturing facility",
+          "source": "BSE",
+          "url": "https://assets.stockscans.in/docs/p289i5o11y9y4r6r73t8dcto.pdf#page=1",
+          "primary": true
+        }
+      ],
+      "salesCr": 4.562
+    },
+    "expected": "signal"
+  },
+  {
+    "asOf": "2024-04-18",
+    "company": {
+      "t": "517467",
+      "n": "Marsons Limited",
+      "sec": "Transformers",
+      "exchange": "BSE",
+      "mc": 589.4,
+      "mcAt": "2024-04-16",
+      "advCr": 1.04071848,
+      "events": [
+        {
+          "date": "2024-04-18",
+          "title": "Outcome of Board Meeting",
+          "text": "to Strategic Investors being Non-Promoters on Preferential Allotment basis … The Company has received Rs. 80,25,00,000/- on allotment of 3,21,00,000 Equity Shares from the allottees.",
+          "source": "BSE",
+          "url": "https://assets.stockscans.in/docs/kldbmtads65sy4wpwq21vco6.pdf#page=3",
+          "primary": true
+        }
+      ]
+    },
+    "expected": "signal"
+  },
+  {
+    "asOf": "2024-04-26",
+    "company": {
+      "t": "BAFNAPH",
+      "n": "Bafna Pharmaceuticals Limited",
+      "sec": "Pharmaceuticals",
+      "exchange": "NSE",
+      "mc": 205.455269475,
+      "mcAt": "2024-04-25",
+      "advCr": 0.06650989,
+      "events": [
+        {
+          "date": "2024-04-26",
+          "title": "Inauguration of New Quality Control Laboratory",
+          "text": "We are delighted to announce the inauguration of a new State-of-the-Art Quality Control Laboratory",
+          "source": "NSE",
+          "url": "https://nsearchives.nseindia.in/corporate/BAFNAPH_26042024173111_AnnouncementQCLab.pdf#page=1",
+          "primary": true
+        }
+      ]
+    },
+    "expected": "watch"
+  },
+  {
+    "asOf": "2024-09-26",
+    "company": {
+      "t": "517467",
+      "n": "Marsons Limited",
+      "sec": "Transformers",
+      "exchange": "BSE",
+      "mc": 4385.9685,
+      "mcAt": "2024-09-25",
+      "advCr": 16.03622349,
+      "events": [
+        {
+          "date": "2024-09-26",
+          "title": "Disclosure under Regulations 30",
+          "text": "received a Letter of Intent from NACOF OORJA … NACOF OORJA reserves the right to cancel the work order",
+          "source": "BSE",
+          "url": "https://assets.stockscans.in/docs/x42689453n8vugad7cxxds3p.pdf#page=1",
+          "primary": true
+        }
+      ]
+    },
+    "expected": "none"
+  },
+  {
+    "asOf": "2025-06-30",
+    "company": {
+      "t": "BAFNAPH",
+      "n": "Bafna Pharmaceuticals Limited",
+      "sec": "Pharmaceuticals",
+      "exchange": "NSE",
+      "mc": 189.321649005,
+      "mcAt": "2025-06-27",
+      "advCr": 0.02445288,
+      "events": [
+        {
+          "date": "2025-06-30",
+          "title": "Execution of Agreement & Completion of Sale / Disposal",
+          "text": "the Company has executed an agreement for the Sale / Disposal of its manufacturing unit",
+          "source": "NSE",
+          "url": "https://nsearchives.nseindia.in/corporate/BAFNAPH_30062025182626_Disclosure.pdf#page=1",
+          "primary": true
+        }
+      ]
+    },
+    "expected": "none"
+  },
+  {
+    "asOf": "2026-01-23",
+    "company": {
+      "t": "BAFNAPH",
+      "n": "Bafna Pharmaceuticals Limited",
+      "sec": "Pharmaceuticals",
+      "exchange": "NSE",
+      "mc": 277.53612222,
+      "mcAt": "2026-01-22",
+      "advCr": 0.05989547,
+      "events": [
+        {
+          "date": "2026-01-23",
+          "title": "Intimation of Revision in Outlook of Credit Rating",
+          "text": "Long Term Rating [ICRA] BB+ (Positive); Reaffirmed; Outlook revised from Stable to Positive. Short Term Rating [ICRA] A4+; Reaffirmed.",
+          "source": "NSE",
+          "url": "https://nsearchives.nseindia.in/corporate/BAFNAPH_23012026190655_Disclosure_Under_Reg_30_Credit_Rating.pdf#page=1",
+          "primary": true
+        }
+      ]
+    },
+    "expected": "watch"
+  },
+  {
+    "asOf": "2026-05-29",
+    "company": {
+      "t": "BAFNAPH",
+      "n": "Bafna Pharmaceuticals Limited",
+      "sec": "Pharmaceuticals",
+      "exchange": "NSE",
+      "mc": 307.29579165,
+      "mcAt": "2026-05-27",
+      "advCr": 0.03339267,
+      "events": [
+        {
+          "date": "2026-05-29",
+          "title": "Outcome of Board Meeting",
+          "text": "The Audited Financial Results of the Company along with the Auditor’s Report issued by the Statutory Auditor’s of the Company, for the Quarter and Year ended March 31, 2026",
+          "source": "NSE",
+          "url": "https://nsearchives.nseindia.in/corporate/BAFNAPH_29052026182833_Outcome_of_BM_29052026.pdf#page=1",
+          "primary": true
+        }
+      ]
+    },
+    "expected": "none"
+  },
+  {
+    "asOf": "2026-12-29",
+    "company": {
+      "t": "BAFNAPH",
+      "n": "Bafna Pharmaceuticals Limited",
+      "sec": "Pharmaceuticals",
+      "exchange": "NSE",
+      "mc": 1470.832628625,
+      "mcAt": "2026-12-28",
+      "advCr": 0.88017025,
+      "events": [
+        {
+          "date": "2026-12-29",
+          "title": "Intimation for incorporation of Wholly Owned Subsidiary",
+          "text": "the Company has incorporated a Wholly Owned Subsidiary in India under the name “Bafna Formutech Research Private Limited” on December 21, 2026.",
+          "source": "NSE",
+          "url": "https://nsearchives.nseindia.in/corporate/BAFNAPH_29122026133608_Disclosure_Under_Reg_30_Incorporation_of_WOS.pdf#page=1",
+          "primary": true
+        }
+      ]
+    },
+    "expected": "none"
+  },
+  {
+    "asOf": "2026-12-30",
+    "company": {
+      "t": "BAFNAPH",
+      "n": "Bafna Pharmaceuticals Limited",
+      "sec": "Pharmaceuticals",
+      "exchange": "NSE",
+      "mc": 1499.811639,
+      "mcAt": "2026-12-29",
+      "advCr": 0.89848512,
+      "events": [
+        {
+          "date": "2026-12-30",
+          "title": "Acquisition of 90% shareholding",
+          "text": "considered and approved the proposal for acquisition of 90% of the shares of Katsuyama Pharmaceuticals K. K.",
+          "source": "NSE",
+          "url": "https://nsearchives.nseindia.in/corporate/BAFNAPH_30122026164426_Disclosure_Under_Reg_30_Acquisition_of_KPKK.pdf#page=1",
+          "primary": true
+        }
+      ]
+    },
+    "expected": "watch"
+  }
+]

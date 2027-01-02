@@ -7,12 +7,11 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { kvGet, kvSet, isRedisAvailable } from '@/lib/kv';
-import { createHash } from 'crypto';
+import {pdfTextKey as cacheKey} from './pdf-text-key';
 import { sanitizePdfText } from '@/lib/pdf-sanitizer';
 import { parsePdfIsolated } from '@/lib/pdf-parse-isolated';
 
 const CACHE_TTL = 30 * 24 * 60 * 60;  // 30 days
-const CACHE_KEY_PREFIX = 'pdf-text:v2';   // v2: post-sanitization
 const MAX_TEXT_BYTES = 80_000;        // Cap extracted text size
 const FETCH_TIMEOUT_MS = 10000;       // PATCH 1057: was 7000, raised for slow NSE archive PDFs
 const MAX_PDF_BYTES = 5 * 1024 * 1024; // 5MB cap — skip huge PDFs
@@ -26,10 +25,6 @@ export interface ExtractedPdf {
   failure_reason?: string;
 }
 
-function cacheKey(url: string): string {
-  const h = createHash('sha256').update(url).digest('hex').slice(0, 24);
-  return `${CACHE_KEY_PREFIX}:${h}`;
-}
 
 // PATCH 1057: wrap inner fetch with 1 retry + 500ms backoff for transient
 // NSE archive timeouts. Cache check stays outside the retry loop.

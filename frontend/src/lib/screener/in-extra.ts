@@ -4,12 +4,13 @@
 // build (every 20 minutes) reads its yearly accounts from its own screener.in page → the score is served from then on, re-read weekly.
 import { dbQuery, getPool } from '@/lib/db';
 import { fetchScreenerHtml } from '@/lib/earnings/screener-fetch';
-import { screenerSymbol } from '@/lib/earnings/screener-documents';
+import { marketDate } from '../exchange-calendar';
+import { parseBseCode, screenerSymbol } from '@/lib/earnings/screener-documents';
 import { pickScreenerHit } from '@/lib/screener-slug-pick';
 import { accountsAgeDays, forensicLender, forensicRowFields, type FrRowFields } from '../forensic-risk';
 import { inForensicYears, rawFromHtml, type InFigures } from './in-assemble';
 
-export interface ExtraAccounts { n: string | null; mc: number | null; lender: boolean; fr: NonNullable<InFigures['fr']> }
+export interface ExtraAccounts { bseCode?:string; mcAt?:string; n: string | null; mc: number | null; lender: boolean; fr: NonNullable<InFigures['fr']> }
 export interface ExtraStored { acc?: ExtraAccounts; err?: string }
 export type ExtraRow = { t: string; n?: string } & FrRowFields;
 const TICKER = /^[A-Z0-9][A-Z0-9&-]{1,19}$/;
@@ -24,24 +25,30 @@ async function bseCodeOf(t: string): Promise<string | null> {
 }
 
 /** Group accounts first; the parent company's when the group page has none, or older ones. No page under the ticker = the BSE code's page. */
-export async function readAccounts(t: string, get: (url: string) => Promise<{ html?: string | null }> = (u) => fetchScreenerHtml(u, 15_000), codeOf: (t: string) => Promise<string | null> = bseCodeOf): Promise<ExtraStored> {
+export async function readAccounts(t: string, get: (url: string) => Promise<{ html?: string | null; ageMs?: number|null; cache?:string|null }> = (u) => fetchScreenerHtml(u, 15_000), codeOf: (t: string) => Promise<string | null> = bseCodeOf): Promise<ExtraStored> {
   const own = await readPage(screenerSymbol(t), get);
   if (own.err !== NO_PAGE || /^\d+$/.test(t)) return own;
   const code = await codeOf(t).catch(() => null);
   return code ? readPage(code, get) : own;
 }
 const NO_PAGE = 'page not found';
-async function readPage(slug: string, get: (url: string) => Promise<{ html?: string | null }>): Promise<ExtraStored> {
+async function readPage(slug: string, get: (url: string) => Promise<{ html?: string | null; ageMs?: number|null; cache?:string|null }>): Promise<ExtraStored> {
   const sym = encodeURIComponent(slug);
   let best: ExtraAccounts | null = null, seen = false;
   for (const url of [`https://www.screener.in/company/${sym}/consolidated/`, `https://www.screener.in/company/${sym}/`]) {
-    const { html } = await get(url);
+    const { html, ageMs, cache } = await get(url);
     if (!html) continue;
     seen = true;
     const raw = rawFromHtml(html, {}), fr = inForensicYears(raw);
     if (!fr) continue;
     if (best && (accountsAgeDays(fr.at) ?? 1e9) >= (accountsAgeDays(best.fr.at) ?? 1e9)) continue;
-    best = { n: raw.name, mc: raw.mcapCr, lender: fr.lender || forensicLender(raw.sector, raw.industry), fr };
+    // A failed refresh re-writes the last good payload. Keep the actual
+    // observation day inside it, never infer it from the database write.
+    const code = parseBseCode(html) ?? /BSE:\s*(\d{6})\b/.exec(html)?.[1];
+    const bseCode = code && !/NSE:\s*[A-Z0-9]/i.test(html) && (!/^\d+$/.test(slug) || code===slug) ? code : null;
+    const age = ageMs ?? (!cache || cache==='miss' ? 0 : NaN);
+    const mcAt = age>=0 && age<=365*86400000 ? marketDate('IN', new Date(Date.now()-age)) : null;
+    best = { ...(bseCode ? {bseCode, ...(mcAt ? {mcAt} : {})} : {}), n: raw.name, mc: raw.mcapCr, lender: fr.lender || forensicLender(raw.sector, raw.industry), fr };
   }
   return best ? { acc: best } : { err: seen ? 'no yearly accounts on the page' : NO_PAGE };
 }
