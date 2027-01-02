@@ -15,7 +15,7 @@ const isGroup = (k: Signal['kind']) => k === 'ROTATION_UP' || k === 'ROTATION_DO
 export const FeedPanel = React.memo(function FeedPanel({ p, list, onGroup, onList }: { p: RotationPayload; list: string | null; onGroup: (id: string) => void; onList: (id: string | null) => void }) {
   const [d, setD] = useState(p.feed[0]?.d ?? ''), [small, setSmall] = useState(true), [note, setNote] = useState('');
   const feed = p.feed.find((x) => x.d === d) ?? p.feed[0];
-  const gate = useTrendGate(p.market);
+  const gate = useTrendGate(p.market,'rotation');
   const shown = useMemo(() => ORDER.map((k) => ({ k, s: (feed?.sig || []).filter((x) => x.kind === k && (feed?.d !== p.session || isGroup(k) || gate.pass(x.ref)) && (!small || x.mc == null || x.mc <= SMALL_MID[p.market])), more: feed?.more[k] ?? 0 })), [feed, small, p.market, p.session, gate.pass]);
   const by = useMemo(() => new Map(p.stocks.map((x) => [x.t, x])), [p]);
   const t = p.track, enough = t.days >= 20;
@@ -32,7 +32,7 @@ export const FeedPanel = React.memo(function FeedPanel({ p, list, onGroup, onLis
               {more ? <p>{more} more, weaker ones left out.</p> : null}</div>
           ))}
         </div>
-        <p className="rot-note">{feed?.d !== p.session ? 'Historical signals omit today’s EMA filter.' : 'The leaders EMA filter applies to company signals and automatic lists.'}</p>
+        <p className="rot-note">{feed?.d !== p.session ? 'Historical signals omit today’s EMA and Stage 2 filters.' : 'The leaders trend selection applies to company signals and automatic lists.'}</p>
       </section>
       <section className="rot-panel" aria-label="Automatic lists">
         <header><h2>Automatic lists</h2><span role="status" className="rot-say">{note}</span></header>

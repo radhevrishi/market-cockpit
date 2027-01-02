@@ -14,7 +14,7 @@ import {ConvictionAnalytics,ConvictionAnalyticsPanel} from './src/components/con
 import {useTrendGate} from './src/components/conviction/Transformations';
 const root=createRoot(document.querySelector('main'));
 const US=({entries})=>{
-  const gate=useTrendGate('US');
+  const gate=useTrendGate('US','conviction');
   return <ConvictionAnalyticsPanel market="US" entries={entries} gate={gate}/>;
 };
 window.leave=()=>root.render(<main>Bench</main>);
@@ -49,12 +49,20 @@ async function run() {
     for(const market of ['IN','US']) for(const width of [390,1366]) {
       const page=await browser.newPage({viewport:{width,height:900}});
       const errors=[],batches=[];
-      let attempt=0,real=false,industryAttempts=0;
+      let attempt=0,adrLoads=0,real=false,industryAttempts=0;
+      await page.clock.setFixedTime(new Date('2027-01-02T03:30:00Z'));
       page.setDefaultTimeout(7500);
       page.on('pageerror', e=>errors.push(String(e)));
       await page.route('**/*',async r=>{
         const url=new URL(r.request().url());
         if (url.pathname==='/api/v1/results-trend') {
+          if(url.searchParams.get('adr')==='1'){
+            adrLoads++;
+            return r.fulfill({json:{market,at:'2027-01-02T02:00:00Z',session:market==='IN'?'2027-01-01':'2026-12-31',
+              rows:[['A',5],['B',0],['C',10.01],['DOWN',3],['EQUAL',7]]}});
+          }
+          if(url.searchParams.get('stage')==='2')return r.fulfill({json:{market,week:market==='IN'?'2027-01-01':'2026-12-31',
+            at:'2027-01-02T02:00:00Z',rows:[['A',2],['B',1],['C',3],['ZZZ',4],['DOWN',2],['EQUAL',2],['LARGE',2],['SKIP',2]],unknown:2}});
           attempt++;
           if (width===390 && attempt===1) return r.fulfill({status:404,json:{}});
           return r.fulfill({json:{market,at:'2026-12-30',rows:[
@@ -103,6 +111,22 @@ async function run() {
       assert.doesNotMatch(filtered,/DOWN|UNKNOWN|EQUAL|LARGE|SKIP|Old|Hidden|A@2024/);
       assert.match(filtered,/(?:Solar \/ Clean|Renewables \/ Green) \(3\)/);
       assert.match(filtered,/cap this theme/);
+      const stage=panel.getByRole('checkbox',{name:'Stage 2 only'});
+      const verifyRows=async names=>{
+        await panel.getByText(names.length+' of 411 companies after filters',{exact:true}).waitFor();
+        assert.equal(await companies.locator('tbody tr').count(),names.length);
+        for(const t of names)await companies.getByText(t,{exact:true}).waitFor();
+      };
+      assert.equal(await stage.isChecked(),false);
+      await stage.check();
+      await verifyRows(['A']);
+      await companies.getByText('ADR 5.00%',{exact:true}).waitFor();
+      await checkbox.uncheck();
+      await verifyRows(['A','DOWN','EQUAL']);
+      await checkbox.check();
+      await verifyRows(['A']);
+      await stage.uncheck();
+      await verifyRows(['A','B','C','ZZZ']);
       await checkbox.uncheck();
       await panel.getByText('8 of 411 companies after filters',{exact:true}).waitFor();
       assert.equal(await companies.locator('tbody tr').count(),8);
@@ -120,6 +144,7 @@ async function run() {
       await panel.getByRole('button',{name:'Hide rejected'}).click();
       await panel.getByText('6 of 411 companies after filters',{exact:true}).waitFor();
       assert.equal(attempt,width===390?2:1);
+      assert.equal(adrLoads,1);
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'layout overflow');
       await checkbox.uncheck();
       await panel.getByRole('button',{name:'Show all 411 companies'}).click();

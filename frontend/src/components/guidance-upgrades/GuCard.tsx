@@ -1,4 +1,5 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 // zzz843 — one compact guidance-upgrade card. No score is ever shown; order comes from the engine.
 import React from 'react';
 import type { GuidanceEvent } from '@/lib/guidance-upgrades-types';
@@ -21,7 +22,7 @@ function GuCardBody({ e, onOpen, now, forensic }: { e: GuidanceEvent; onOpen: (i
       onClick={() => onOpen(e.guidance_event_id)} tabIndex={0} role="button" aria-label={`Open details for ${e.company}`}
       onKeyDown={(k) => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); onOpen(e.guidance_event_id); } }}>
       <header style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <b style={{ fontSize: 15 }}>{e.company}</b>
+        <b style={{ fontSize: 15 }}>{e.company}</b> {e.ticker&&(e.market==='IN'||e.market==='US')&&<AdrBadge label ticker={e.ticker} market={e.market}/>}
         <span style={{ fontSize: 11, color: R.dim, fontWeight: 700 }}>{tickerText(e)} · {e.market === 'IN' ? 'India' : e.market === 'US' ? 'USA' : 'Global'}</span>
         <Chip color={lab.tone === 'green' ? R.green : lab.tone === 'grey' ? R.grey : lab.tone === 'red' ? R.red : R.amber} dashed={lab.dashed}
           title={lab.label === 'GUIDANCE UPGRADE' ? 'The guided numbers went up.' : lab.label === 'REITERATION' ? 'The company repeated its earlier guidance. Nothing was raised.' : lab.label === 'UNVERIFIED CLAIM' ? 'Not confirmed yet, so this is not counted as an upgrade.' : lab.label === 'GUIDANCE LOWERED' ? 'The numbers went down.' : 'Some numbers went up and some did not, or the range moved. Not a clean raise.'}>
@@ -101,7 +102,7 @@ export function GuAuditArea({ events, onOpen, now }: { events: GuidanceEvent[]; 
           return (
             <li key={e.guidance_event_id} className="gu-card" style={box({ padding: '6px 10px', display: 'grid', gap: 2 })}>
               <button type="button" onClick={() => onOpen(e.guidance_event_id)} style={{ all: 'unset', cursor: 'pointer', display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap', fontSize: 13 }} aria-label={`Open details for ${e.company}`}>
-                <b>{e.company}</b>
+                <b>{e.company}</b> {e.ticker&&(e.market==='IN'||e.market==='US')&&<AdrBadge label ticker={e.ticker} market={e.market}/>}
                 <span style={{ fontSize: 11, color: R.dim }}>{tickerText(e)} · {e.market === 'IN' ? 'India' : e.market === 'US' ? 'USA' : 'Global'}</span>
                 <Chip color={TONE_COLOR[l.tone]} dashed={l.dashed}>{l.label === 'UNVERIFIED CLAIM' ? 'NOT CONFIRMED' : l.label}</Chip>
                 <span style={{ fontSize: 11.5, color: R.dim }}>{agoText(e.announcement_timestamp || e.announcement_date, now)}</span>

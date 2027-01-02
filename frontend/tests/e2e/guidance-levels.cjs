@@ -13,7 +13,7 @@ const p=await browser.newPage({viewport:{width,height:960}});p.setDefaultTimeout
 await p.clock.setFixedTime(new Date('2027-01-02T03:00:00Z'));
 const errors=[];p.on('pageerror',e=>{errors.push(e.message);console.log(String(e.stack).slice(0,320))});
 const html='<meta charset=utf-8><style>body{margin:0;padding:12px;font:14px Arial;--mc-bg-1:#fff;--mc-bg-2:#f6f7fa;--mc-bg-4:#ddd;--mc-text-1:#132537;--mc-text-2:#556778;--mc-text-3:#708090;--mc-cyan:#065db4;--mc-bullish:#086849;}*{box-sizing:border-box}</style><main class=gu-page></main>';
-const stamp='2027-01-01T12:00:00Z',priceCalls=[];
+const stamp='2027-01-01T12:00:00Z',priceCalls=[],weeklyCalls=[],adrCalls=[];
 const metric={ metric:'REVENUE',metricFamily:'REVENUE',sourceMetricLabel:null,display:'+60%',short:'+60%',compareValue:60,period:'FY27',periodNormalized:'FY27',verificationState:'VERIFIED',growthType:'EXPLICIT',guidanceType:'GROWTH_RATE',basisLabel:'stated by company',headlineBasis:'GROWTH_VS_PRIOR_YEAR',revisionVsPriorGuidance:null,sourceConflict:false};
 const companies=[['ONE','IN','First'],['TWO','IN','Second'],['ONE','US','Third'],['IPO','US','Fourth'],['NEW','IN','Fifth']];
 const annual=companies.map(([ticker,market,company])=>({id:company+'|a',rank:1,entityKey:company,company,ticker,market,cohort:'ANNUAL',trust:'verified',metrics:[metric],text:'Revenue +60%',headline:metric,sourceName:'NSE filings',sourceDate:'2026-12-25',sourceUrl:'https://example.test/filing/'+ticker}));
@@ -23,6 +23,14 @@ await p.route('**/*',async r=>{
 const u=new URL(r.request().url()),market=u.searchParams.get('market')?.toUpperCase();
 if(!u.pathname.includes('/api/'))return r.fulfill({contentType:'text/html',body:html});
 if(u.pathname.endsWith('/results-trend')){
+if(u.searchParams.get('adr')==='1'){
+ adrCalls.push(market);
+ return r.fulfill({json:{market,at:stamp,session:market==='IN'?'2027-01-01':'2026-12-31',rows:market==='IN'?[['ONE',4.22],['TWO',5.33],['NEW',null,'2026-12-29']]:[['ONE',2.11],['IPO',3.44]]}});
+}
+if(u.searchParams.get('stage')==='2'){
+ weeklyCalls.push(market);
+ return r.fulfill({json:{market,at:stamp,week:market==='IN'?'2027-01-01':'2026-12-31',rows:market==='IN'?[['ONE',2],['TWO',2],['NEW',3]]:[['ONE',4],['IPO',2]],unknown:0}});
+}
 priceCalls.push(market);await new Promise(r=>setTimeout(r,150));
 return r.fulfill({json:{market,at:stamp,session:market==='IN'?'2027-01-01':'2026-12-31',levels:market==='IN'?[['ONE',101,100,null,109],['TWO',100,100,null,null],['NEW',100,null,99,null]]:[['ONE',10,20,null,null],['IPO',30,50,null,25]]}});
 }
@@ -38,6 +46,24 @@ await p.waitForTimeout(650);
 await browserPanel.locator('button').first().click();
 for(const x of [browserPanel,summary,focus]){const txt=await x.innerText();assert.match(txt,/First/);assert.match(txt,/Fourth/);assert.match(txt,/Fifth/);assert.doesNotMatch(txt,/Second|Third/);}
 assert.deepEqual(priceCalls.sort(),['IN','US']);
+const stage=p.getByRole('checkbox',{name:'Stage 2 only'}),ema=p.getByRole('checkbox',{name:/Above 200 EMA/});
+await focus.locator('tr[data-focus-symbol="ONE"]').getByText(/4\.22%/).first().waitFor();
+assert.deepEqual(adrCalls.sort(),['IN','US']);
+assert(!await stage.isChecked());assert.deepEqual(weeklyCalls,[]);
+await stage.check();
+await p.getByText(/Week ending IN/).waitFor();
+assert.deepEqual(weeklyCalls.sort(),['IN','US']);assert(await ema.isChecked());
+assert.equal(new URL(p.url()).searchParams.get('stage2'),'true');
+for(const x of [browserPanel,summary,focus]){
+ const t=await x.innerText();assert.match(t,/First/);assert.match(t,/Fourth/);assert.doesNotMatch(t,/Second|Third|Fifth/);
+}
+await ema.uncheck();assert(await stage.isChecked());
+for(const x of [browserPanel,summary,focus]){
+ const t=await x.innerText();assert.match(t,/Second/);assert.doesNotMatch(t,/Third|Fifth/);
+}
+await stage.uncheck();assert(!await ema.isChecked());
+assert.equal(new URL(p.url()).searchParams.get('stage2'),'false');
+await ema.check();await p.waitForTimeout(340);
 await focus.getByText(/Why these companies/).click();
 await focus.getByRole('button',{name:/^India /}).click();
 const summaryCounts=focus.locator('[data-focus-counts] summary');

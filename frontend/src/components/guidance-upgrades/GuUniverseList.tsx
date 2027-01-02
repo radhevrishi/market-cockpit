@@ -1,4 +1,5 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 // zzz848 — simple numbered list of active guidance records. Each row expands to the wording, dates, period, history and forensic score.
 import React, { useState } from 'react';
 import type { GuUniverseRecord } from '@/lib/guidance-universe-types';
@@ -38,7 +39,7 @@ export function GuUniverseList({ records, showMarket, limit = MOBILE_LIMIT, onFu
               <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : id)}
                 style={{ all: 'unset', cursor: 'pointer', display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap', width: '100%', fontSize: 14 }}>
                 <span style={{ color: R.dim, minWidth: 22 }}>{i + 1}.</span>
-                <b>{r.record.company}</b>
+                <b>{r.record.company}</b> {r.record.ticker&&(r.record.market==='IN'||r.record.market==='US')&&<AdrBadge label ticker={r.record.ticker} market={r.record.market}/>}
                 <span>— {plainGuide(primaryDisplay(r))} {metricShort(r.metric || r.record.primary?.metric)}{sec.map((a) => ` / ${a.display} ${metricShort(a.metric)}`).join('')}</span>
                 <Unconfirmed b={b} />
                 {r.record.ticker && <GuForensicChip f={forensic(r.record.market, r.record.ticker)} />}

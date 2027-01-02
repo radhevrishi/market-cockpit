@@ -26,7 +26,7 @@ export const rateLabel=(k:RateFloor)=>RATE_FLOORS[k].margin?'Margin up ≥ '+RAT
 export interface GbFilter {
   market:'ALL'|GbMarket; kind:keyof typeof KINDS; cap:'SMALL'|'ALL'; sector:string;
   rate?:RateFloor; size:0|5|10; days:7|30|90|120; mine:boolean; fresh:boolean; q:string;
-  levels?:boolean; evidence?:Evidence; watch:boolean; safe:boolean; min:number; screens:Screen[];
+  levels?:boolean; stage2?:boolean; evidence?:Evidence; watch:boolean; safe:boolean; min:number; screens:Screen[];
 }
 export const GB_DEFAULT: GbFilter = {market:'ALL',kind:'RAISE',cap:'ALL',sector:'',size:0,days:120,mine:false,fresh:false,q:'',watch:false,safe:false,min:0,screens:[]};
 export const KIND_WORD: Record<GbKind, string> = { RAISE:'Raised', CUT:'Cut', MIXED:'Mixed', REAFFIRM:'Repeated', INITIATE:'First guidance', CONTEXT:'Reviewed context', UNSURE:'To check' };
@@ -284,6 +284,7 @@ export function parseBoard(p:URLSearchParams):BoardView {
   if(get('market')==='US'||get('market')==='IN') f.market=get('market') as GbMarket;
   if(Object.prototype.hasOwnProperty.call(KINDS,get('kind')))f.kind=get('kind') as GbFilter['kind'];
   if(Object.prototype.hasOwnProperty.call(evidenceLabels,get('evidence')))f.evidence=get('evidence') as Evidence;
+  if(get('stage2')==='true'||get('stage2')==='false') f.stage2=get('stage2')==='true';
   if(get('levels')==='true'||get('levels')==='false') f.levels=get('levels')==='true';
   if(get('cap')==='SMALL') f.cap='SMALL';
   for(const field of ['mine','safe','fresh','watch'] as const) f[field]=get(field)==='true';

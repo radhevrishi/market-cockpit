@@ -90,7 +90,7 @@ export default function ThemeRotationTab({ market, onMarket,reload=0 }: { reload
   const [hover, setHover] = useState<string | null>(null);
   useEffect(() => { setExpanded(new Set()); }, [region]);
 
-  const gate = useTrendGate(region === 'india' ? 'IN' : 'US');
+  const gate = useTrendGate(region === 'india' ? 'IN' : 'US','rotation');
   const matching = useMemo(()=>entries.filter(e=>gate.pass(e.ticker)),[entries,gate.pass]);
   const groups = useMemo(() => {
     const byTheme = new Map<string, ListEntry[]>();

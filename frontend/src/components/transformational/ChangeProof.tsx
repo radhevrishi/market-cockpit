@@ -1,6 +1,9 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 import {useEffect,useMemo,useState} from 'react';
 import {useSearchParams} from 'next/navigation';
+import {StageTwoControl,useStageTwo} from '@/components/StageTwoFilter';
+import {chartVenues} from '@/lib/command-center/chart-list';
 import {useBusinessSelection} from '../BusinessSelection';
 import {Choices,EarningsTest,fmt} from '../research/TestDesk';
 import {Desk} from '../research/TestDesk';
@@ -23,7 +26,9 @@ const next:Record<TgKind,string>={
 type Reading={events:TgBoard;book:ListAnswer;days:number};
 function Checks({initial}:{initial:string}){
  const scope=useBusinessSelection(),params=useSearchParams();
+ const venues=useMemo(()=>chartVenues(scope??undefined),[scope]);
  const [market,setMarket]=useState(scope?.market??(params?.get('market')==='US'?'US':'IN'));
+ const stage=useStageTwo(market,'business-change');
  const [days,setDays]=useState(scope?.days??60),[retry,refresh]=useState(0),[shock,setShock]=useState(1);
  const [raw,set]=useState<Reading|null>(null),[error,fail]=useState(false);
  const [linked,lock]=useState(!!initial),[q,query]=useState(initial),[filter,choose]=useState('All events'),[limit,more]=useState(10),[key,select]=useState('');
@@ -45,7 +50,7 @@ function Checks({initial}:{initial:string}){
   if(!data)return [];
   const allowed=scope&&new Set(scope.symbols);
   const bySymbol=new Map(data.book.rows.filter(r=>typeof r?.t==='string'&&r.t).map(r=>[r.t.toUpperCase(),r]));
-  const rows=data.events.items.filter(e=>e?.market===market&&typeof e.ticker==='string'&&typeof e.headline==='string'&&
+  const rows=data.events.items.filter(e=>e?.market===market&&typeof e.ticker==='string'&&stage.pass(e.ticker,market,venues.get(e.ticker.toUpperCase())??undefined)&&typeof e.headline==='string'&&
    typeof e.sessionDate==='string'&&[e.eventDate,e.quote,e.whatChanged,e.sourceUrl].every(v=>v==null||typeof v==='string')&&
    typeof e.kind==='string'&&Object.prototype.hasOwnProperty.call(next,e.kind)&&(!allowed||allowed.has(e.ticker.toUpperCase())));
   return developments(rows).reverse().map(e=>{
@@ -56,7 +61,7 @@ function Checks({initial}:{initial:string}){
      !/^https?:\/\//i.test(x.sourceUrl??'')&&'Source link missing'||x.dilution&&'Dilution flagged';
    return {...e,date,r,bridge,challenge};
   });
- },[data,scope,market,shock]);
+ },[data,scope,market,shock,stage.pass,venues]);
  const matches=all.filter(x=>linked?x.report.ticker.toUpperCase()===initial.toUpperCase():[x.report.ticker,x.report.company,x.report.theme,x.report.kind].join(' ').toLowerCase().includes(q.trim().toLowerCase()));
  const filters:Record<string,(x:typeof matches[number])=>boolean>={
   'All events':()=>true,'Verify terms':x=>!!x.challenge,
@@ -79,9 +84,10 @@ function Checks({initial}:{initial:string}){
    {linked&&<strong>Exact ticker</strong>}
    <input type="search" aria-label="Find a catalyst" placeholder="Company, theme or event" value={q} onChange={e=>{lock(false);query(e.target.value);select('');more(10)}} style={{minWidth:0,maxWidth:'100%',padding:6}}/>
    <Choices label="Margin stress" value={shock} options={[0.5,1,2,3,5]} suffix=" pp" change={setShock}/>
+   <StageTwoControl gate={stage}/>
    <button onClick={reset}>Clear tests</button><button onClick={reload}>{error?'Retry evidence':'Refresh evidence'}</button>
   </div>
-  {error?<p role="alert">Could not match the two sources. Retry to check the selected market.</p>:!data?<p role="status">Matching announcements with reported periods…</p>:<>
+  {error?<p role="alert">Could not match the two sources. Retry to check the selected market.</p>:stage.loading?<p role="status">Checking Stage 2…</p>:!data?<p role="status">Matching announcements with reported periods…</p>:<>
    <small>Company events · {data.events.from} to {data.events.to} · Results book · {data.book.builtAt} · Independent of the filters below. {data.book.unread?.length?'Partial results coverage.':''}</small>
    <div className="td-controls">{Object.entries(filters).map(([label,f])=><button key={label} aria-pressed={filter===label} onClick={()=>{choose(label);select('');more(10)}}>{label} · {matches.filter(f).length}</button>)}</div>
    {item&&x?<><strong>{x.ticker} · {x.eventDate||'Event date unknown'} · {x.headline}</strong>
@@ -98,7 +104,7 @@ function Checks({initial}:{initial:string}){
      <a href={'/command-center?market='+market+'&symbol='+encodeURIComponent(x.ticker)}>Command Center</a>
     </div>
     <div className="td-scroll"><table><thead><tr><th>Company</th><th>Event date</th><th>Type</th><th>Latest result</th><th>Timing</th><th>Operating YoY at −{shock} pp</th></tr></thead>
-    <tbody>{list.slice(0,limit).map(e=><tr key={e.key}><td><button aria-pressed={e.key===item.key} onClick={()=>select(e.key)}>{e.report.ticker}</button></td><td>{e.report.eventDate||'—'}</td><td>{e.report.kind}</td><td>{e.r?.q||'—'}</td><td>{e.r?e.date:'No result'}</td><td>{fmt(e.bridge?.stressed)}</td></tr>)}</tbody></table></div>
+    <tbody>{list.slice(0,limit).map(e=><tr key={e.key}><td><button aria-pressed={e.key===item.key} onClick={()=>select(e.key)}>{e.report.ticker}</button> <AdrBadge label exchange={venues.get(e.report.ticker.toUpperCase())} ticker={e.report.ticker} market={market}/></td><td>{e.report.eventDate||'—'}</td><td>{e.report.kind}</td><td>{e.r?.q||'—'}</td><td>{e.r?e.date:'No result'}</td><td>{fmt(e.bridge?.stressed)}</td></tr>)}</tbody></table></div>
     {list.length>limit&&<button onClick={()=>more(limit+20)}>Show more events</button>}
    </>:<p role="status">No events match this scope. Try a wider event window or clear the tests.</p>}
    <small>Timing uses the event date and standard April–March Indian fiscal quarters. Verify nonstandard years and US fiscal dates. Timing does not establish causality. Operating growth ≈ (1 + sales growth) × stressed margin / year-ago margin − 1. Fragile economics means no operating growth under stress or a guidance cut.</small>

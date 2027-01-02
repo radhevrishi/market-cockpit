@@ -1,4 +1,5 @@
 // A market snapshot is shared by all selected scanners. No storage, fetches or timers here.
+import {adrReading,type AdrReading} from '../screener/adr-snapshot';
 import { itemKey, type WlItem } from '../chart-watchlist';
 import { IN_TICKER_RE, US_TICKER_RE } from '../chart-math';
 import { usExchangeOf } from '../watchlist-book-sync';
@@ -28,7 +29,7 @@ import { CC_SCREENS, DEFAULT_LAYOUT, DEFAULT_SUPPORT, firstPassing, inCapBand, l
 
 type Source = { id:string; name:string };
 export type ScanChoice = Source & { include:boolean };
-export type ScanItem = WlItem & { screens:Source[]; n?:string; px?:number|null; chg?:number|null; sec?:string|null };
+export type ScanItem = WlItem & { screens:Source[]; n?:string; px?:number|null; chg?:number|null; adr?:AdrReading; sec?:string|null };
 export type ScanList = Source & { market:CcMarket; items:ScanItem[]; pending?:boolean; error?:string };
 export interface ScanInput {
   rows:readonly ScreenRow[]|null; builtAt:string|null; now:Date;
@@ -103,14 +104,14 @@ function listing(m:CcMarket,raw:string,exch?:readonly string[]|null):WlItem|null
   return {m,t,...(bse?{x:'BSE'}:{})};
 }
 
-function itemsFor(m:CcMarket,source:Source,rows:readonly ScreenRow[],warn:(message:string)=>void,ignored?:ReadonlySet<string>) {
+function itemsFor(m:CcMarket,source:Source,rows:readonly ScreenRow[],warn:(message:string)=>void,session:string,ignored?:ReadonlySet<string>) {
   const unique = new Map<string,ScanItem>();
   for (const row of rows) {
     const item=listing(m,row.t,row.exch);
     if (!item) { warn('Some matches have no valid market symbol'); continue; }
     const key=itemKey(item);
     if (!unique.has(key) && !ignored?.has(item.t) && !ignored?.has(key)) {
-      unique.set(key,{...item,n:row.n,px:row.px,chg:row.chg,sec:row.sec,screens:[source]});
+      unique.set(key,{...item,n:row.n,px:row.px,chg:row.chg,...(item.x!=='BSE'?{adr:adrReading(row,m,session)}:{}),sec:row.sec,screens:[source]});
     }
   }
   return [...unique.values()];
@@ -180,7 +181,7 @@ function scanEngine(m:CcMarket,input:ScanInput) {
       if(reason) warn(reason); else list.pending=true;
     };
     const finish=(stocks:readonly ScreenRow[])=>{
-      list.items=itemsFor(m,{id,name},stocks,warn,input.ignored);
+      list.items=itemsFor(m,{id,name},stocks,warn,session,input.ignored);
       return list;
     };
     if (input.failures?.[id]) warn(input.failures[id]);

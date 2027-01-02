@@ -51,7 +51,7 @@ export function GuUniverseBrowser({ held, onFull }: { held: string[]; onFull?: (
   const heldSet = useMemo(() => heldKeySet(held), [held]);   // zzz1119 (G08): market-qualified
   // zzz1120 (G09) — a company search over the full universe (name or ticker); the count line says exactly how many are displayed
   const [q, setQ] = useState('');
-  const listKey=JSON.stringify([scope,metric,view,q,levels.active]);
+  const listKey=JSON.stringify([scope,metric,view,q,levels.filterKey]);
   const [expandedKey, setExpandedKey] = useState<string|null>(null);
   const list = useMemo(() => {
     const all = sortUniverse(filterUniverse(data?.records || [], scope, metric, (t, m) => heldSet.has(bookKey(m, t))));
@@ -95,9 +95,9 @@ export function GuUniverseBrowser({ held, onFull }: { held: string[]; onFull?: (
       )}
       {data && (
         <>
-          {levels.active&&<div role="status" style={{fontSize:12,color:R.dim}}>{priceState || 'Only confirmed price matches are shown.'}</div>}
+          {levels.active&&<div role="status" style={{fontSize:12,color:R.dim}}>{priceState || 'Only confirmed trend matches are shown.'}</div>}
           <details open={!levels.active}>
-            <summary style={{cursor:'pointer',fontSize:12,color:R.dim}}>Coverage before price and company filters</summary>
+            <summary style={{cursor:'pointer',fontSize:12,color:R.dim}}>Coverage before trend and company filters</summary>
           {universeNoticeLine(data.summary) && <div style={{ fontSize: 12, color: R.dim }}>{universeNoticeLine(data.summary)}</div>}
           {viewCountsLine(data.viewCounts) && <div style={{ fontSize: 12, color: R.dim }}>{viewCountsLine(data.viewCounts)}</div>}
           {view === 'review' && reasonCountsLine(data.summary?.reviewReasonCounts) && <div style={{ fontSize: 12, color: R.dim }}><b>Reasons:</b> {reasonCountsLine(data.summary?.reviewReasonCounts)}</div>}

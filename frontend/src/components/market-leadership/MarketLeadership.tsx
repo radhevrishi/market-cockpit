@@ -1,4 +1,5 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 import { DecisionStrip } from '@/components/research/DecisionStrip';
 import { useResearchRefresh } from '@/components/research/useResearchRefresh';
 import { changeLabel,riskFocus } from '@/lib/rotation-decisions';
@@ -320,7 +321,7 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
 
   const memberThemes=useMemo(()=>{const map=new Map<string,string[]>();for(const t of perf.d?.themes??[])for(const mm of t.members){const k=mm.t.trim().toUpperCase(),a=map.get(k)??[];a.push(t.name);map.set(k,a)}return map},[perf.d]);
   const reviewRows=useMemo(()=>stockReview(p?.leaders??[],p?.emerging??[],held,memberThemes),[p,held,memberThemes]);
-  const gate=useTrendGate(sel==='india'?'IN':'US');
+  const gate=useTrendGate(sel==='india'?'IN':'US','rotation');
   const eligibleLeaders=reviewRows.filter(l=>gate.pass(l.t));
   const filteredLeaders=filterStockReview(eligibleLeaders,leaderFilter,leaderQuery,leaderSort);
   const leadersShown=showAllLeaders?filteredLeaders:filteredLeaders.slice(0,20);
@@ -503,7 +504,7 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
             <Stat label="Holdings not assessed here" value={reviewRows.filter(r=>r.state==='UNASSESSED').length} c={T.dim}/>
           </div>
           <TrendControl gate={gate} symbols={reviewRows.map(l=>l.t)}/>
-          <DecisionStrip title="Leadership checks" scope={filteredLeaders.length+' shown · '+reviewRows.filter(l=>l.held&&!gate.pass(l.t)).length+' holdings hidden by EMA'}
+          <DecisionStrip title="Leadership checks" scope={filteredLeaders.length+' shown · '+reviewRows.filter(l=>l.held&&!gate.pass(l.t)).length+' holdings hidden by trend filters'}
             cards={filteredLeaders.slice(0,3).map(l=>({name:l.t,label:(l.held?'Held · ':'')+label(l.state),numbers:'RS '+(l.rs??'—')+' · 1M vs market '+changeLabel(l.relM1)+' · vs 50D '+fmtP(l.vs50),
             check:l.why,risk:['UNDER_PRESSURE','BROKEN'].includes(l.state),
             onClick:()=>{const el=document.getElementById('ml-stock-'+l.t);el?.querySelector('details')?.setAttribute('open','');el?.scrollIntoView({block:'center'});}}))}
@@ -521,7 +522,7 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
             <table style={{width:'100%',minWidth:850,borderCollapse:'collapse',fontSize:12.5}}>
               <thead><tr style={{textAlign:'right',color:T.faint,fontSize:11}}>{['Company / theme','Status','Run-up','Off high','vs 50DMA','vs 200DMA','RS','vs market 1M'].map((h,i)=><th key={h} style={{padding:8,textAlign:i<2?'left':'right'}}>{h}</th>)}</tr></thead>
               <tbody>{leadersShown.map(l=><tr key={l.t} id={'ml-stock-'+l.t} style={{borderTop:'1px solid '+T.border,textAlign:'right',fontVariantNumeric:'tabular-nums'}}>
-                <td style={{textAlign:'left',padding:8,maxWidth:280,overflowWrap:'anywhere'}}><Link href={'/charts?ticker='+encodeURIComponent(l.t)+'&market='+MK[sel].code} style={{color:T.text,fontWeight:800}}>{l.t}</Link><HeldDot on={l.held}/><div style={{color:T.dim}}>{l.n!==l.t?l.n:''}{l.listedMonths?' · listed '+l.listedMonths+'m ago':''}</div><small style={{color:T.faint}}>{[l.ind,...l.themes.slice(0,2)].filter(Boolean).join(' · ')}</small></td>
+                <td style={{textAlign:'left',padding:8,maxWidth:280,overflowWrap:'anywhere'}}><Link href={'/charts?ticker='+encodeURIComponent(l.t)+'&market='+MK[sel].code} style={{color:T.text,fontWeight:800}}>{l.t}</Link><HeldDot on={l.held}/> <AdrBadge ticker={l.t} market={sel==="india"?"IN":"US"}/><div style={{color:T.dim}}>{l.n!==l.t?l.n:''}{l.listedMonths?' · listed '+l.listedMonths+'m ago':''}</div><small style={{color:T.faint}}>{[l.ind,...l.themes.slice(0,2)].filter(Boolean).join(' · ')}</small></td>
                 <td style={{textAlign:'left',padding:8,maxWidth:230}}><b style={{color:tone(l.state)}}>{label(l.state)}</b><details style={{fontSize:11,color:T.dim,marginTop:3}}><summary style={{cursor:'pointer'}}>Evidence</summary>{l.why}{l.stage!==null?' · weekly Stage '+l.stage:''}</details></td>
                 <td>{l.runUp==null?'—':fmtP(l.runUp)}</td><td>{l.dd==null?'—':fmtP(-l.dd)}</td><td>{fmtP(l.vs50)}</td><td>{fmtP(l.vs200)}</td><td>{l.rs??'—'}</td><td>{pts(l.relM1)}</td>
               </tr>)}</tbody>

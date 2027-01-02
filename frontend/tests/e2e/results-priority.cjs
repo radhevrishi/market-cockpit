@@ -10,7 +10,7 @@ const mocks={
  'cb-decisions':"export const cbMarkReader=()=>t=>({mark:['X0','X1'].includes(t)?'rejected':null})",
  'use-kept':'export {useState as state} from "react";import {useState} from "react"; export const useKept=(_,x)=>useState(x)',
  'review-fetch':'export const reviewGet=async()=>new Response(JSON.stringify(window.payload))',
- 'Transformations':'export const useTrendGate=()=>({pass:t=>t!==window.excluded}),TrendControl=()=>null,Transformations=()=>null',
+ 'Transformations':'export const useTrendGate=()=>({stage:{enabled:false},pass:t=>t!==window.excluded}),TrendControl=()=>null,Transformations=()=>null',
  'CallLink':'export default ()=>null',
  'EntryPlan':'export default ()=>null',
 };

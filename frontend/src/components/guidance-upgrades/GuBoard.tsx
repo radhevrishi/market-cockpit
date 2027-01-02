@@ -1,4 +1,5 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { R } from './gu-tokens';
 import { GuidanceCoverage } from './GuidanceCoverage';
@@ -173,12 +174,12 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
   const {packs,rows:all,err,busy,read,checkedAt}=useBoard();
   const [baseView,setView]=useState(startView);
   const levels=useGuidanceLevels();
-  const view=useMemo(()=>({...baseView,f:{...baseView.f,levels:levels.active}}),[baseView,levels.active]);
+  const view=useMemo(()=>({...baseView,f:{...baseView.f,levels:levels.priceActive,stage2:levels.stageActive}}),[baseView,levels.priceActive,levels.stageActive]);
   const {f,by,asc,visible}=view;
 
   const [cur,setCur]=useState(-1), [page,setPage]=useState(0), [open,setOpen]=useState<string|null>(null);
-  const [previousLevel,setPreviousLevel]=useState(levels.active);
-  if(previousLevel!==levels.active){setPreviousLevel(levels.active);setPage(0);setCur(-1);setOpen(null);}
+  const [previousLevel,setPreviousLevel]=useState(levels.filterKey);
+  if(previousLevel!==levels.filterKey){setPreviousLevel(levels.filterKey);setPage(0);setCur(-1);setOpen(null);}
   const [seenAt,setSeenAt]=useState<string|null>(null), [watch,setWatch]=useState(new Set<string>());
   const [saved,setSaved]=useState<Saved[]>([]), [name,setName]=useState(''), [panel,setPanel]=useState<'screens'|'columns'|null>(null);
   const [expanded,expand]=useState(false);
@@ -214,9 +215,11 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
   useEffect(()=>{onAllSizes(f.cap==='ALL');},[f.cap,onAllSizes]);
 
   const set=(v:BoardView)=>{
-    const enabled=v.f.levels??levels.active;
-    v={...v,f:{...v.f,levels:enabled}};
-    if(enabled!==levels.active)levels.setEnabled(enabled);
+    const enabled=v.f.levels??levels.priceActive;
+    const weekly=v.f.stage2??levels.stageActive;
+    v={...v,f:{...v.f,levels:enabled,stage2:weekly}};
+    if(weekly!==levels.stageActive)levels.setStage(weekly);
+    if(enabled!==levels.priceActive)levels.setEnabled(enabled);
     setView(v);setPage(0);setCur(-1);setNotice('');setFallback('');
     scroller.current?.scrollTo(0,0);
     try{
@@ -261,7 +264,7 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
     const scores=matches.map(upgradeScore).filter(isNum);
     return scores.length?Math.max(...scores):null;
   },[f,eligible,scope,heldSet,watch,seenAt,now,danger]);
-  const lookup={...GB_DEFAULT,levels:false,market:f.market,days:f.days,kind:'ALL' as const,q:f.q};
+  const lookup={...GB_DEFAULT,levels:false,stage2:false,market:f.market,days:f.days,kind:'ALL' as const,q:f.q};
   const emptySearch=rows.length===0&&!!f.q.trim();
   const hidden=emptySearch?filterRows(all,lookup,{held:heldSet,watch,seenAt,now,danger}).length:0;
   const searched=levels.active&&f.q.trim()?all.filter(r=>(f.market==='ALL'||r.m===f.market)&&r.t===f.q.trim().toUpperCase())
@@ -312,7 +315,7 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
         <button type="button" className={styles.link} onClick={()=>filter({min:0})}>Clear score filter</button>
       </>}
     </div>}
-    {levels.active&&!levels.loading&&<div style={{fontSize:12,color:R.dim}}>{eligible.filter(r=>f.market==='ALL'||r.m===f.market).length} of {all.filter(r=>f.market==='ALL'||r.m===f.market).length} disclosures pass the price filter before list filters. <button type="button" className={styles.link} onClick={()=>levels.setEnabled(false)}>Include all price levels</button></div>}
+    {levels.active&&!levels.loading&&<div style={{fontSize:12,color:R.dim}}>{eligible.filter(r=>f.market==='ALL'||r.m===f.market).length} of {all.filter(r=>f.market==='ALL'||r.m===f.market).length} disclosures pass the trend filters before list filters. <button type="button" className={styles.link} onClick={levels.clearTrend}>Clear trend filters</button></div>}
     <dl className={styles.stats} aria-label="Active upgrade statistics">
       <div><dt>Active upgrades</dt><dd>{summary.total}</dd><small>{summary.companies} {summary.companies===1?'company':'companies'}</small></div>
       <div><dt>Last 7 days</dt><dd>{summary.recent}</dd><small>By announcement</small></div>
@@ -413,13 +416,13 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
     </p>
     {searched.map(r=><div key={r.m} role="status" style={{fontSize:13,overflowWrap:'anywhere'}}>
       <strong>{r.t} · {r.m}</strong> · {levels.explain(r.m,r.t)}
-      {!levels.loading&&!levels.pass(r.m,r.t)&&<> · Hidden by price filter. <button className={styles.link} type="button" onClick={()=>levels.setEnabled(false)}>Show without price filter</button></>}
+      {!levels.loading&&!levels.pass(r.m,r.t)&&<> · Hidden by {levels.stageActive?'trend filters':'price filter'}. <button className={styles.link} type="button" onClick={levels.clearTrend}>Show without {levels.stageActive?'trend filters':'price filter'}</button></>}
     </div>)}
     {emptySearch&&f.market!=='US'&&<GbFilings levels={levels} query={f.q} emptySearch/>}
     {!shown.length?<div className={styles.empty}>
-      {hidden>0?<>{hidden} {hidden===1?'record matches':'records match'} the search before list and price filters.{' '}
+      {hidden>0?<>{hidden} {hidden===1?'record matches':'records match'} the search before list and trend filters.{' '}
         <button type="button" className={styles.link} onClick={()=>set({...view,f:lookup})}>Search all guidance in this market and period</button>
-      </>:levels.loading?'Checking closing prices…':levels.failed.length?'Some price levels are unavailable. Retry or clear this option.':busy?'Checking remaining markets…':f.watch&&!watch.size?'No site or chart watchlist found on this device.':!all.length?'No disclosures found in the current snapshot.':'No guidance matches this combination.'}
+      </>:levels.loading?'Checking trend filters…':levels.failed.length?'Some trend data is unavailable. Retry or clear the relevant filter.':busy?'Checking remaining markets…':f.watch&&!watch.size?'No site or chart watchlist found on this device.':!all.length?'No disclosures found in the current snapshot.':'No guidance matches this combination.'}
       {' '}<button type="button" className={styles.link} onClick={()=>set({...startView,visible})}>Clear filters</button>
     </div>:<div ref={scroller} className={styles.table} tabIndex={0} onKeyDown={move} aria-label="Guidance board" role="region">
       <table className="gub-main"><thead><tr>{visibleKeys.map(k=><th key={k} title={tips[k]} aria-sort={by===k?(asc?'ascending':'descending'):undefined}>
@@ -434,7 +437,7 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
           <td title={[r.n,r.sec,cap,r.research?.risks?.[0]].filter(Boolean).join(' · ')}>
             <span className={styles.ticker}>{r.t}</span><span className={styles.muted}>{r.m}</span>
             {' '}<span className={styles.marker} style={{color:r.newer||r.research?.expired?R.dim:KIND_TONE[r.k]}}>{KIND_WORD[r.k]}{r.newer?' · Superseded':r.research?.expired?' · Expired':''}</span>
-            <small className={styles.ellipsis}>{r.n}</small>
+            <small className={styles.ellipsis}>{r.n}</small> <AdrBadge label ticker={r.t} market={r.m}/>
             {levels.active&&<LevelMatch levels={levels} m={r.m} t={r.t}/>}
             <small className={styles.metric}>{metric}{r.ch.length>1?' +'+(r.ch.length-1):''}</small>
             {line&&f.rate&&line!==c&&line.d!=null&&<small className={styles.reason}>Matched · {line.name} {line.per} {RATE_FLOORS[f.rate].margin?sgn(line.d*100,' bp',0):sgn(line.d,' pp',2)}</small>}

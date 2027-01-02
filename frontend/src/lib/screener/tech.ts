@@ -13,6 +13,8 @@
 //   • change 1W = against the close of the last day of the previous calendar week (Mon–Sun week);
 //   • average volume n days = mean of the last n daily volumes (today included); volume 1W = this calendar week's volume so far.
 
+import { adrPctOf } from '../adr';
+export { adrPctOf };
 import { atrLast } from '../atr';
 import { marketDate, phaseAt, sessionCloseUtc } from '../exchange-calendar';
 
@@ -132,13 +134,6 @@ export function atrPctOf(h: readonly number[], l: readonly number[], c: readonly
   const last = c[len - 1];
   return Number.isFinite(atr) && last > 0 ? (atr / last) * 100 : null;
 }
-export function adrPctOf(h: readonly number[], l: readonly number[], n = 20): number | null {
-  if (h.length < n) return null;
-  let s = 0;
-  for (let i = h.length - n; i < h.length; i++) { if (!(l[i] > 0)) return null; s += h[i] / l[i] - 1; }
-  return (s / n) * 100;
-}
-
 /** Index of the last bar dated on or before `iso` (bars are oldest first), or -1. */
 function lastOnOrBefore(d: readonly string[], iso: string): number {
   let lo = 0, hi = d.length - 1, ans = -1;
@@ -195,7 +190,7 @@ export function techFigures(b: DailyBars): TechFigures {
   out.sma21 = pf(smaOf(c, 21)); out.sma50 = pf(smaOf(c, 50)); out.sma100 = pf(smaOf(c, 100)); out.sma150 = pf(smaOf(c, 150)); out.sma200 = pf(smaOf(c, 200));
   out.ema10 = pf(emaOf(c, 10)); out.ema21 = pf(emaOf(c, 21)); out.ema50 = pf(emaOf(c, 50)); out.ema200 = c.length >= 200 ? pf(emaOf(c, 200)) : null;
   out.rsi = rr(rsiOf(c)); out.rsiW = rr(rsiOf(periodCloses(b.d, c, 'W'))); out.rsiM = rr(rsiOf(periodCloses(b.d, c, 'M')));
-  out.atrP = rr(atrPctOf(b.h, b.l, c)); out.adrP = rr(adrPctOf(b.h, b.l));
+  out.atrP = rr(atrPctOf(b.h, b.l, c)); out.adrP = b.h.length===n ? rr(adrPctOf(b.h, b.l)) : null;
   out.chgOpen = b.o[n - 1] > 0 ? r2((last / b.o[n - 1] - 1) * 100) : null;
   const ws = weekStart(today);
   const prevWeekEnd = lastOnOrBefore(b.d, isoShift(ws, 1));

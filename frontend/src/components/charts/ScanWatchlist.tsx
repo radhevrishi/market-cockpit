@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { itemKey, type WlItem } from '@/lib/chart-watchlist';
+import {AdrValue} from '@/components/AdrBadge';
+import {useStageTwo, StageTwoControl, type StageGate} from '@/components/StageTwoFilter';
+import { itemKey, copySymbolText, type WlItem } from '@/lib/chart-watchlist';
 import type { ScanItem } from '@/lib/command-center/watchlist-scans';
 import { useWatchlistScans } from '@/components/command-center/useWatchlistScans';
 import { scanStyles } from './scan-watchlist-css';
@@ -9,6 +11,7 @@ import { scanStyles } from './scan-watchlist-css';
 type Market = 'IN' | 'US' | 'ALL';
 type Sort = 'matches' | 'name' | 'change';
 type Props = {
+  stage?: StageGate; embedded?: boolean;
   onPick: (item: WlItem, rows: WlItem[], selection: string[]) => void;
   onClose: () => void;
   wide?: boolean;
@@ -36,7 +39,10 @@ const visible = (el: Element) => el.getClientRects().length > 0 && getComputedSt
 
 // Separate from both saved watchlist stores. Even a very broad scan browses only
 // the supplied snapshot. Opening a chart preserves the full filtered order.
-export default function ScanWatchlist({ onPick, onClose, wide = false, currentKey, initial, onAdd, isSaved, isSaving, canAdd = true }: Props) {
+export default function ScanWatchlist({ onPick, onClose, wide = false, currentKey, initial, onAdd, isSaved, isSaving, canAdd = true, stage:provided, embedded }: Props) {
+  const localStage=useStageTwo('ALL',provided?'':'charts-watchlist');
+  const stage=provided??localStage;
+  const [copied,setCopied]=useState('');
   const [selection, select] = useState(() => firstSelection(initial));
   const [market, setMarket] = useState<Market>('ALL');
   const [draft, setDraft] = useState<string[] | null>(null);
@@ -57,7 +63,7 @@ export default function ScanWatchlist({ onPick, onClose, wide = false, currentKe
   const matching = useMemo(() => {
     const term = query.trim().toLowerCase();
     return items.filter(it =>
-      (market === 'ALL' || market === it.m) &&
+      (market === 'ALL' || market === it.m) && stage.pass(it.t,it.m,it.x) &&
       (!overlap || it.screens.length > 1) &&
       (!term || [it.t, it.n, it.sec].some(x => x?.toLowerCase().includes(term)))
     ).sort((a, b) => {
@@ -68,7 +74,8 @@ export default function ScanWatchlist({ onPick, onClose, wide = false, currentKe
       }
       return byName(a, b);
     });
-  }, [items, market, overlap, query, sort]);
+  }, [items, market, overlap, query, sort, stage]);
+  const symbols=stage.enabled?matching.map(copySymbolText).join(','):'';
   const pages = Math.ceil(matching.length / size);
   const shown = Math.max(0, Math.min(page, pages - 1));
   const pageItems = matching.slice(shown * size, (shown + 1) * size);
@@ -148,7 +155,7 @@ export default function ScanWatchlist({ onPick, onClose, wide = false, currentKe
     return () => window.removeEventListener('keydown', keyboard);
   }, [wide, draft, currentIndex, matching, onPick, selection]);
 
-  const filters = !!(query || overlap || market !== 'ALL');
+  const filters = !!(stage.enabled || query || overlap || market !== 'ALL');
   return <section className={'wlscan' + (wide ? ' wlscan-wide' : ' wlscan-compact')} aria-label="Command Center watchlist" data-testid="scan-watchlist" ref={main}>
     <style>{scanStyles}</style>
     <div className="wlscan-tools">
@@ -198,6 +205,7 @@ export default function ScanWatchlist({ onPick, onClose, wide = false, currentKe
         )}</div>
         <label title="Only stocks matching at least two selected screens"><input type="checkbox" checked={overlap} disabled={individual} onChange={e => {setOverlap(e.target.checked);movePage(0);}}/>2+ screens</label>
       </div>
+      {!embedded&&<StageTwoControl gate={stage}/>}
       <div className="wlscan-line wlscan-filters">
         <input type="search" aria-label="Search screened stocks" placeholder={wide ? 'Symbol, company or sector' : 'Find stocks'} value={query} onChange={e => {search(e.target.value);movePage(0);}}/>
         <select aria-label="Sort screened stocks" value={sort} onChange={e => {setSort(e.target.value as Sort);movePage(0);}}>
@@ -208,23 +216,27 @@ export default function ScanWatchlist({ onPick, onClose, wide = false, currentKe
       </div>
     </div>
     <div className="wlscan-info">
-      <span role="status">{loading ? (items.length ? 'Updating…' : 'Loading screens…') :
+      <span role="status">{stage.loading?'Checking weekly stage…':loading ? (items.length ? 'Updating…' : 'Loading screens…') :
         <><b>{matching.length.toLocaleString()} {matching.length === 1 ? 'stock' : 'stocks'}</b>{errors.length > 0 && items.length > 0 && ' · partial results'}</>}</span>
       <button type="button" className="wlscan-text" disabled={loading} onClick={refresh}>{errors.length ? 'Retry' : 'Refresh'}</button>
+      {symbols&&<button type="button" className="wlscan-text" onClick={async()=>{
+        try{await navigator.clipboard.writeText(symbols);setCopied(symbols);}
+        catch{window.prompt('Copy these symbols',symbols);}
+      }}>{copied===symbols?'Copied':'Copy matches'}</button>}
       {wide && !!matching.length && <button type="button" className="wlscan-primary" data-testid="scan-open-charts" onClick={() => pick(matching[0])}>Browse in Charts</button>}
     </div>
     {!!asOf.length && <div className="wlscan-note">Snapshot · {asOf.join(' · ')}</div>}
     {!!errors.length && <div className="wlscan-alert" role="alert">
       {errors[0]}{errors.length > 1 && <details><summary>{errors.length - 1} more</summary>{errors.slice(1).map((text,i) => <div key={i}>{text}</div>)}</details>}
     </div>}
-    {!loading && !matching.length && <div className="wlscan-empty">
+    {!loading && !stage.loading && !matching.length && <div className="wlscan-empty">
       {errors.length && !items.length ? 'Results unavailable. Retry or choose another screen.' :
         emptyFavorites ? <>Star a screen in <a href="/command-center">Command Center ↗</a> or choose <button type="button" className="wlscan-text" onClick={() => choose(['all'])}>All screens</button>.</> :
-        filters ? <>No stocks match these filters. <button type="button" className="wlscan-text" onClick={() => {search('');setMarket('ALL');setOverlap(false);movePage(0);}}>Reset filters</button></> :
+        filters ? <>No stocks match these filters. <button type="button" className="wlscan-text" onClick={() => {search('');setMarket('ALL');setOverlap(false);if(stage.enabled)stage.toggle();movePage(0);}}>Reset filters</button></> :
         'No stocks meet this screen in the latest snapshot.'}
     </div>}
     {wide && !!matching.length && <div className="wlscan-columns" aria-hidden="true">
-      <span>Company <span>Price · day change</span></span><span>Matching screens</span><span>My Watchlist</span>
+      <span>Company <span>Price · day change · ADR</span></span><span>Matching screens</span><span>My Watchlist</span>
     </div>}
     <div ref={body} className="wlscan-body">
       {pageItems.map((it,i) => {
@@ -233,7 +245,7 @@ export default function ScanWatchlist({ onPick, onClose, wide = false, currentKe
           <button type="button" data-open-scan-key={key} className="wlscan-open" onClick={() => pick(it)} onKeyDown={e => keyOnRow(e,shown*size+i)}
             aria-label={'Open '+it.t+' '+it.m+' in Charts'}>
             <span className="wlscan-name"><strong>{it.t}</strong><small>{it.x==='BSE' ? 'BSE' : it.m}</small>{it.n && it.n !== it.t && <span>{it.n}</span>}</span>
-            <span className="wlscan-numbers"><b>{price(it)}</b><span data-direction={finite(it.chg) && it.chg !== 0 ? it.chg > 0 ? 'up' : 'down' : undefined}>{pct(it.chg)}</span></span>
+            <span className="wlscan-numbers"><b>{price(it)}</b><span data-direction={finite(it.chg) && it.chg !== 0 ? it.chg > 0 ? 'up' : 'down' : undefined}>{pct(it.chg)}</span><small style={{color:'var(--mc-text-2)'}}><AdrValue value={it.adr?.value} date={it.adr?.date} status={it.adr?.status} label/></small></span>
           </button>
           <div className="wlscan-sources">
             <ScreenSources screens={it.screens}/>

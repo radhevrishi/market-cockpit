@@ -1,4 +1,5 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 import { DecisionStrip } from '@/components/research/DecisionStrip';
 import { useResearchRefresh } from '@/components/research/useResearchRefresh';
 import { companyFocus, focusRows } from '@/lib/research-decisions';
@@ -12,13 +13,13 @@ import { useAskScope } from '@/components/useAskScope';
 // plus an AI second opinion on request). Filled automatically from the daily research; no AI runs on page load.
 // ═══════════════════════════════════════════════════════════════════════════
 import { useBusinessSelection, Coverage } from '@/components/BusinessSelection';
-import { eventHistory, evidenceLabel, selectCompanies } from '@/lib/change-investigation';
+import { eventHistory, evidenceLabel, selectCompanies, trendListing } from '@/lib/change-investigation';
 import CompanyChangesPanel from '@/components/transformational/CompanyChangesPanel';
 import { materiality, sinceSummary, validDay, type CompanyChanges } from '@/lib/transformational/company-changes';
 import { reviewGet } from '@/lib/review-fetch';
 import Materiality from '@/components/transformational/Materiality';
 import { developments, verifiedReport } from '@/lib/transformational/investigation';
-import { openChartList } from '@/lib/command-center/chart-list';
+import { chartVenues, openChartList } from '@/lib/command-center/chart-list';
 import { PhoneFold } from '@/components/PhoneFold';   // zzz1438
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BoardTrack } from '@/lib/transformational/track';
@@ -61,6 +62,7 @@ interface Group { key: string; market: 'IN' | 'US'; ticker: string; company: str
 
 export default function TransformationalGainersPage() {
   const scope = useBusinessSelection();
+  const venues=useMemo(()=>chartVenues(scope??undefined),[scope]);
   const version = useRef(0);
   const controller=useRef<AbortController|null>(null);
   const [materialOnly,setMaterialOnly]=useState(false);
@@ -69,15 +71,8 @@ export default function TransformationalGainersPage() {
   const data = useMemo(() => {
     if (!raw || !scope) return raw;
     const items = selectCompanies(raw.items,scope);
-    const themes = raw.themes.flatMap(t=>{
-      const matches = items.filter(x=>x.theme===t.theme);
-      const tickers = [...new Set(matches.map(x=>x.ticker))];
-      const dates = matches.map(x=>x.sessionDate).sort();
-      return matches.length ? [{...t,companies:tickers.length,events:matches.length,tickers,firstSeen:dates[0],lastSeen:dates[dates.length-1]}] : [];
-    });
-    return {...raw, items, themes, needsCheck:selectCompanies(raw.needsCheck || [],scope),
-      rejected:selectCompanies(raw.rejected || [],scope),track:null,
-      verifiedCount:items.filter(verifiedReport).length};
+    return {...raw, items, needsCheck:selectCompanies(raw.needsCheck || [],scope),
+      rejected:selectCompanies(raw.rejected || [],scope),track:null};
   }, [scope,raw]);
   const [verBusy, setVerBusy] = useState<string | null>(null);   // zzz1233
   const [showRej, setShowRej] = useState(false);
@@ -165,10 +160,13 @@ export default function TransformationalGainersPage() {
     const sc = (r: { na?: unknown; score?: number } | undefined) => (r && !r.na && typeof r.score === 'number' ? r.score : null);
     return { isNew: (k) => newSet.has(k), isTurnaround: (id) => taById.has(id), pgel: (k) => sc(data?.pgel?.[k] as any), cupid: (k) => sc(data?.cupid?.[k] as any) };
   }, [data, newSet, taById]);
-  const indiaGate = useTrendGate('IN');
-  const usGate = useTrendGate('US');
+  const indiaGate = useTrendGate('IN','business-change');
+  const usGate = useTrendGate('US','business-change');
   const passesTrend = useCallback((x:{market:string,ticker:string})=>
-    (x.market==='IN' ? indiaGate.pass : usGate.pass)(x.ticker), [indiaGate.pass, usGate.pass]);
+    (x.market==='IN'||x.market==='US')&&(x.market==='IN' ? indiaGate.pass : usGate.pass)(trendListing(x.ticker,venues,indiaGate.stage?.enabled)), [indiaGate.pass, usGate.pass,venues,indiaGate.stage?.enabled]);
+  const trendAndMarket = useCallback((x:TgItem)=> (mkt==='ALL'||mkt===x.market)&&passesTrend(x),[passesTrend,mkt]);
+  const pendingRows = useMemo(()=>(data?.needsCheck??[]).filter(trendAndMarket),[data,trendAndMarket]);
+  const rejectedRows = useMemo(()=>(data?.rejected??[]).filter(trendAndMarket),[data,trendAndMarket]);
   const filtered = useMemo(() => (data?.items || []).filter((x) => passesTrend(x) && tgKeeps(x, F, aux)), [data, F, aux, passesTrend]);
 
   // Keep later adverse updates visible even if a strength or theme filter hid the update.
@@ -306,7 +304,10 @@ export default function TransformationalGainersPage() {
       if (!g) {
         const item = data?.items.find(x=>tgKey(x)===key);
         if (!item || passesTrend(item)) return [];
-        const trend = (item.market==='IN'?indiaGate:usGate).state(item.ticker);
+        const gate = item.market==='IN'?indiaGate:usGate;
+        if(gate.stage?.enabled&&!gate.stage.pass(item.ticker,item.market,venues.get(item.ticker)??undefined))
+          return [{label:'Stage 2 only',ok:false,detail:gate.stage.state(item.ticker,item.market,venues.get(item.ticker)??undefined)==='unknown'?'Stage unavailable':'Outside Stage 2'}];
+        const trend = gate.state(item.ticker);
         return [{label:'Above 200 EMA',ok:false,detail:trend==='unknown'?'Price or EMA unverified':'Price at or below 200 EMA'}];
       }
       const r = rejOf(g), e = entryOf(g);
@@ -322,7 +323,23 @@ export default function TransformationalGainersPage() {
   const watchGroup = (g: Group, on: boolean) => setCbMark(g.ticker, g.market, on ? 'watchlist' : null, { company: g.company });
   const rejectGroup = (g: Group, on: boolean) => setCbMark(g.ticker, g.market, on ? 'rejected' : null, { company: g.company });
 
-  const themes = useMemo(() => (data?.themes || []).filter((t) => mkt === 'ALL' || (data?.items || []).some((x) => x.theme === t.theme && x.market === mkt)), [data, mkt]);
+  const eligibleEvents=useMemo(()=>(data?.items??[]).filter(trendAndMarket),[data,trendAndMarket]);
+  const checkedReports=useMemo(()=>eligibleEvents.filter(verifiedReport).length,[eligibleEvents]);
+  const themes = useMemo(() => {
+    const byTheme=new Map<string,TgItem[]>();
+    for(const x of eligibleEvents){
+      const matches=byTheme.get(x.theme);
+      if(matches)matches.push(x);
+      else byTheme.set(x.theme,[x]);
+    }
+    return (data?.themes??[]).flatMap(t=>{
+      const matches=byTheme.get(t.theme);
+      if(!matches)return [];
+      const names=new Map(matches.map(x=>[tgKey(x),x.ticker]));
+      const dates=matches.map(x=>x.sessionDate).sort();
+      return [{...t,companies:names.size,events:matches.length,tickers:[...names.values()],firstSeen:dates[0],lastSeen:dates[dates.length-1]}];
+    });
+  }, [data,eligibleEvents]);
 
   const askAi = useCallback(async (ids: string[] | null, label: string) => {
     setAiBusy(label); setAiNote(null);
@@ -428,9 +445,9 @@ export default function TransformationalGainersPage() {
           <TrendControl gate={m==='IN'?indiaGate:usGate} symbols={[...data.items,...data.needsCheck,...(data.rejected??[])].filter(x=>x.market===m).map(x=>x.ticker)}/>
         </div>)}
       {data && scope && state==='ok' && <Coverage available={data.items.map(x=>x.ticker)} visible={groups.map(g=>g.ticker)}
-        missing="without accepted events in this window" hidden="hidden by EMA, filters or marks" />}
+        missing="without accepted events in this window" hidden="hidden by trend filters, other filters or marks" />}
       {data && scope && state==='ok' && <div style={{fontSize:13,lineHeight:1.6}}>
-        {data.from} to {data.to} · {data.items.filter(verifiedReport).length} reports with a filing check · {data.needsCheck.length} pending · {data.rejected?.length ?? 0} rejected or unverifiable.
+        {data.from} to {data.to} · {checkedReports} reports with a filing check · {pendingRows.length} pending · {rejectedRows.length} rejected or unverifiable.
         {data.items.length>0 && <button type="button" style={chip(false)} onClick={clearFilters}>Clear event filters</button>}
       </div>}
       {data && !scope && (
@@ -508,7 +525,7 @@ export default function TransformationalGainersPage() {
               </div></div>
               <div><div style={sectionTitle} title="Your research chain: advantage (a named, filed event) → material (big enough for earnings) → timing (the change starts now) → per share (no dilution, cash backs profit, debt) → price room (P/E, 3-month run). Milestones and invalidation are yours to write.">Evidence chain</div><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {[5, 4, 3].map((n) => <button key={n} type="button" style={chip(chainMin === n, n === 5 ? R.green : n === 4 ? R.cyan : R.amber)} onClick={() => setChainMin((v) => (v === n ? null : n))} title={n === 5 ? 'all 5 stages met' : n === 4 ? `at least ${n} met, none failing` : `at least ${n} met, at most one failing`}>{n === 5 ? 'All 5 ✓' : `${n}+ ✓`}</button>)}
-              </div><div style={{ fontSize: 11, color: R.faint, marginTop: 4 }}>{data?.items ? `${data.items.filter((x) => (x.chain?.met ?? 0) >= 4 && (x.chain?.missing ?? 1) === 0).length} events with 4+ met and none failing` : ''}</div></div>
+              </div><div style={{ fontSize: 11, color: R.faint, marginTop: 4 }}>{data?.items ? `${eligibleEvents.filter((x) => (x.chain?.met ?? 0) >= 4 && (x.chain?.missing ?? 1) === 0).length} events with 4+ met and none failing` : ''}</div></div>
               <div><div style={sectionTitle}>Sort</div><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button type="button" aria-pressed={sort==='materiality'} style={chip(sort==='materiality')} onClick={()=>setSort('materiality')}>Materiality</button>
                 {scope && <button type="button" style={chip(sort === 'source')} onClick={()=>setSort('source')}>Original order</button>}
@@ -562,7 +579,7 @@ export default function TransformationalGainersPage() {
                 Market moves, forecasts and unquantified bids earn no points. Read the dated sources before relying on a signal.
               </details>
             </div>
-            <WhyMissing testId="tg-why" check={whyCheck} scope={JSON.stringify([F,days,materialOnly,indiaGate.enabled,usGate.enabled,indiaGate.data?.at,usGate.data?.at,watchOnly, entryOnly, noDanger, showMineRej, groups.map((g) => g.key).join()])} style={{ marginBottom: 10 }} />
+            <WhyMissing testId="tg-why" check={whyCheck} scope={JSON.stringify([F,days,materialOnly,indiaGate.enabled,usGate.enabled,indiaGate.stage?.enabled,indiaGate.stage?.loading,usGate.stage?.loading,indiaGate.data?.at,usGate.data?.at,watchOnly, entryOnly, noDanger, showMineRej, groups.map((g) => g.key).join()])} style={{ marginBottom: 10 }} />
             {groups.length === 0 ? (
               <div style={{ fontSize: 13, color: R.dim, padding: 16, border: `1px dashed ${R.border}`, borderRadius: 10 }}>
                 No events match these filters.{scope && data.items.length === 0 ? " No accepted reports for these companies in this window." : data.items.length === 0 ? ' The board fills from each day’s gainers research and grows by one session a day until it holds 60 days.' : <button type="button" style={{ marginLeft: 10, border: '1px solid var(--mc-border-2)', borderRadius: 8, background: 'transparent', color: 'var(--mc-text-1)', fontWeight: 700, fontSize: 13, padding: '4px 10px', cursor: 'pointer' }} onClick={clearFilters}>Remove the filters</button>}
@@ -604,7 +621,7 @@ export default function TransformationalGainersPage() {
                           <Fragment key={g.key}>
                             <tr id={'tg-'+g.key} className="tg-row" onClick={() => setOpenKey(open ? null : g.key)} style={{ boxShadow: `inset 3px 0 0 ${STRENGTH_COLOR[x.strength]}`, opacity: rj.state === 'hidden' ? 0.45 : 1 }}>
                               <td style={{ minWidth: 170 }}>
-                                <div style={{ fontWeight: 900, fontSize: 14 }}><button type="button" aria-expanded={open} aria-label={'Review '+g.ticker} style={{background:'none',color:'inherit',font:'inherit',border:0,cursor:'pointer',padding:0}}>{open?'▾':'▸'} {g.ticker}</button> {newSet.has(g.key) && <span style={{ fontSize: 10, fontWeight: 800, color: R.violet, border: `1px solid ${R.violet}`, borderRadius: 999, padding: '0 5px', marginLeft: 4 }}>NEW</span>}</div>
+                                <div style={{ fontWeight: 900, fontSize: 14 }}><button type="button" aria-expanded={open} aria-label={'Review '+g.ticker} style={{background:'none',color:'inherit',font:'inherit',border:0,cursor:'pointer',padding:0}}>{open?'▾':'▸'} {g.ticker}</button> <AdrBadge label ticker={g.ticker} market={g.market} exchange={venues.get(g.ticker)}/> {newSet.has(g.key) && <span style={{ fontSize: 10, fontWeight: 800, color: R.violet, border: `1px solid ${R.violet}`, borderRadius: 999, padding: '0 5px', marginLeft: 4 }}>NEW</span>}</div>
                                 <div style={{ fontSize: 12, color: R.dim }}>{g.market === 'IN' ? '🇮🇳' : '🇺🇸'} {g.company}</div>
                                 <div style={{ fontSize: 11, color: R.faint }}>{fmtCap(x)}</div>
                                 <div style={{fontSize:12,color:materialCount(g)?R.cyan:R.dim,whiteSpace:'normal'}}>{materialCount(g)?materialCount(g)+' material · '+signals.get(g.key)?.[0]:'Materiality unresolved'}</div>
@@ -733,10 +750,10 @@ export default function TransformationalGainersPage() {
                 {groups.length>limit&&<button type="button" style={chip(false)} onClick={()=>setLimit(n=>n+40)}>Show {Math.min(40,groups.length-limit)} more · {limit} of {groups.length}</button>}
               </div>
             )}
-            {data.needsCheck?.length > 0 && (
+            {pendingRows.length > 0 && (
               <div style={{ marginTop: 12, border: `1px solid ${R.border}`, borderRadius: 10, background: R.bg, padding: '10px 12px' }}>
                 <button type="button" onClick={() => setShowCheck((v) => !v)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: R.amber, fontWeight: 800, fontSize: 13, padding: 0 }}>
-                  {showCheck ? '▲' : '▼'} Waiting for verification ({data.needsCheck.length}) — the shown text does not back the label yet; each is checked against the company's filing and accepted or rejected
+                  {showCheck ? '▲' : '▼'} Waiting for verification ({pendingRows.length}) — the shown text does not back the label yet; each is checked against the company's filing and accepted or rejected
                 </button>
                 {/* zzz1233 — settle them now: criteria first, then the filing + AI check (≤ 80 a day) */}
                 <button type="button" disabled={!!verBusy} onClick={async () => {
@@ -750,9 +767,9 @@ export default function TransformationalGainersPage() {
                 }} style={{ marginLeft: 10, fontSize: 11.5, fontWeight: 800, padding: '3px 10px', borderRadius: 6, border: `1px solid ${R.cyan}`, color: R.cyan, background: 'transparent', cursor: verBusy ? 'wait' : 'pointer' }}>✓ Verify now</button>
                 {verBusy && <span style={{ marginLeft: 8, fontSize: 11.5, color: R.dim }}>{verBusy}</span>}
                 {showCheck && <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {data.needsCheck.filter((x) => passesTrend(x) && (mkt === 'ALL' || x.market === mkt)).map((x) => (
+                  {pendingRows.map((x) => (
                     <div key={x.id} style={{ fontSize: 12, borderTop: `1px dashed ${R.border}`, paddingTop: 6 }}>
-                      <b>{x.ticker}</b> <span style={{ color: R.dim }}>{x.market === 'IN' ? '🇮🇳' : '🇺🇸'} {x.company} · labelled {tgKindWord(x.kind)} · {x.sessionDate}</span>
+                      <b>{x.ticker}</b> <AdrBadge label ticker={x.ticker} market={x.market} exchange={venues.get(x.ticker)}/> <span style={{ color: R.dim }}>{x.market === 'IN' ? '🇮🇳' : '🇺🇸'} {x.company} · labelled {tgKindWord(x.kind)} · {x.sessionDate}</span>
                       <div style={{ color: R.amber }}>⚠ {x.needsCheck}</div>
                       <div style={{ color: R.dim }} className="tg-clamp">{x.headline}</div>
                       {x.sourceUrl && /^https?:\/\//.test(x.sourceUrl) && <a href={x.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ color: R.cyan }}>open the filing ↗</a>}
@@ -761,15 +778,15 @@ export default function TransformationalGainersPage() {
                 </div>}
               </div>
             )}
-            {(data.rejected?.length || 0) > 0 && (
+            {(rejectedRows.length) > 0 && (
               <div style={{ marginTop: 12, border: `1px solid ${R.border}`, borderRadius: 10, background: R.bg, padding: '10px 12px' }}>
                 <button type="button" onClick={() => setShowRej((v) => !v)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: R.dim, fontWeight: 800, fontSize: 13, padding: 0 }}>
-                  {showRej ? '▲' : '▼'} Checked and not accepted ({data.rejected!.length}) — rejected under the criteria, or the filing could not be read{data.verifiedCount ? ` · ${data.verifiedCount} accepted are on the board above (✓ verified)` : ''}
+                  {showRej ? '▲' : '▼'} Checked and not accepted ({rejectedRows.length}) — rejected under the criteria, or the filing could not be read{checkedReports ? ` · ${checkedReports} reports with a filing check before list filters` : ''}
                 </button>
                 {showRej && <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {data.rejected!.filter((x) => passesTrend(x) && (mkt === 'ALL' || x.market === mkt)).map((x) => (
+                  {rejectedRows.map((x) => (
                     <div key={x.id} style={{ fontSize: 12, borderTop: `1px dashed ${R.border}`, paddingTop: 6 }}>
-                      <b>{x.ticker}</b> <span style={{ color: R.dim }}>{x.market === 'IN' ? '🇮🇳' : '🇺🇸'} {x.company} · labelled {tgKindWord(x.kind)} · {x.sessionDate}</span>
+                      <b>{x.ticker}</b> <AdrBadge label ticker={x.ticker} market={x.market} exchange={venues.get(x.ticker)}/> <span style={{ color: R.dim }}>{x.market === 'IN' ? '🇮🇳' : '🇺🇸'} {x.company} · labelled {tgKindWord(x.kind)} · {x.sessionDate}</span>
                       <div style={{ color: x.verify?.verdict === 'NOT_VERIFIABLE' ? R.amber : R.red }}>{x.verify?.verdict === 'NOT_VERIFIABLE' ? '◌ Not verifiable' : '✗ Rejected'} ({x.verify?.by === 'ai' ? 'filing + AI check' : 'criteria'}): {x.verify?.reason}</div>
                       <div style={{ color: R.dim }} className="tg-clamp">{x.headline}</div>
                       {x.sourceUrl && /^https?:\/\//.test(x.sourceUrl) && <a href={x.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ color: R.cyan }}>open the filing ↗</a>}

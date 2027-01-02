@@ -55,13 +55,13 @@ export function GuNameCheck() {
           style={{ width: '100%', boxSizing: 'border-box', fontSize: 13, padding: 8, borderRadius: 8, border: `1px solid ${R.border}`, background: R.bg, color: R.text, fontFamily: 'inherit' }} aria-label="Company names to check" />
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <button type="button" style={btn(R.cyan, true)} onClick={run} disabled={!text.trim()}>Check these names</button>
-          {names.length > 0 && !ready && <span role="status" style={{ fontSize: 12, color: uniState === 'error' ? R.red : R.dim }}>{uniState === 'error' ? 'The guidance data could not be loaded, so these names cannot be checked yet.' : levels.loading?'Checking closing prices…':'Waiting for the guidance data before checking…'}</span>}
-          {names.length > 0 && ready && <span style={{ fontSize: 12, color: R.dim }}>{levels.active?sum.total+' of '+names.length+' match the price filter':sum.total+' checked'} · {sum.active} in the universe · {sum.waiting} claim waiting{!levels.active&&' · '+sum.notSeen+' not read yet'}</span>}
+          {names.length > 0 && !ready && <span role="status" style={{ fontSize: 12, color: uniState === 'error' ? R.red : R.dim }}>{uniState === 'error' ? 'The guidance data could not be loaded, so these names cannot be checked yet.' : levels.loading?'Checking trend filters…':'Waiting for the guidance data before checking…'}</span>}
+          {names.length > 0 && ready && <span style={{ fontSize: 12, color: R.dim }}>{levels.active?sum.total+' of '+names.length+' match the trend filters':sum.total+' checked'} · {sum.active} in the universe · {sum.waiting} claim waiting{!levels.active&&' · '+sum.notSeen+' not read yet'}</span>}
         </div>
         {ready&&levels.active&&names.length>rows.length&&(
           <div role="status" style={{fontSize:12,color:R.dim}}>
             Names outside the filter or without a matched listing are hidden.{' '}
-            <button type="button" onClick={()=>levels.setEnabled(false)} style={btn(R.cyan)}>Clear price filter and check all names</button>
+            <button type="button" onClick={levels.clearTrend} style={btn(R.cyan)}>Clear trend filters and check all names</button>
           </div>
         )}
         {rows.length > 0 && (

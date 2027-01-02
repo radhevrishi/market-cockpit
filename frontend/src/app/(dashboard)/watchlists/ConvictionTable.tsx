@@ -1,5 +1,6 @@
 'use client';
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
+import {AdrBadge} from '@/components/AdrBadge';
 import CbExtrasStrip from '@/components/conviction/CbExtrasStrip';   // zzz1231
 import { newInfoScore, newInfoWord } from '@/lib/cb-new-info';
 import { type ConvictionEntry } from '@/lib/conviction-beats';
@@ -286,7 +287,7 @@ export function ConvictionRow({ entry, onRemove, density = 'comfy', radarEntry, 
         {/* zzz254 — right-side stack: TierPill + Composite bar + PEAD bar + × */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 3 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {markBadge}
+            {markBadge} <AdrBadge ticker={entry.ticker} market="IN"/>
             <TierPill tier={entry.tier} />
             <button onClick={() => onRemove(entry.ticker)} title="Remove from Conviction Beats"
               style={{ background: 'none', border: 'none', color: 'var(--mc-text-4)', cursor: 'pointer', padding: '2px 6px', fontSize: 15, lineHeight: 1, marginLeft: 2 }}>×</button>

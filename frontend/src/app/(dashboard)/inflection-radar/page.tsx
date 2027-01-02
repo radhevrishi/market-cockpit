@@ -1,9 +1,10 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 import { DecisionStrip } from '@/components/research/DecisionStrip';
 import { useResearchRefresh } from '@/components/research/useResearchRefresh';
 import { industryFocus } from '@/lib/research-decisions';
 import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
-import { radarSelection } from '@/lib/change-investigation';
+import { radarSelection, trendListing } from '@/lib/change-investigation';
 import { useAskScope } from '@/components/useAskScope';
 // zzz1235 — Hidden Inflection Radar: abnormal industry signals (Class 8 trucks, grid, packaging, aerospace …) found
 // automatically from industry news, scored with the owner's framework, and mapped to Indian listed suppliers.
@@ -172,7 +173,7 @@ function IndustryCard({ x, open, onToggle, smallOnly, us }: { x: RadarIndustry; 
                 <tbody>{companies.map((c) => (
                   <tr key={c.ticker} title={`Verify: ${c.verify}`} style={c.rewarded ? { opacity: 0.55 } : undefined}>
                     <td style={{ padding: '6px 8px', borderBottom: `1px solid ${C.line}`, minWidth: 170 }}>
-                      <a href={`/charts?ticker=${encodeURIComponent(c.ticker)}&market=${us ? 'US' : 'IN'}`} style={{ color: C.txt, fontWeight: 900, textDecoration: 'none' }}>{c.ticker}</a>
+                      <a href={`/charts?ticker=${encodeURIComponent(c.ticker)}&market=${us ? 'US' : 'IN'}`} style={{ color: C.txt, fontWeight: 900, textDecoration: 'none' }}>{c.ticker}</a> <AdrBadge label ticker={c.ticker} exchange={venues.get(c.ticker.toUpperCase())} market={us?'US':'IN'}/>
                       {c.large && <span style={{ marginLeft: 5 }}><Chip c={C.slate}>large</Chip></span>}
                       {c.rewarded && <span style={{ marginLeft: 5 }} title={c.rewardedWhy.join(' · ')}><Chip c={C.amber}>already rewarded</Chip></span>}
                       {c.rewarded === null && <span style={{ marginLeft: 5 }} title="No 3-month price figure in our data, so we cannot say if the move already happened"><Chip c={C.slate}>price history unknown</Chip></span>}
@@ -213,7 +214,8 @@ export default function InflectionRadarPage() {
   const [smallOnly, setSmallOnly] = useState(!scope);
   const [showQuiet, setShowQuiet] = useState(false);
   const [market, setMarket] = useState<'IN' | 'US'>(scope?.market ?? 'IN');
-  const gate = useTrendGate(market);
+  const gate = useTrendGate(market,'business-change');
+  const venues=useMemo(()=>chartVenues(scope??undefined),[scope]);
   const unfiltered = useMemo(() => {
     if (!raw || raw.market !== market) return null;
     if (!scope) return raw;
@@ -228,8 +230,8 @@ export default function InflectionRadarPage() {
     return {...raw,industries};
   }, [scope,raw,market]);
   const d = useMemo(() => unfiltered && ({...unfiltered,
-    industries:unfiltered.industries.map(x=>({...x,companies:x.companies.filter(c=>gate.pass(c.ticker))}))
-  }), [unfiltered,gate.pass]);
+    industries:unfiltered.industries.map(x=>({...x,companies:x.companies.filter(c=>gate.pass(trendListing(c.ticker,venues,gate.stage.enabled)))}))
+  }), [unfiltered,gate.pass,venues,gate.stage.enabled]);
   const us = market === 'US';
   const load = async (force = false, m = market) => {
     const version = ++request.current;
@@ -278,7 +280,7 @@ export default function InflectionRadarPage() {
       {unfiltered && <TrendControl gate={gate} symbols={unfiltered.industries.flatMap(x=>x.companies.map(c=>c.ticker))}/> }
       {unfiltered && <Coverage available={unfiltered.industries.flatMap(x=>x.companies.map(c=>c.ticker))}
         visible={visible}
-        missing="unmapped" hidden="hidden by EMA, size or folded quiet industries" />}
+        missing="unmapped" hidden="hidden by trend filters, size or folded quiet industries" />}
       {!scope && <ListRecord market={market} ids={['infl']} />}
       {err && <div style={{ color: C.red, fontSize: 12.5, marginBottom: 10 }}>⚠ {err} {d?'Showing the previous feed. ':''}Retrying automatically.</div>}
       {!d && !err && <div style={{ fontSize: 13, color: C.mute, padding: 20 }}>Reading industry news…</div>}

@@ -1,4 +1,5 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 // zzz846 — the company card: the short facts only. Detail lives in the drawer.
 import React from 'react';
 import type { GgCompany } from '@/lib/growth-guidance-types';
@@ -16,7 +17,7 @@ export function GgCard({ c, onOpen, unverified }: { c: GgCompany; onOpen: (id: s
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }}>
         <div style={{ minWidth: 0 }}>
           <button type="button" onClick={() => onOpen(c.id)} style={{ all: 'unset', cursor: 'pointer', fontSize: 15, fontWeight: 800, color: R.text }}>{c.company}</button>
-          <span style={{ fontSize: 12, color: R.dim, marginLeft: 8 }}>{c.ticker || 'ticker not resolved'}</span>
+          <span style={{ fontSize: 12, color: R.dim, marginLeft: 8 }}>{c.ticker || 'ticker not resolved'}</span> {c.ticker&&(c.market==='IN'||c.market==='US')&&<AdrBadge label ticker={c.ticker} market={c.market}/>}
           <div><MarketTag c={c} /></div>
         </div>
         <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>

@@ -81,3 +81,9 @@ export function radarSelection(groups:readonly Industry[], smallOnly:boolean, sh
     .filter(c=>!smallOnly || !c.large).map(c=>c.ticker)))];
   return {visible:names(shown), mapped:names(expanded ? [expanded] : shown), expanded:expanded?.id};
 }
+
+// Linked selections may contain an explicit BSE venue. Stage data for an
+// identically named NSE symbol must not qualify that separate listing.
+export function trendListing(ticker:string,venues:ReadonlyMap<string,'BSE'|'NSE'|null>,weekly?:boolean) {
+  return weekly&&venues.get(ticker.toUpperCase())==='BSE'?'BSE:'+ticker:ticker;
+}

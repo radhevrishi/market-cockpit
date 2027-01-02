@@ -1,4 +1,5 @@
 'use client';
+import {adrTitle} from '@/lib/adr';
 import { ChartDecision } from './ChartDecision';
 // zzz937 — the /charts workspace: candles (D / W / M), moving averages, volume with its average, drawings saved per ticker,
 // a measure tool and the header numbers. Chart engine: KLineChart (Apache-2.0), loaded in the browser only.
@@ -1246,7 +1247,7 @@ export default function ChartWorkspace() {
           </div>
         )}
         <dl className="ct-stats" aria-label="Trading figures">
-          <Stat label="ADR%" value={stats?.adrPct != null ? `${stats.adrPct.toFixed(2)}%` : '—'} title="Average daily range over the last 20 days: average of (high ÷ low − 1)" />
+          <Stat label="ADR%" value={stats?.adrPct != null ? `${stats.adrPct.toFixed(2)}%` : '—'} title={adrTitle(stats?.adrPct,stats?.adrAt)} />
           <Stat label="RVol" value={stats?.rvol != null ? `${stats.rvol.toFixed(2)}×` : '—'} title="Today's volume ÷ the average volume of the 20 days before it" />
           <Stat label="PVol" value={stats?.pvol != null ? `${stats.pvol.toFixed(0)}%` : '—'} title="Today's volume as a % of the highest daily volume of the 50 days before it" />
           <Stat label="Float %" value={stats?.floatPct != null ? `${stats.floatPct.toFixed(1)}%` : '—'} title={market === 'US' ? 'Shares that trade freely, as a % of all shares (from the stock screener data)' : 'Not available for India yet (needs the promoter holding)'} />

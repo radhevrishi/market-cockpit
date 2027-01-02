@@ -2,6 +2,7 @@
 // traded value), weekly / monthly bars built from daily bars, the measure-tool label, range windows, and the saved
 // drawings / settings shapes (stored in the browser and synced to the owner's database through user-vault-keys).
 
+import { adrPctOf } from './adr';
 import { atrSeries } from './atr';
 import { commoditySymbol } from './commodities';
 
@@ -79,9 +80,10 @@ const mean = (a: number[]) => (a.length ? a.reduce((s, x) => s + x, 0) / a.lengt
 
 /** ADR% — average daily range over the last `n` days: 100 × (average of high ÷ low − 1). */
 export function adrPct(bars: Bar[], n = 20): number | null {
-  const last = bars.slice(-n).filter((b) => b.l > 0 && b.h >= b.l);
-  if (last.length < Math.min(n, 5)) return null;
-  return 100 * (mean(last.map((b) => b.h / b.l)) - 1);
+  if(!Number.isInteger(n)||n<1||bars.length<n)return null;
+  const last=bars.slice(-n);
+  if(last.some((b,i)=>!Number.isFinite(b.t)||i>0&&b.t<=last[i-1].t))return null;
+  return adrPctOf(last.map(b=>b.h),last.map(b=>b.l),n);
 }
 
 /** RVol — the last day's volume ÷ the average volume of the `n` days BEFORE it. */
@@ -122,15 +124,20 @@ export function floatPct(o: { floatShares?: number | null; sharesOut?: number | 
 
 export interface HeaderStats {
   last: number | null; prevClose: number | null; change: number | null; changePct: number | null;
-  adrPct: number | null; rvol: number | null; pvol: number | null; avgValue: number | null; floatPct?: number | null;
+  adrAt?: string; adrPct: number | null; rvol: number | null; pvol: number | null; avgValue: number | null; floatPct?: number | null;
 }
 /** Numbers for the header line — always from DAILY bars, whatever timeframe is on screen. */
-export function headerStats(daily: Bar[]): HeaderStats {
+export function headerStats(daily: Bar[], completed?:string): HeaderStats {
   const last = daily.length ? daily[daily.length - 1].c : null;
   const prevClose = daily.length > 1 ? daily[daily.length - 2].c : null;
   const change = last != null && prevClose != null ? last - prevClose : null;
   const changePct = change != null && prevClose ? (100 * change) / prevClose : null;
-  return { last, prevClose, change, changePct, adrPct: adrPct(daily), rvol: relVolume(daily), pvol: peakVolumePct(daily), avgValue: avgDollarVolume(daily) };
+  // Other header numbers can follow the live quote. ADR needs 20 full
+  // daily sessions and must never silently use a stale or partial candle.
+  const day=completed?Date.parse(completed):null;
+  const recent=day==null?daily:daily.slice(-21).filter(b=>b.t<=day);
+  const range=day==null||recent.at(-1)?.t===day?adrPct(recent):null;
+  return { last, prevClose, change, changePct, ...(completed?{adrAt:completed}:{}), adrPct:range, rvol: relVolume(daily), pvol: peakVolumePct(daily), avgValue: avgDollarVolume(daily) };
 }
 
 // ── indicators (pure; null until there is enough history) ───────────────────

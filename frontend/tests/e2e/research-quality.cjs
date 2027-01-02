@@ -29,6 +29,10 @@ function bets(m:string) {
 window.calls=[]
 window.fetch=async (url,options)=>{
  window.calls.push(url);
+ if(url.includes('results-trend?')){
+   const market=url.includes('market=US')?'US':'IN',week=market==='IN'?'2027-01-01':'2026-12-31',at='2027-01-02T03:00:00Z';
+   return Response.json(url.includes('stage=2')?{market,week,at,rows:[['M&M',2],['A&B',3]],unknown:0}:{market,at,session:week,rows:[['M&M',4.22],['A&B',null,'2026-12-29']]});
+ }
  if(page.get('case')==='timeout')throw new DOMException('timeout','TimeoutError');
  if(page.get('case')==='failure') return Response.json({error:'test server offline'},{status:503});
  if(page.get('case')==='malformed')return Response.json({ok:true});
@@ -54,6 +58,7 @@ try {
     p.on('console',m=>{if(['warning','error'].includes(m.type())){errs.push(m.text().slice(0,170));console.error(m.text().slice(0,170))}});
     p.setDefaultTimeout(30000);
     await p.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<meta charset=utf-8><style>*{box-sizing:border-box}body{font:14px Arial;--mc-bg-1:#f6fafc;--mc-text-0:#142c39;--mc-text-1:#142332;--mc-text-2:#243652;--mc-text-3:#425668}@media(prefers-color-scheme:dark){body{background:#15232c;color:white;--mc-bg-1:#24323c;--mc-text-0:white;--mc-text-1:#eee;--mc-text-2:#ddd;--mc-text-3:#cbcaca}}</style><main id="root"></main>'}));
+    await p.clock.setFixedTime(new Date('2027-01-02T03:00:00Z'));
     await p.goto('https://fixture.test/?type='+type+'&n='+n+'&case='+scenario);
     await p.addScriptTag({content:js.outputFiles[0].text});
     const body=()=>p.locator('body').innerText(), rows=p.locator(type==='change'?'.tg-row':'.eb-row');
@@ -74,7 +79,14 @@ try {
       }else assert.equal(await rows.count(),n);
     }
     if(scenario==='normal'){
+      await p.getByText(/4\.22%/).first().waitFor();
       if(type==='bets'){
+        const stage=p.getByRole('checkbox',{name:'Stage 2 only'});
+        assert(!await stage.isChecked());await stage.check();
+        await p.getByText(/Week ending IN/).first().waitFor();
+        assert.equal(await rows.count(),1);
+        assert.equal(await rows.first().getAttribute('data-ticker'),'M&M');
+        await stage.uncheck();assert.equal(await rows.count(),2);
         for(const selector of ['Which companies','Sort within each group','Quality screen']){
           const el=p.getByLabel(selector,{exact:true});
           for(const v of await el.locator('option').evaluateAll(a=>a.map(e=>e.value)))await el.selectOption(v);
@@ -109,10 +121,10 @@ try {
       }
       if(process.env.RESEARCH_SHOTS)await p.screenshot({path:process.env.RESEARCH_SHOTS+'/'+type+'-detail.png',fullPage:true});
     }
-    const result=await p.evaluate(()=>({width:document.documentElement.scrollWidth,firstRows:window.firstRows,requests:window.calls.length}));
+    const result=await p.evaluate(()=>({width:document.documentElement.scrollWidth,firstRows:window.firstRows,requests:window.calls.filter(u=>!u.includes('results-trend?')).length,adr:window.calls.filter(u=>u.includes('adr=1')).length}));
     assert.ok(result.width<=w+1,JSON.stringify({type,n,w,scenario,result}));
     assert.deepEqual(errs,[]);
-    if(scenario==='normal')assert.equal(result.requests,type==='bets'?1:2);
+    if(scenario==='normal'){assert.equal(result.requests,type==='bets'?1:2);assert.equal(result.adr,1);}
     console.log(JSON.stringify({type,n,w,scenario,...result}));
     await p.close();
   }

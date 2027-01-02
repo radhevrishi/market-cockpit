@@ -239,3 +239,20 @@ test('exchange-specific review and price filters cannot cross listings',()=>{
   assert.deepEqual(symbols(one('ss:mine',rows,{saved,trendPass:t=>t==='BSE:TEST'})),['IN:BSE:TEST']);
   assert.deepEqual(symbols(one('ss:mine',[rows[0],stock('TEST',{exch:['BSE'],ema200:120})],{saved})),['IN:TEST']);
 });
+
+test('scanner ADR comes from the same completed session, independent of price changes and BSE lookalikes',()=>{
+  const id='daily-gainers';
+  const d=Date.parse(today)/86400000;
+  const rows=[stock('EQUAL',{adrP:0}),stock('DATED',{adrP:4.7,scanAt:'2026-12-30'}),
+    stock('LIVE',{adrP:18,sesD:d,scanAt:'2027-01-05',cc:{adrP:3.72}}),
+    stock('BSE:LOOK',{adrP:7}),stock('NONE')];
+  const visible=one(id,rows,{active:{id,rows}});
+  assert.equal(visible.items.length,rows.length);
+  const bySymbol=new Map(visible.items.map(it=>[it.t,it.adr]));
+  assert.equal(bySymbol.get('EQUAL')?.value,0);
+  assert.equal(bySymbol.get('DATED')?.status,'stale');
+  assert.equal(bySymbol.get('DATED')?.value,null);
+  assert.equal(bySymbol.get('LIVE')?.value,3.72);
+  assert.equal(bySymbol.get('LOOK'),undefined);
+  assert.equal(bySymbol.get('NONE')?.status,'unknown');
+});

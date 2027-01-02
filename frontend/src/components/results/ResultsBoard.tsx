@@ -1,4 +1,5 @@
 'use client';
+import {AdrBadge} from '@/components/AdrBadge';
 import EarningsLens from '@/components/results/EarningsLens';
 // zzz1455 — the front of Earnings Opportunities and Conviction Beats, India and USA: one ranked list of the season's results that keeps
 // itself current (server: lib/results-book-server). mode "opportunities" = what came out, ranked, by day, and what comes next.
@@ -125,7 +126,7 @@ function Spark({ xs }: { xs?: Array<number | null> }) {
   </svg>;
 }
 
-function SeasonMap({rows,day,onDay,onAll,market,builtAt,stale,unread=[]}:{
+function SeasonMap({rows,day,onDay,onAll,market,builtAt,stale,stageOnly,unread=[]}:{stageOnly?:boolean;
   rows:ListItem[]; day:string|null; onDay:(day:string|null)=>void; onAll:()=>void; market:BookMarket; builtAt:string; stale?:boolean;unread?:string[]
 }) {
   const [hover,setHover]=useState<string|null>(null),[wantRate,setRate]=useState(false);
@@ -154,7 +155,7 @@ function SeasonMap({rows,day,onDay,onAll,market,builtAt,stale,unread=[]}:{
       </select>
       <div>{['Count','Rate'].map((label,i)=><button key={label} className="rb-b" data-on={+rate===i?'1':'0'} disabled={!!i&&(!!stale||!!unread.length)} aria-pressed={+rate===i} onClick={()=>setRate(!!i)}>{label}</button>)}</div>
     </div>
-    <div className="mut sm">{market} · Latest result per company · {dayText(days[0].date,true)} – {dayText(last.date,true)} · {stale?'Last good snapshot':'As of'} {resultTime(builtAt,market)} · All graded filings before list filters. Select a date to review companies. Coverage may be incomplete.</div>
+    <div className="mut sm">{market} · Latest result per company · {dayText(days[0].date,true)} – {dayText(last.date,true)} · {stale?'Last good snapshot':'As of'} {resultTime(builtAt,market)} · {stageOnly?'Current Stage 2 companies before other filters.':'All graded filings before list filters.'} Select a date to review companies. Coverage may be incomplete.</div>
     {unread.length>0&&<div role="status" style={{padding:5,background:'repeating-linear-gradient(135deg,transparent 0 6px,#c6901926 6px 10px)'}}>Partial snapshot · Could not refresh {unread.join(', ')}. Cached results may remain. Rates withheld.</div>}
     {day&&<div style={{marginBlock:6}}><b>{dayText(day,true)}</b> · {selected?describeDay(selected,stale||!!unread.length):'No graded results for this date'}</div>}
     {!day&&!stale&&!unread.length&&<div style={{marginBlock:6}}>{prev&&Math.min(last.total,prev.total)>=10?<><b>{dayText(last.date)} vs {dayText(prev.date)}</b> · {compareDays(prev,last)}</>:<><b>{dayText(last.date)}</b> · {describeDay(last)}{prev&&<> · {dayText(prev.date)} had {prev.top}/{prev.total} top grades. Fewer than 10 results on one date, so the change in share is too sensitive to individual reports.</>}</>}</div>}
@@ -254,7 +255,7 @@ function Row({ r, m, open, onOpen, fresh, mark }: { r: ListItem; m: BookMarket; 
   return <div id={`rb-${r.t}`}>
     <div className="rb-g rb-r" role="button" tabIndex={0} aria-expanded={open} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}>
       <span className="rb-pt num">{r.pts}</span>
-      <span className="rb-nm"><b>{name}</b><span title={sub}>{sub}</span></span>
+      <span className="rb-nm"><b>{name}</b><span title={sub}><AdrBadge ticker={r.t} market={m}/> · {sub}</span></span>
       <span><span className="rb-gr" data-g={r.tier}>{r.tier[0] + r.tier.slice(1).toLowerCase()}</span></span>
       <span className={`num ${tone(r.sg)}`}>{figure(r.sg,'Sales growth unavailable')}</span>
       <span className="num">{profit}</span>
@@ -265,7 +266,7 @@ function Row({ r, m, open, onOpen, fresh, mark }: { r: ListItem; m: BookMarket; 
       <span className="num">{r.fs ?? <span className="sm mut">Unrated</span>}</span>
       <span><span className="rb-ph" data-p={r.ph}>{PHASE[r.ph].label}</span>{r.el && <span className="rb-el" data-s={r.es} title="Price against the first day after the result. Open the row for the entry prices.">{r.el}</span>}</span>
       <span className="rb-m">
-        <span className="l1"><span className="rb-nm"><b>{name}</b><span title={sub}>{sub}</span></span><span className="rb-pt num">{r.pts}</span></span>
+        <span className="l1"><span className="rb-nm"><b>{name}</b><span title={sub}><AdrBadge ticker={r.t} market={m}/> · {sub}</span></span><span className="rb-pt num">{r.pts}</span></span>
         <span className="fig num"><span>Sales YoY<br /><b className={tone(r.sg)}>{figure(r.sg,'Sales growth unavailable')}</b></span><span>PAT YoY<br /><b className={r.turn === 'profit' ? 'up' : r.turn ? 'dn' : tone(r.pg)}>{r.turn?growthText(null,r.turn):figure(r.pg,'Profit growth unavailable')}</b></span><span>vs index<br /><b className={tone(r.x)}>{reaction}</b></span><span>Since<br /><b className={tone(r.sn)}>{since}</b></span></span>
         <span className="rb-mobile-detail">Margin {margin} · Follow-through {r.fs??'unrated'}</span>
         <span className="l3"><span className="rb-gr" data-g={r.tier}>{r.tier[0] + r.tier.slice(1).toLowerCase()}</span><Spark xs={r.pq} /><span className="rb-ph" data-p={r.ph}>{PHASE[r.ph].label}</span></span>
@@ -517,8 +518,8 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     setTemporary(true);
     setP(v=>({...v,...patch}));
   };
-  const gate=useTrendGate(m),pass=gate.pass;
-  const rawRows=useMemo(()=>data?.rows||[],[data]);
+  const gate=useTrendGate(m,mode),pass=gate.pass;
+  const rawRows=useMemo(()=>gate.stage.enabled ? (data?.rows||[]).filter(r=>gate.stage.pass(r.t)) : data?.rows||[],[data,gate.stage]);
   const all = useMemo(() => rawRows.filter(r=>pass(r.t)), [rawRows,pass]), ql = q.trim().toLowerCase(), lastDay = last?.slice(0, 10) || null;
   const trendSymbols=useMemo(()=>rawRows.map(r=>r.t),[rawRows]);
   const joined = useMemo(() => new Set((data?.log || []).filter((c) => (c.k === 'added' || c.k === 'up') && last && c.at > last).map((c) => c.t)), [data, last]);
@@ -531,11 +532,11 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     if(!inCalls||cards){callsStarted.current='';return}
     if(!data||document.hidden||callsStarted.current===m)return;
     const t=new URLSearchParams(location.search).get('ticker')?.trim().toUpperCase()||'';
-    if(!t&&(!all.length||gate.enabled&&!gate.data))return;
+    if(!t&&(!all.length||gate.stage.loading||gate.enabled&&!gate.data))return;
     callsStarted.current=m;
     const url=rankingURL(m,t,all);
     if(!cachedRank(data.v,url))void loadRank(m,data.v,url).catch(()=>{});
-  },[inCalls,cards,m,data,all,gate.enabled,gate.data]);
+  },[inCalls,cards,m,data,all,gate.enabled,gate.data,gate.stage.loading]);
   const sized = useMemo(() => tab!=='list'?[]:all.filter((r) => (p.min ? (r.mc ?? 0) >= p.min : true) && (p.max ? (r.mc ?? 0) < p.max : true) && (!p.sec || r.sec === p.sec)), [all, p.min, p.max, p.sec,tab]);
   // Call Review includes every grade. Opening one named filing must not
   // silently discard it on return to the default high-grade list.
@@ -657,10 +658,10 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     };
   },[sized,rawRows,inspect,day,list,err,data]);
   useAskScope(m,list,open&&list.some(r=>r.t===open)?open:undefined,tab==='list'&&!cards?{
-    label:(flat?'Earnings Opportunities':'Conviction Beats')+' · '+(day||'All dates')+' · '+(inspect?'all grades · filters paused':[changedOnly?'changed since review':'',signal,ql,near?'near support':'',onlyNew?'new':'',p.sec,topOnly&&!inspect?'top grades':'',p.crit&&!inspect?'criteria':''].filter(Boolean).join(', ')),
+    label:(flat?'Earnings Opportunities':'Conviction Beats')+' · '+(day||'All dates')+(gate.stage.enabled?' · Stage 2':'')+' · '+(inspect?'all grades · filters paused':[changedOnly?'changed since review':'',signal,ql,near?'near support':'',onlyNew?'new':'',p.sec,topOnly&&!inspect?'top grades':'',p.crit&&!inspect?'criteria':''].filter(Boolean).join(', ')),
     asOf:data?.builtAt, reasons:selection.reasons, facts:screenFacts
   }:null);
-  useEffect(() => { if (!data || !wanted.current || (gate.enabled&&!gate.data)) return; const t = wanted.current; wanted.current = null; setTimeout(() => document.getElementById(`rb-${t}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 150); }, [data,gate.data,gate.enabled]);
+  useEffect(() => { if (!data || !wanted.current || gate.stage.loading || (gate.enabled&&!gate.data)) return; const t = wanted.current; wanted.current = null; setTimeout(() => document.getElementById(`rb-${t}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 150); }, [data,gate.data,gate.enabled,gate.stage.loading]);
   const sectors = useMemo(() => [...new Set(all.map((r) => r.sec).filter(Boolean) as string[])].sort(), [all]);
 
   // Preview exactly the query a quick filter will open. The calendar retains
@@ -694,7 +695,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     const body = list.map((r) => [r.pts, r.t, r.c, r.sec, r.mc, r.fd, r.q, r.issuerQuarter, r.cadence, r.tier, r.sg, r.pg, r.turn, r.om, r.omp, r.x, r.sn, r.sx, r.fs, PHASE[r.ph].label, r.px, r.pe, r.ok, r.rd, resultLinks(r.url), resultLinks(r.growthEvidence?.source)].map(cell).join(','));
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`\ufeff${[head.join(','), ...body].join('\n')}`], { type: 'text/csv' })); a.download = `${mode}-${m}-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5_000);
   };
-  const dateMap=data?<SeasonMap market={m} builtAt={data.builtAt} stale={!!err} unread={data.unread} rows={rawRows} day={day} onDay={chooseDay} onAll={()=>{chooseDay(null);inspectGrades(true);setCalendar(true)}}/>:null;
+  const dateMap=data?<SeasonMap stageOnly={gate.stage.enabled} market={m} builtAt={data.builtAt} stale={!!err} unread={data.unread} rows={rawRows} day={day} onDay={chooseDay} onAll={()=>{chooseDay(null);inspectGrades(true);setCalendar(true)}}/>:null;
   const scoped = new Set(sized);
   const dayRows=day?rawRows.filter(r=>r.fd===day):[];
   const outside=dayRows.filter(r=>!scoped.has(r));
@@ -770,12 +771,12 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         {(flat||calendar||!!day)&&dateMap}
         {!day&&(flat||calendar||inspect)&&<div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',marginBottom:10}}>
           <button type="button" className="rb-b" aria-pressed={inspect} onClick={()=>inspectGrades(!inspect)}>{inspect?'Apply list filters':'Show every grade across all dates'}</button>
-          {inspect&&<span>All dates · {list.length} visible · list filters paused</span>}
+          {inspect&&<span>All dates · {list.length} visible · list filters paused{gate.stage.enabled?' · Stage 2 only':''}</span>}
         </div>}
         {day&&<div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
           <b>{dayText(day,true)} · {list.length} of {dayRows.length} visible</b>
           {!inspect&&outside.length>0&&<span>{outside.length} outside EMA, size or sector filters</span>}
-          {inspect&&<span>All grades · EMA and list filters paused{dateQuery.trim()?' · search active':''}</span>}
+          {inspect&&<span>All grades · EMA and list filters paused{gate.stage.enabled?' · Stage 2 only':''}{dateQuery.trim()?' · search active':''}</span>}
           {screenFacts.cuts.length>0&&<details><summary>Guidance cuts · {screenFacts.cuts.length} visible</summary>
             {screenFacts.cuts.map(t=><a className="rb-b" key={t} href={(m==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'view=calls&ticker='+encodeURIComponent(t)}>{t} · check call ↗</a>)}
           </details>}
@@ -829,7 +830,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
               return <div key={ph}><button className="rb-sec" aria-expanded={!off} onClick={() => setShut({ ...shut, [ph]: !shut[ph] })}><span className="rb-ph" data-p={ph}><b>{PHASE[ph].label}</b></span><b className="num">{xs.length}</b><span className="mut sm">{PHASE[ph].note}</span><span className="sm" style={{ marginLeft: 'auto', color: 'var(--mc-info)' }}>{off ? 'Show' : 'Hide'}</span></button>
                 {!off && rowsOf(xs.slice(0, lim))}{!off && xs.length > lim && <button className="rb-more" onClick={() => setShut({ ...shut, [`${ph}+`]: true })}>Show all {xs.length}</button>}</div>; })}
         </div>}</>}
-      {tab==='calls'&&<CallReview key={m} market={m} rows={all} version={data.v} show={show} isNew={isNew} holdings={held??null} trendReady={!gate.enabled||!!gate.data} refreshBook={load}/>}
+      {tab==='calls'&&<CallReview key={m} market={m} rows={all} version={data.v} show={show} isNew={isNew} holdings={held??null} trendReady={!gate.stage.loading&&(!gate.enabled||!!gate.data)} refreshBook={load}/>}
       {tab==='analytics'&&!flat&&<Transformations refreshBook={load} key={m} version={data.v} lastDay={lastDay} rows={all} market={m} gate={gate} isNew={isNew} full={(r,close)=><Detail key={r.t} item={r} m={m} t={r.t} onClose={close}/>}/>}
       {tab === 'soon' && <ComingUp key={m} pass={gate.pass} held={held} m={m} rows={all} min={p.min} max={p.max} q={ql} />}
       {tab === 'log' && <ChangeLog held={held} last={last} data={{...data,log:data.log.filter(c=>pass(c.t))}} onOpen={show} />}

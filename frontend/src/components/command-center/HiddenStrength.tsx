@@ -16,7 +16,7 @@ const levelName:Partial<Record<HiddenKey,string>>={
   rising:'EMA at reclaim',crash:'Crash high',guidance:'First close',earnings:'Reaction high',failed:'Support',
 };
 
-export function useHiddenStrength(active:HiddenKey|null, session:string) {
+export function useHiddenStrength(active:HiddenKey|null, session:string,pass?:(t:string,m:'IN')=>boolean) {
   const [data,setData]=useState<HiddenPayload|null>(null);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
@@ -51,8 +51,9 @@ export function useHiddenStrength(active:HiddenKey|null, session:string) {
   },[enabled,reload,session,warming]);
   const query=active===options.key?options.query:'';
   const sort=active===options.key?options.sort:initialHiddenSort;
-  const matches=useMemo(()=>active&&data?hiddenMatches(data.rows,active,query,sort):[],[data,active,query,sort]);
-  const totals=useMemo(()=>new Map(hiddenKeys.map(k=>[k,data?.rows.filter(x=>x.signals[k]).length])),[data]);
+  const eligible=useMemo(()=>pass?data?.rows.filter(x=>pass(x.t,'IN')):data?.rows,[data,pass]);
+  const matches=useMemo(()=>active&&eligible?hiddenMatches(eligible,active,query,sort):[],[eligible,active,query,sort]);
+  const totals=useMemo(()=>new Map(hiddenKeys.map(k=>[k,eligible?.filter(x=>x.signals[k]).length])),[eligible]);
   return {data,matches,totals,query,sort,error,busy,stale:!!data&&data.asOf<session,refresh:()=>setReload(n=>n+1),
     search:(q:string)=>setOptions({key:active,query:q,sort}),
     order:(by:HiddenSort['by'])=>setOptions({key:active,query,sort:{by,asc:sort.by===by?!sort.asc:by==='t'}}),

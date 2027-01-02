@@ -3,7 +3,9 @@
 const {strict:assert}=require('node:assert');
 const {chromium}=require('playwright-core');
 const {build}=require('esbuild');
+const {stageWeek}=require('tsx/cjs/api').require('../../src/lib/screener/stage-two.ts',__filename);
 
+const {lastCompletedSession}=require('tsx/cjs/api').require('../../src/lib/exchange-calendar.ts',__filename);
 const key='mc:chart-watchlists:v1';
 const stars=m=>'mc:screen-finder:v1:'+m+'-stars';
 const manual={activeId:'own',bookAuto:['IN','US'],lists:[
@@ -16,7 +18,7 @@ const origin='https://watchlists.test';
 const stock=(market,t,chg,stage)=>({
   t,n:market+' '+t+' Industries',mc:1500,px:105,chg,sma50:100,sma200:94,ema50:101,ema200:96,
   perf6M:stage?55:15,twSt:stage?2:1,rsR:stage?88:40,hi52:109,avgVol10:2000000,'adv$':25,
-  sec:'Industrials',ind:'Machinery',
+  sec:'Industrials',ind:'Machinery',adrP:market==='IN'?4.12:3.26,scanAt:lastCompletedSession(market,new Date()),
 });
 const stocks=m=>[
   stock(m,'HAL',m==='IN'?6:0,true),stock(m,m==='IN'?'RISE':'ROSE',8,false),
@@ -79,6 +81,16 @@ async function fixture(browser,js,route,width=1440){
     if(q==='/api/v1/stock-screener'){
       if(failures.has(market))return r.fulfill({status:503,json:{ok:false,error:'Snapshot unavailable'}});
       return r.fulfill({json:{ok:true,market,rows,builtAt}});
+    }
+    if(q.endsWith('/results-trend')&&url.searchParams.get('adr')==='1'){
+      return r.fulfill({json:{market,session:lastCompletedSession(market,new Date()),at:builtAt,
+        rows:[['KEEP',4.22],['HAL',5.31]]}});
+    }
+    if(q.endsWith('/results-trend')&&url.searchParams.get('stage')==='2'){
+      if(failures.has('stage:'+market))return r.fulfill({status:503,json:{ok:false}});
+      const {week}=stageWeek(market,Date.now());
+      return r.fulfill({json:{market,week,at:builtAt,unknown:1,
+        rows:market==='IN'?[['KEEP',2],['HAL',2],['RISE',1],['FLAT',3]]:[['HAL',3],['SLOW',2]]}});
     }
     if(q.endsWith('/results-trend'))return r.fulfill({json:{market,at:builtAt,rows:rows.map(r=>[r.t,r.px,r.ema200])}});
     if(q==='/api/watchlist'&&req.method()==='POST'){
@@ -158,7 +170,7 @@ async function basics(f,s){
   assert.deepEqual([...new Set(f.scans().map(c=>c.market))].sort(),['IN','US']);
   assert.ok(n<=2,'Unbounded snapshot requests for four favourites');
   if(f.route==='/charts'){
-    const extra=f.requests.filter(r=>/hidden-strength|new-setups|rs-scanner|ai-screeners|shortlist|results-trend/.test(r.path));
+    const extra=f.requests.filter(r=>!r.params.includes('adr=1')&&/hidden-strength|new-setups|rs-scanner|ai-screeners|shortlist|results-trend/.test(r.path));
     assert.deepEqual(extra,[],'Generic favorites must not start unrelated services');
   }
   await s.getByLabel('2+ screens').check();
@@ -338,10 +350,75 @@ async function explicitSave(f){
   assert.deepEqual(await f.read(key),manual);
   assert.deepEqual(f.errors,[]);
 }
+async function weeklyFilter(f){
+  const {page,route,requests}=f;
+  const callCount=()=>requests.filter(r=>r.params.includes('stage=2')).length;
+  const gate=()=>page.getByRole('checkbox',{name:'Stage 2 only',exact:true});
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>{window.copied=t;}}}));
+  const s=await open(f);
+  await expectRows(s,both);
+  assert.match(await row(s,'IN:HAL').innerText(),/4\.12%/);
+  assert.match(await row(s,'US:HAL').innerText(),/3\.26%/);
+  assert.equal(callCount(),0,'An unchecked Stage 2 option should not fetch either market');
+  assert.equal(await gate().isChecked(),false);
+  if(route==='/watchlists')f.failures.add('stage:US');
+  await gate().check();
+  if(route==='/watchlists'){
+    await expectRows(s,['IN:HAL']);
+    const failure=s.getByRole('alert').filter({hasText:/US/});
+    await failure.waitFor();
+    f.failures.delete('stage:US');
+    await button(failure,'Retry').click();
+  }
+  await expectRows(s,['IN:HAL','US:SLOW']);
+  const loaded=callCount();
+  assert.ok(route==='/watchlists'?loaded>2&&loaded<=4:loaded===2);
+  await checkWidth(s);
+  await button(s,'Copy matches').click();
+  assert.equal(await page.evaluate(()=>window.copied),'NSE:HAL,SLOW');
+  await s.getByLabel('2+ screens').check();
+  await expectRows(s,['IN:HAL']);
+  await s.getByLabel('2+ screens').uncheck();
+  await menu(s).selectOption('US:daily-gainers');
+  await s.getByText('No stocks match these filters.',{exact:false}).waitFor();
+  await menu(s).selectOption('favorites');
+  await expectRows(s,['IN:HAL','US:SLOW']);
+  if(route==='/command-center'){
+    const main=page.getByRole('region',{name:'Screener'});
+    await page.locator('[data-cc-adr]').getByText('4.12%',{exact:true}).waitFor();
+    await button(main,'Copy list').click();
+    assert.equal(await page.evaluate(()=>window.copied),'NSE:HAL');
+    assert.equal(await page.evaluate(()=>localStorage.getItem('mc:stage-two:v1:charts-watchlist')),null);
+  }else if(route==='/charts'){
+    await s.locator('button').first().click();
+    await page.getByText('1/2 shown',{exact:true}).waitFor();
+    await page.locator('[data-watch-adr="IN:KEEP"]').getByText(/4\.22%/).waitFor();
+    await button(page,'Copy shown').click();
+    assert.equal(await page.evaluate(()=>window.copied),'NSE:KEEP','BSE listing cannot borrow the NSE stage');
+    await gate().uncheck();
+    await page.getByText('2/2 shown',{exact:true}).waitFor();
+    assert.doesNotMatch(await page.locator('[data-watch-adr]').last().innerText(),/5\.31%/);
+    assert.ok(requests.filter(r=>r.params.includes('adr=1')&&r.market==='IN').length<=1,'No per-ticker ADR calls');
+    assert.deepEqual(await f.read(key),manual);
+    assert.equal(await page.evaluate(()=>localStorage.getItem('mc:stage-two:v1:command-center')),null);
+    return;
+  }
+  await gate().uncheck();
+  await expectRows(s,both);
+  assert.equal(callCount(),loaded);
+  assert.deepEqual(await f.read(key),manual);
+}
+
 async function run(){
  const js=await bundle();
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--disable-gpu']});
  try{
+   for(const [route,w] of [['/command-center',1440],['/charts',390],['/watchlists',1366]]){
+     const f=await fixture(browser,js,route,w);
+     try{await weeklyFilter(f);console.log(route,w,'Stage 2 passed');}
+     catch(e){console.error(route,w,f.errors,(await f.page.locator('body').innerText()).slice(0,1000));throw e;}
+     finally{await f.page.close();}
+   }
    for(const [route,w] of [['/charts',1440],['/command-center',1440],['/charts',390],['/watchlists',1366]]){
      const f=await fixture(browser,js,route,w);
      try{
