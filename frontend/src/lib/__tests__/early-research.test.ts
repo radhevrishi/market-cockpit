@@ -131,3 +131,29 @@ test('one batch can recover a sale missed on market cap, withhold a small award 
   assert.equal(fail.rows[0].status,'watch');
   assert.match(fail.notes.join(' '),/accounts unavailable/);
 });
+
+test('ambiguous funding, restricted awards and routine work never establish two qualifying changes',()=>{
+  function review(...text:string[]){
+    const c=issuer(text.map((t,i)=>event(t,i+'.pdf')));
+    const row=earlyChange([c],day)[0];
+    return row?research(row,c,{},accounts,day):undefined;
+  }
+  for(const records of [
+    ['We secured an order of ₹80 crore and received funds on preferential allotment.'],
+    [plant,'We secured a contract, with a bank guarantee of ₹80 crore.'],
+    [plant,'Our wholly owned subsidiaries have secured a new order of ₹80 crore.'],
+    [order,'Our plant resumed production after maintenance.'],
+    [order,'We commissioned a manufacturing facility in a joint venture.'],
+    [order,'We sold our assets and raised ₹150 crore under a preferential issue.'],
+    [order,'Our new production line was commissioned in March 2023.'],
+    [order,'A customer commissioned our company to construct a plant.'],
+    [order,'We received ₹40 crore from the bank for a new plant. Preferential allotment was approved.'],
+    [order,plant,'Production at our factory has been discontinued.'],
+    [order,plant,'Resignation of our statutory auditor with immediate effect.'],
+    [order,plant,'The promoter pledged 40% of its stake.'],
+    ...['We have defaulted on repayment of debt.', 'Disclosure defaults on repayment of Principal Amount and Interest',
+      'Default on payment of interest/repayment of principal amount on loans'].map(t=>[order,plant,t]),
+  ])assert.ok(!review(...records)?.research?.priority,records.join(' '));
+  assert.equal(review(order,plant,'No defaults on repayment of principal.')?.research?.priority,true);
+  assert.equal(review(order,'Our manufacturing facility resumed production.')?.research?.clue,true);
+});

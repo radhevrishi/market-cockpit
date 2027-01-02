@@ -97,6 +97,7 @@ function orderFloor(s:string):NonNullable<EarlyEvidence['amountFloor']>['qualifi
 // The one amount must belong to this transaction, even if a different
 // sentence in the same press release contains the only currency sign.
 function awardValue(e:EarlyEvent,s:string){
+  if(/\b(?:bank guarantee|security deposit|performance (?:security|bond|guarantee)|advance (?:received|payment)|earnest money|penalty|retention money|funds? received|preferential (?:issue|allotment))\b/i.test(s))return null;
   const pos=s.search(/(?:₹|\bINR\b|\bRs\.?)\s*\d/i);
   if(pos<0)return null;
   const before=s.slice(0,pos).split(/[!?;]|\.(?:\s|$)/).pop()??'';
@@ -178,17 +179,22 @@ function classify(c:EarlyCompany,e:EarlyEvent,s:string):Candidate[] {
   if(capitalNoun.test(s)&&!/\b(?:monitoring agency|utili[sz]ation of (?:issue |the )?proceeds|rights issue application|application submitted|application form|statement of deviation)\b/i.test(s)&&!/\b(?:subsidiar\w*|ESOP\w*|employee stock|bonus shares|debt conversion|conversion of (?:debt|loans?)|non[- ]cash|other than cash|dividend warrant|offer for sale|inter[- ]se)\b/i.test(s)){
     const paid=/\b(?:(?:funds?|cash|money|payment|consideration|proceeds) (?:was |has been )?received|(?:received|receipt of) (?:the |new |cash |full |entire |balance |remaining |subscription |warrant |share application ){0,5}(?:funds|amount|money|payment|consideration|proceeds)|raised (?:₹|INR|Rs)|(?:capital|equity) (?:was |has been )?infused|infused (?:₹|INR|Rs))|(?:received|receipt of)\s+(?:₹|INR|Rs)/i.test(s)
       && !/\b(?:subscription applications?|applications? received|received (?:an? )?(?:offer|approval|proposal)|loan|debentures?|credit limit|proceeds (?:of|from) sale)\b/i.test(s);
-    const amountCr=amount(e,s);
+    // Never assign one cheque to two events or count bank financing as equity.
+    const competing=orderNoun.test(s)||/\b(?:advance|from (?:the |our |a )?bank|bank financing|security deposit|guarantee|asset sale|sold (?:our |its |the )?assets?|sale of (?:land|property|assets?))\b/i.test(s);
+    const amountCr=competing?null:amount(e,s);
     const partial=/\b(?:partly paid|partial|upfront|tranche|application money|warrants?)\b/i.test(s)&&!/\b(?:fully paid|entire consideration|full payment)\b/i.test(s);
     const scale=amountCr!=null&&amountCr>=(c.mc! * EARLY_LIMITS.capitalPct/100);
     if(paid||/\b(?:preferential|warrants?|rights issue|QIP|qualified institutions? placement|infusion|raising of funds)\b/i.test(s)&&/\b(?:allot\w*|issued|placement|approved|infusion|raising of funds|rights issue)\b/i.test(s))
-      add('capital',firm&&paid?(partial?'Partial funding reported':'Equity funding received'):'Equity funding to verify',paid,scale&&!partial,paid&&!partial?amountCr:null);
+      add('capital',firm&&paid&&!competing?(partial?'Partial funding reported':'Equity funding received'):'Equity funding to verify',paid&&!competing,scale&&!partial,paid&&!partial?amountCr:null);
   }
 
   if(!lab&&!resumed&&plant.test(s)&&!/\b(?:shutdown|closure|shut down|disruption|sale of|disposal|closed|fire at|outage|resumption|maintenance|credit facility|banking facility)\b/i.test(s)){
     const done=/\b(?:commissioned|commissions [^.!?]{1,90}(?:plant|manufacturing (?:unit|facility)|production line)|(?:fully )?operationali[sz]ed (?:its |the )?(?:manufacturing )?(?:facility|plant)|commercial (?:production|operations?) (?:has |have |was )?(?:started|commenced|begun)|(?:commenced|started|commencement of) commercial (?:production|operations?)|began production|started manufacturing)\b/i.test(s);
     const ancillary=/\b(?:captive (?:solar |wind )?(?:power|plant|energy)|(?:solar|power) (?:plant|project).{0,80}captive|(?:plant|facility) for (?:our |a |the )?(?:client|customer)|machinery (?:was |has been )?commissioned)\b/i.test(s);
-    if(ancillary)add('capacity','Project scope to verify',false,false);
+    const dated=s.match(/\b(?:commissioned|operational(?:ised)?|started|commenced)\s+(?:in|on|since|during)\s+(?:\d{1,2}[\s/-]+)?(?:[A-Za-z]+[\s,/-]+)?(20\d\d)\b/i);
+    const historical=dated&&Number(dated[1])<Number(e.date.slice(0,4))-1;
+    const client=sharedAward.test(s)||/\b(?:customer|client) (?:has )?commissioned (?:us|our company)\b/i.test(s);
+    if(ancillary||historical||client)add('capacity','Project scope to verify',false,false);
     else if(done||/\b(?:expansion|capacity addition|new plant|new (?:manufacturing )?facility|commissioning|new production line)\b/i.test(s))
       add('capacity',firm&&done
         ? subsidiary.test(s)?'Subsidiary production or commissioning reported'
@@ -205,7 +211,7 @@ function classify(c:EarlyCompany,e:EarlyEvent,s:string):Candidate[] {
   // Backlog and new awards may appear in the same release. A separate
   // award can be reviewed, but never size it using the outstanding book.
   const orderText=s.replace(/\border book\b/ig,'backlog');
-  if(orderNoun.test(orderText)&&!/\b(?:judg\w*|tribunal|tax|GST|SEBI|customs?|excise|court|GSTIN|CGST|SGST|IGST|penal\w*|adjudication|commissioner|statutory|litigation|regulatory|appeal|contempt|penalties|impos\w*|penalty|regulator|demand notice|demand order|arbitr\w*|tender|lowest bidder|L-?1|MoU|LoI|letter of intent|subcontracted|contract labour|share purchase|awarded to (?!us\b|the company\b)|placed (?:an? )?order|purchase of shares|subsidiary|unauthori[sz]ed|show cause|workmen|criminal|arbitration|in order to|awarding of|NCLT)\b/i.test(s)){
+  if(orderNoun.test(orderText)&&!subsidiary.test(s)&&!/\b(?:judg\w*|tribunal|tax|GST|SEBI|customs?|excise|court|GSTIN|CGST|SGST|IGST|penal\w*|adjudication|commissioner|statutory|litigation|regulatory|appeal|contempt|penalties|impos\w*|penalty|regulator|demand notice|demand order|arbitr\w*|tender|lowest bidder|L-?1|MoU|LoI|letter of intent|subcontracted|contract labour|share purchase|awarded to (?!us\b|the company\b)|placed (?:an? )?order|purchase of shares|subsidiary|unauthori[sz]ed|show cause|workmen|criminal|arbitration|in order to|awarding of|NCLT)\b/i.test(s)){
     const win=/\b(?:secured|secures|bagged|bags|won|wins|receipt of|receiv(?:ed|es|ing)(?: of)?|been awarded|bagging of)\b[^.?!]{0,80}\b(?:orders?|contracts?|letter of award|LoA)\b|\b(?:orders?|contracts?) (?:has been |were |was )?(?:won|received|secured|awarded)\b/i.test(orderText.replace(/(\d)\.(?=\d)|\bRs\./gi,'$1'));
     const repeat=/\b(?:previous|last|prior) (?:financial |fiscal )?year\b|\b(?:previously|already|earlier) (?:announced|reported|disclosed|secured|won)\b|\b(?:execution (?:has begun|is underway)|recently received|in continuation of|progress update on)\b/i.test(s);
     const intent=/(?:letter[\W_]*of[\W_]*intent|(?:^|[^a-z])(?:loi|l-?1(?:[\W_]*bidder)?)(?![a-z]))/i.test((url??'').split(/[?#]/)[0].replace(/%20/ig,' '));
@@ -255,10 +261,14 @@ function readCompany(c:EarlyCompany,cut:number): EarlyRow|null {
     const s=(clean(e.text)||clean(e.title)).slice(0,1200);
     if(!s||/^(?:order \/ contract received|order win \/ contract|capacity \/ plant update|fund raise|management change|results filed)$/i.test(s))continue;
     if(e.primary&&link(e.url)){
-      const hold=/\b(?:resignation of (?:the )?(?:statutory )?auditors?|auditor resigned|admitted (?:to|into) (?:CIRP|insolvency)|default on (?:a )?(?:loan|debt|interest)|fraud reported)\b/i.test(s);
+      const defaultRisk=/\bdefault(?:s|ed)? (?:on|in) (?:the |a )?(?:(?:re)?payment of (?:the )?)?(?:loans?|debts?|interest|principal|dues)\b/i.test(s)&&
+        !/\b(?:no|nil|zero|not|without|no instances? of) defaults?\b|\bdefaults?[^.;]{0,80}\b(?:nil|none)\b/i.test(s);
+      const pledge=s.match(/\bpromoters?\b[^.]{0,50}\bpledged\s+(\d+(?:\.\d+)?)\s*%/i);
+      const hold=defaultRisk||!!pledge&&Number(pledge[1])>=20||
+        /\b(?:resignation of (?:the |our |a )?(?:statutory )?auditors?|auditor (?:has )?resigned|admitted (?:to|into) (?:CIRP|insolvency)|fraud reported)\b/i.test(s);
       if(hold)risks.push(e.date+' · '+clean(e.source)+' · '+s.slice(0,150));
       if(rating.test(s)&&worse.test(s))blocked.set('credit',e.date);
-      if(plant.test(s)&&/\b(?:suspend\w*|suspension|closure|shut ?down|halted|ceased|stoppage)\b/i.test(s))blocked.set('capacity',e.date);
+      if(plant.test(s)&&/\b(?:suspend\w*|suspension|closure|shut ?down|halted|ceased|discontinued|stoppage)\b/i.test(s))blocked.set('capacity',e.date);
       if(cancel.test(s)||setback.test(s)){
         // Without stable transaction IDs, a later adverse notice for the same
         // kind blocks promotion. Never re-use a superseded amount as live.

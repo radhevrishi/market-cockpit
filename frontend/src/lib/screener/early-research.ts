@@ -54,7 +54,7 @@ export function research(row:EarlyRow,c:EarlyCompany,s:Partial<ScreenRow>|undefi
   const meaningfulOrder=!!accounts&&!!order&&(order.amountFloor?.cr??order.amountCr??0)>=accounts.sales*.1;
   const capital=proof.some(e=>e.kind==='capital'&&(e.amountCr??0)>=.05*row.mc);
   const control=proof.some(e=>e.kind==='control');
-  const capacity=proof.some(e=>e.kind==='capacity'&&!/lab opened|scope to verify/i.test(e.label)&&!e.review?.subsidiary&&!/subsidiar|\bWOS\b/i.test(e.text));
+  const capacity=proof.some(e=>e.kind==='capacity'&&!/lab opened|scope to verify|production resumed/i.test(e.label)&&!e.review?.subsidiary&&!/subsidiar|\bWOS\b/i.test(e.text));
   const deliveries=proof.some(e=>e.kind==='product');
   const demand=deliveries||meaningfulOrder;
   const small=row.mc<=1000;
@@ -80,13 +80,14 @@ export function research(row:EarlyRow,c:EarlyCompany,s:Partial<ScreenRow>|undefi
   const paired=(capital||control)&&(capacity||demand)||capacity&&demand;
   const priority=row.status==='signal'&&small&&fresh&&paired&&liquid&&finite(c.de)&&finite(c.plg)&&finite(c.fsc)&&
     finite(cash)&&cash>0&&!row.risks.some(x=>!/Check dilution/.test(x));
+  const restart=!!order&&proof.some(e=>e.label==='Production resumed'&&!/maintenance|routine|scheduled shutdown/i.test(e.text));
   const lead=row.evidence.some(e=>within(e.date,asOf,90)&&!e.review?.watch&&
     ['control','leadership','capital','credit','product','acquisition','turnaround'].includes(e.kind));
   const uncertainOrder=capacity&&!!order&&!meaningfulOrder;
-  const clue=small&&fresh&&!first.review?.recap&&!priority&&(lead||paired||uncertainOrder||
+  const clue=small&&fresh&&!first.review?.recap&&!priority&&(lead||paired||uncertainOrder||restart||
     row.status==='signal'&&(capacity||meaningfulOrder||!!first.review?.subsidiary)&&operating);
   const headline=priority?'Small company · linked changes':paired?'Multiple reported changes':
-    uncertainOrder?'Plant and orders · verify scale':lead&&small&&row.status==='watch'?'Early lead · verify execution':first.review?.recap?'Repeated disclosure':
+    restart?'Restart and orders · verify scale':uncertainOrder?'Plant and orders · verify scale':lead&&small&&row.status==='watch'?'Early lead · verify execution':first.review?.recap?'Repeated disclosure':
     row.status==='watch'?'Evidence to check':operating?'Event + sales and EPS growth':'Single business event';
   const caution=first.review?.watch?first.review.note.split('. ')[0]:
     row.risks[0]??(finite(cash)&&cash<=0?'Operating cash '+(cash===0?'was zero':'was negative')+' in '+accounts!.year:
