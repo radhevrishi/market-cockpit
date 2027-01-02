@@ -7,6 +7,7 @@ import { PanelFreshness } from '@/components/PanelFreshness';
 // Holiday-aware IST market-hours check for honest LIVE/last-close labels.
 import { isIndianMarketOpen } from '@/lib/market-hours';
 // PATCH 0544 — AUDIT #76 shared quote fetch (dedupe + 60s module cache).
+import { sameMovers, type MoverStock as Stock } from '@/lib/mover-quotes';
 import { fetchQuotesShared } from '@/lib/hooks/useMarketQuotes';
 // Institutional event-attribution engine (same one that powers the home page
 // Top Movers). Wired into the Movers tab so the tab named after attribution
@@ -27,19 +28,6 @@ import {
 } from '@/lib/movers-attribution';
 // User's "book" — conviction bench. Held + watchlist come from localStorage.
 import { getConvictionTickers, readConvictionBeats } from '@/lib/conviction-beats';
-
-interface Stock {
-  ticker: string;
-  company: string;
-  sector: string;
-  price: number;
-  change: number;
-  changePercent: number;
-  volume: number;
-  marketCap: number;
-  previousClose: number;
-  cap: string; // 'Large' | 'Mid' | 'Small'
-}
 
 type CapFilter = 'All' | 'Large' | 'Mid' | 'Small' | 'Mid & Small';
 type MoveToken = '+2%' | '+4%' | '+6%' | '-2%' | '-4%' | '-6%';
@@ -219,7 +207,7 @@ export default function MoversPage() {
       setIsRefreshing(true);
       // PATCH 0544 — Shared quote fetch dedupes with /heatmap when user
       // toggles inside /market-snapshot within the 60s cache window.
-      const json = await fetchQuotesShared({ market: 'india', signal: ctl.signal, force });
+      const json = await fetchQuotesShared({ market: 'india', grid:true, signal: ctl.signal, force });
 
       const stocks: Stock[] = ((json as { stocks?: Record<string, unknown>[] }).stocks || [])
         .filter(isValidStock)
@@ -236,13 +224,7 @@ export default function MoversPage() {
           cap: classifyCap({ indexGroup: s.indexGroup as string, marketCap: s.marketCap as number }),
         }));
 
-      // AUDIT_100 #86 — compare-by-cheap-hash before triggering re-render.
-      // Polling fetches were re-setting state every 60s even when the upstream
-      // payload was byte-identical, causing the whole table tree to re-render.
-      setAllStocks(prev => {
-        const sig = (arr: Stock[]) => arr.length + '|' + arr.slice(0, 50).map(s => `${s.ticker}:${s.price}:${s.changePercent}`).join(',');
-        return sig(prev) === sig(stocks) ? prev : stocks;
-      });
+      setAllStocks(prev=>sameMovers(prev,stocks)?prev:stocks);
       setLastUpdated(new Date()); __moversRetryCount = 0;
       setMarketOpen(isIndianMarketOpen());
     } catch (err: any) {

@@ -1,3 +1,4 @@
+import {indiaBuildSlot,INDIA_REBUILD_WINDOW_MIN} from './screener/rebuild-schedule';
 import {refreshState} from './guidance-board/refresh';
 // zzz907 — APP SCHEDULER: the app runs its own scheduled jobs.
 //
@@ -365,7 +366,7 @@ async function moversJob(ctx: JobCtx): Promise<JobOutcome> {
   // 2xx OR 4xx ends a market (4xx = the route answered); 5xx / network → the one retry
   let bad: CallResult | null = null;
   for (const market of ['india', 'us']) {
-    const r = await ctx.call(`/api/market/quotes?market=${market}&refresh=1`, { timeoutMs: 90_000 });
+    const r = await ctx.call(`/api/market/quotes?market=${market}&refresh=1&view=summary&limit=1&fields=ticker`, { timeoutMs: 90_000 });
     if (!(r.status >= 200 && r.status < 500)) bad = r;
   }
   return bad ? fail(bad, 'market/quotes') : { ok: true, status: 200 };
@@ -589,12 +590,12 @@ export const APP_JOBS: readonly AppJob[] = [
     if (!(await (await import('./screener/rows-version')).snapshotOutdated('US'))) return { ok: true, status: 200 };
     return http('POST', '/api/v1/cron/build-screener?market=US', 840_000, { retry: false })(ctx);
   } },
-  // zzz939 — India screener: NSE price files + screener.in company pages (a slice each hour until every company is read, then ~weekly)
   // The 90-day concall scan needs heavy upstream fetches when Redis windows expire. Run hourly rather than three times/hour so page navigation isn't competing with repeated 85s rebuilds.
   // zzz1212 — Transformation Radar coverage: read the next ≤150 unread transcripts / investor presentations / results documents
   // (newest first) so coverage reaches the whole window instead of the newest 80; every result is stored per document.
   { name: 'radar-coverage', crons: ['7 * * * *'], timeoutMs: 3 * MIN, workflow: BRIDGE, does: 'GET /api/v1/concall-intel/transformation-screener?days=90&coverage=1 (reads the next unread concall documents into the radar)', run: http('GET', '/api/v1/concall-intel/transformation-screener?days=90&limit=1&coverage=1', 120_000) },
-  { name: 'build-screener-in', crons: ['5,25,45 * * * *'], timeoutMs: 15 * MIN, workflow: BRIDGE, does: 'POST /api/v1/cron/build-screener?market=IN (Railway fallback when external runner is enabled)', run: screenerBuildJob('IN') },
+  // Daily rolling coverage including closed days, plus bounded trading and close-file refreshes.
+  { name: 'build-screener-in', crons: ['5 2 * * *', '45 3 * * 1-5', '15,45 4-9 * * 1-5', '5,25,45 10-13 * * 1-5', '5 15 * * 1-5', '45 16 * * 1-5'], timeoutMs: 15 * MIN, workflow: BRIDGE, does: 'POST /api/v1/cron/build-screener?market=IN (Railway fallback when external runner is enabled)', run: screenerBuildJob('IN') },
   // book-watch.yml — all GET
   { name: 'refresh-bench', crons: ['4 3 * * *'], timeoutMs: 4 * MIN, workflow: BOOK, does: 'GET /api/v1/cron/refresh-bench', run: http('GET', '/api/v1/cron/refresh-bench', 90_000) },
   { name: 'book-watch', crons: ['30 5 * * 1-5', '4 12 * * 1-5', '4 15 * * 1-6'], timeoutMs: 5 * MIN, workflow: BOOK, does: 'GET /api/v1/cron/refresh-bench, then GET /api/v1/cron/book-watch', run: bookWatchJob },
@@ -863,10 +864,18 @@ export const GITHUB_SCHEDULED: ReadonlyArray<{ workflow: string; why: string }> 
 
 // ── pure decisions ──────────────────────────────────────────────────────────
 
+/** Weekday holidays leave the daily coverage slot as the last actual
+ * India build. Manual owner actions go straight to runOne, as before. */
+export function lastJobSlot(job:Pick<AppJob,'name'|'crons'>,now:Date):Date|null {
+  const slot=prevSlot(job.crons,now);
+  return slot && job.name==='build-screener-in' && !indiaBuildSlot(slot)
+    ? prevCronSlot(job.crons[0],now) : slot;
+}
+
 /** How long after `slot` the job may still start: up to the next slot, at most MAX_WINDOW_MIN. */
-export function slotWindowMs(job: Pick<AppJob, 'crons'>, slot: Date): number {
+export function slotWindowMs(job: Pick<AppJob, 'crons'> & {name?:string}, slot: Date): number {
   const nx = nextSlot(job.crons, slot);
-  const cap = MAX_WINDOW_MIN * MIN;
+  const cap = (job.name==='build-screener-in'?INDIA_REBUILD_WINDOW_MIN:MAX_WINDOW_MIN) * MIN;
   return nx ? Math.min(cap, nx.getTime() - slot.getTime()) : cap;
 }
 /** Lock TTL (seconds): the job's time budget (incl. the one 45 s retry) + 2 min of slack for the heartbeat. */
@@ -881,7 +890,7 @@ export interface DueSlot { job: AppJob; slot: Date; windowEnds: Date; lockKey: s
  * Due when: the latest slot ≤ now is still inside its window, and no success has been recorded at/after the slot.
  */
 export function dueSlot(job: AppJob, now: Date, lastOkIso: string | null | undefined): DueSlot | null {
-  const slot = prevSlot(job.crons, now);
+  const slot = lastJobSlot(job, now);
   if (!slot) return null;
   const win = slotWindowMs(job, slot);
   if (now.getTime() - slot.getTime() >= win) return null;
@@ -1070,8 +1079,10 @@ async function secondTries(now: Date, base: string, secret: string): Promise<voi
   const stop = await (await import('./job-control')).stoppedJobs();
   for (let i = 0; i < APP_JOBS.length; i++) {
     const job = APP_JOBS[i];
-    const slot = prevSlot(job.crons, now);
+    const slot = lastJobSlot(job, now);
     if (!slot || stop.paused.includes(job.name) || stop.off.includes(job.name)) continue;
+    // Avoid the general eight-hour replay after a missed closing build.
+    if (job.name==='build-screener-in' && now.getTime()-slot.getTime()>=slotWindowMs(job,slot)) continue;
     const base0 = { name: job.name, slot, next: nextSlot(job.crons, slot), windowMs: slotWindowMs(job, slot), row: rows[i] || null, now };
     if (!secondTry({ ...base0, tries: 0 }).go) continue;
     const againKey = `${lockKeyFor(job.name, slot)}:again`;
@@ -1113,7 +1124,7 @@ async function tick(base: string, secret: string): Promise<void> {
   const cands = APP_JOBS.filter((j) => {
     if (stop.paused.includes(j.name) || stop.off.includes(j.name)) return false;
     if (running.has(j.name)) return false;
-    const s = prevSlot(j.crons, now);
+    const s = lastJobSlot(j, now);
     if (!s || now.getTime() - s.getTime() >= slotWindowMs(j, s)) return false;
     return settled.get(j.name) !== s.toISOString().slice(0, 16);
   });
@@ -1157,7 +1168,7 @@ async function tick(base: string, secret: string): Promise<void> {
   for (let i = 0; i < cands.length; i++) {
     const job = cands[i];
     const d = dueSlot(job, now, rows[i]?.last_ok_at || null);
-    if (!d) { const s = prevSlot(job.crons, now); if (s) settled.set(job.name, s.toISOString().slice(0, 16)); continue; }
+    if (!d) { const s = lastJobSlot(job, now); if (s) settled.set(job.name, s.toISOString().slice(0, 16)); continue; }
     if ([...running].filter((n) => !LIGHT_JOBS.some((l) => l.name === n)).length >= MAX_CONCURRENT) return;   // the rest waits for a later tick (still inside its window); light jobs do not count
     const got = await kvSetNX(d.lockKey, { state: 'running', at: new Date().toISOString(), pid: process.pid }, lockTtlSec(job));
     if (!got) {

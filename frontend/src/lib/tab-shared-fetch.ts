@@ -2,7 +2,8 @@
 // tabs open the same URL was fetched once per tab. Tabs now tell each other over a BroadcastChannel (nothing is written to
 // storage): a tab that fetches announces it, the others wait for its answer (up to 6 s) instead of asking the server too,
 // and every tab reuses another tab's answer for `maxAgeMs`.
-type Entry = { at: number; data: unknown; remote: boolean };
+import {quoteHeaders,unchangedQuotes} from './quote-validation';
+type Entry = { at: number; data: unknown; remote: boolean; tag?:string };
 const cache = new Map<string, Entry>();
 const busyUntil = new Map<string, number>();
 const waiters = new Map<string, Array<(d: unknown) => void>>();
@@ -38,11 +39,14 @@ export async function sharedFetchJson<T = unknown>(url: string, maxAgeMs: number
   }
   try { ch?.postMessage({ type: 'busy', url }); } catch { /* channel closed */ }
   try {
-    const r = await fetch(url, { cache: 'no-store', signal });
-    if (!r.ok) throw new Error(String(r.status));
-    const data = await r.json();
+    const headers=quoteHeaders(url,hit?.tag);
+    const r = await fetch(url, { cache: 'no-store', signal, ...(headers?{headers}:{}) });
+    const unchanged=!!hit&&unchangedQuotes(r,headers)&&cache.get(url)===hit;
+    if (!r.ok&&!unchanged) throw new Error(String(r.status));
+    const data = unchanged?hit.data:await r.json();
+    const tag=headers?r.headers?.get?.('etag'):null;
     const at = Date.now();
-    cache.set(url, { at, data, remote: false });
+    cache.set(url, { at, data, remote: false, ...(tag?{tag}:{}) });
     try { ch?.postMessage({ type: 'data', url, at, data }); } catch { /* too large to post, or closed */ }
     return data as T;
   } catch {

@@ -264,6 +264,9 @@ function linkTarget(r:GbRecord,c:GbChange,last:{guide:GbChange;prev:GbRecord}|un
   const url=r.src.u,prior=prev.src.u;
   if(!url||!prior||!r.src.primary||!prev.src.primary||!/^https?:\/\//i.test(url)||!/^https?:\/\//i.test(prior)
     ||primaryDoc(url)===primaryDoc(prior)||prev.review?.length||!explicitTarget(o)||days(prev.d,r.d)>130)return c;
+  // The change verb must refer directly to management's target. A fund
+  // raise or a price increase near a separate forecast is not a revision.
+  if(/\b(?:acquir\w*|acquisitions?|merg\w*|including|excluding|divest\w*|disposed|discontinued|organic|pro forma)\b/i.test([c.quote,o.quote].join(' ')))return c;
   const up=mid(c.a)>mid(o.a);
   const raise=/\b(?:rais(?:e|ed|ing)|upgrad(?:e|ed|ing)|increas(?:e|ed|ing)|revis(?:e|ed|ing)\b[^.?!]*\bupwards?)\b/i;
   const cut=/\b(?:lower(?:ed|ing)?|cut(?:ting)?|reduc(?:e|ed|ing)|revis(?:e|ed|ing)\b[^.?!]*\bdownwards?)\b/i;
@@ -274,7 +277,11 @@ function linkTarget(r:GbRecord,c:GbChange,last:{guide:GbChange;prev:GbRecord}|un
   if(held){
     if(!/^we (?:are |have )?(?:reaffirm(?:ed|ing)?|reiterat(?:e|ed|ing)|maintain(?:ed|ing)?) (?:the |our )?[^.?!;]{0,90}\b(?:guidance|target|outlook|forecast)\b/i.test(c.quote!)
       ||raise.test(c.quote!)||cut.test(c.quote!)||/\b(?:but|except|withdraw\w*|revis\w*|without|excluding|including|instead)\b/i.test(c.quote!))return c;
-  }else if(!(up?raise:cut).test(c.quote!)||(up?cut:raise).test(c.quote!))return c;
+  }else{
+    const statement=compactFiscalYears(c.quote!).replace(/\b(?:FY|fiscal year|financial year)\s*['’]?(\d{2,4})\b/gi,'FY$1');
+    if(!/^(?:accordingly,?\s+)?(?:we (?:are |have )?|the company (?:is |has )?)(?:rais(?:e|ed|ing)|upgrad(?:e|ed|ing)|increas(?:e|ed|ing)|revis(?:e|ed|ing)|lower(?:ed|ing)?|cut(?:ting)?|reduc(?:e|ed|ing))\s+(?:(?:our|its|the|for|FY\d{2,4}|full[- ]year|annual|consolidated|standalone|total|net|gross|profit|after|tax|sales|turnover|revenue|growth|top[- ]line|EBITDA|EBIT|PAT|operating|margin)\s+){0,12}(?:guidance|target|forecast|outlook)\b/i.test(statement)
+      ||!(up?raise:cut).test(statement)||(up?cut:raise).test(statement))return c;
+  }
   const point=(x:GbChange):GuGuidancePoint=>({metric:x.m,period:x.per,low:x.a[0],high:x.a[1],midpoint:mid(x.a),
     currency:x.cur,unit:x.u,isGrowthRate:x.pct,raw:x.quote});
   const change:GuChange={metric:c.m,before:point(o),after:point(c),direction:held?'FLAT':up?'UP':'DOWN',
@@ -298,7 +305,7 @@ export function identifyFirst(c:GbChange):GbChange {
 }
 /** Process each issuer in time order. Matching midpoints alone do not identify
  * a repeat, and an intervening cut breaks the previous upgrade sequence. */
-export function tidy(list: readonly GbRecord[]): { rows: GbRecord[]; repeats: number; fixed: number } {
+export function tidy(list: readonly GbRecord[], priorOutsideWindow?:(r:GbRecord,c:GbChange)=>{guide:GbChange;prev:GbRecord}|undefined): { rows: GbRecord[]; repeats: number; fixed: number } {
   let repeats=0,fixed=0;
   const by = new Map<string,GbRecord[]>(),rows:GbRecord[]=[];
   for(const raw of list){
@@ -338,7 +345,7 @@ export function tidy(list: readonly GbRecord[]): { rows: GbRecord[]; repeats: nu
           const guide=prev.ch.find(o=>sameGuide(c,o));
           if(guide) return prev.k==='UNSURE'||guide.review ? undefined : {guide,prev};
         }
-        return undefined;
+        return priorOutsideWindow?.(r,c);
       };
       if(r.k==='INITIATE'){
         const ch=r.ch.map(c=>linkTarget(r,c,prior(c)));

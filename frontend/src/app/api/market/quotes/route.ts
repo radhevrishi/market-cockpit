@@ -1,3 +1,4 @@
+import {quoteResponse} from '@/lib/quote-response';
 import { NextResponse } from 'next/server';
 import { fetchNifty50, fetchNiftyNext50, fetchNifty500, fetchNifty200, fetchNiftyMidcap50, fetchNiftyMidcap100, fetchNiftyMidcap250, fetchNiftySmallcap50, fetchNiftySmallcap100, fetchNiftySmallcap250, fetchNiftyMicrocap250, fetchNiftyTotalMarket, fetchGainers, fetchLosers, buildDynamicSectorMap, normalizeSector, NIFTY50_SECTORS } from '@/lib/nse';
 import { fetchQuotesWithFallback, US_TOP } from '@/lib/yahoo';
@@ -49,9 +50,9 @@ export async function GET(request: Request) {
       build: () => buildQuotes(market, index),
       isUsable: (d) => !!d && ((Array.isArray(d.stocks) && d.stocks.length > 0) || (Array.isArray(d.gainers) && d.gainers.length > 0)),
     });
-    return NextResponse.json(shape(r.value), {
-      headers: { ...swrHeaders(r, cc), 'X-Projection': allowFields || limitN != null || leanOpts.view !== 'full' || leanOpts.tickers ? '1' : '0' },
-    });
+    return quoteResponse(request,shape(r.value),{
+      ...swrHeaders(r, cc), 'X-Projection': allowFields || limitN != null || leanOpts.view !== 'full' || leanOpts.tickers ? '1' : '0',
+    },_forceFresh);
   } catch (error) {
     if (error instanceof SwrUnusableError && error.value) {
       return NextResponse.json(shape(error.value), { headers: { 'Cache-Control': 'no-store', 'x-mc-cache': 'miss' } });

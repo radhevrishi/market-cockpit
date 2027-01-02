@@ -7,7 +7,13 @@ import { periodResult } from '../guidance-upgrades-validate';
 // the site already holds (graded US results, screener snapshot, daily prices, estimate history) and keeps its own record, so the history
 // grows past 120 days and the facts of the day stay as they were first seen. No AI, no paid source.
 import {annualRecords,reconcileAnnual} from './annual';
-import {readIndexStrict,realDocsKv} from '../guidance-docs-store';
+import {replayIndia,type RecheckState} from './india-recheck';
+import {archivedPriors,retainTargets} from './prior-targets';
+import {indiaRevisionQuotes} from './sector-revisions';
+import {attachUsQuarterEvidence} from './us-quarter-server';
+import {indiaScope} from './india-scope';
+import {reviewUsTargets,retainUsPriors} from './us-targets';
+import {getDoc,readIndexStrict,realDocsKv} from '../guidance-docs-store';
 import { withReviewedRates } from './filing-checks';
 import { marketDate } from '../exchange-calendar';
 import { readDeliveries } from './delivery-server';
@@ -41,8 +47,8 @@ import type { GbChange, GbEst, GbMarket, GbPayload, GbRecord, GbReject, GbRow, G
 const validDay = (d:string,today:string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d<=today && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0,10)===d;
 const DAY = 86_400_000;
 export const boardKey = (m: GbMarket) => `guidance-board:v${GB_VERSION}:${m}`;
-export const recordKey = (m: GbMarket) => `guidance-board:rec:v${m==='IN'?4:2}:${m}`;
-interface Store { v: 1; since: string; rows: GbRecord[]; statements?:IndiaStatementLink[] }
+export const recordKey = (m: GbMarket) => `guidance-board:rec:v${m==='IN'?5:3}:${m}`;
+interface Store { targets?:GbRecord[]; replay?:RecheckState; v: 1; since: string; rows: GbRecord[]; statements?:IndiaStatementLink[] }
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
 
 /** New reading over the stored one: figures follow the engine (it corrects itself), facts of the day stay as first seen. */
@@ -184,7 +190,7 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   if (!isUsableLastGood(lg)) throw new Error('the 120-day guidance answer is not stored yet');
   const events = (lg.body.events as GuidanceEvent[]).filter((e) => e.market === m), rejected: GbReject[] = [];
   for (const e of events) for (const i of e.validationIssues || []) if (i.severity === 'INVALID') rejected.push({ t: e.ticker, d: e.announcement_date.slice(0, 10), text: i.text });
-  const store = await read<Store>(recordKey(m)) ?? (m==='IN' ? await read<Store>('guidance-board:rec:v3:IN') : null), first = store ? nowS : '';   // '' = part of the first fill, so no speed is claimed for it
+  const store = await read<Store>(recordKey(m)) ?? await read<Store>(m==='IN'?'guidance-board:rec:v4:IN':'guidance-board:rec:v2:US') ?? (m==='IN' ? await read<Store>('guidance-board:rec:v3:IN') : null), first = store ? nowS : '';   // '' = part of the first fill, so no speed is claimed for it
   const tail=(rows?:GbRecord[])=>rows?.filter(r=>r.m===m).map(r=>({...r,first}))??[];
   const automatic=[...events.map(e=>fromEvent(e,first)),...tail(lg.overflow?.events)].filter((r):r is GbRecord=>!!r&&validDay(r.d,today));
   for(const r of automatic){
@@ -199,21 +205,28 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
     .filter((r):r is GbRecord=>!!r&&validDay(r.d,today)&&r.d>=cutoff)
     .map(r=>repairBankTargets({...r,ch:r.ch.map(identifyFirst)}))
     .filter(r=>!automatic.some(o=>coversFirst(o,r)));
-  const queued=new Set(firsts.map(disclosureKey));
-  // One bounded index read per existing India refresh. Never reload or
-  // re-extract full PDFs here. A failed index read preserves the last board.
-  const docs=m==='IN'?(await readIndexStrict(realDocsKv()))?.rows??[]:[];
-  const inputs=m==='IN' ? withReviewedRates(reconcileAnnual([...automatic,...firsts],
-    annualRecords(docs,today,first)),today,first) : automatic;
-  const td=tidy(m==='IN'?applyVerifiedPairs(inputs,today):inputs);
+  const queued=new Set(firsts.map(r=>disclosureKey(indiaScope(r))));
+  // Read only previously stored material on this path. If an index read
+  // fails the previous board stays live. New filings use the same parser.
+  const kv=realDocsKv(1500);
+  const index=m==='IN'?await readIndexStrict(kv):null;
+  if(m==='IN'&&!index?.rows?.length&&store?.replay?.items.length)throw Error('Missing India document index');
+  const replay=m==='IN'?await replayIndia(index?.rows??[],store?.replay,today,cutoff,new Set(firsts.map(r=>r.t)),
+    id=>getDoc(id,kv),indiaRevisionQuotes,t0,Math.min(until,Date.now()+5000)):null;
+  const docs=replay?.index??[];
+  const previous=store?.rows??[];
+  const inputs=m==='IN' ? applyVerifiedPairs(withReviewedRates(reconcileAnnual([...automatic,...firsts],
+    annualRecords(docs,today,first)),today,first),today).map(indiaScope) : automatic.map(r=>reviewUsTargets(r));
+  const targets=m==='IN'?retainTargets(store?.targets??[],inputs,cutoff,today):retainUsPriors(store?.targets??[],previous,cutoff,today);
+  const td=tidy(inputs,m==='IN'?archivedPriors([...targets,...previous],cutoff):undefined);
   const extraOnly=(r:GbRecord)=>queued.has(disclosureKey(r))&&r.k==='INITIATE';
   const starts=(m==='IN'?td.rows.filter(extraOnly):tidy(firsts).rows).sort((a,b)=>b.d.localeCompare(a.d));
   await yieldToServer();
   // Preserve earlier ledgers for rollback, carrying only dated observations.
   const legacy=store?null:await read<Store>('guidance-board:rec:'+(m==='IN'?'v2:':'v1:')+m);
   const priorPrices=new Map(uniqueDisclosures(legacy?.rows??[],td.rows).map(r=>[r.id,r]));
-  const previous=store?.rows??[];
-  let recs=mergeRecords(m==='IN'?applyVerifiedPairs(previous,today):previous,td.rows.filter(r=>!extraOnly(r)),today);
+  let recs=mergeRecords(m==='IN'?applyVerifiedPairs(previous,today).map(indiaScope):previous.map(r=>reviewUsTargets(r)),td.rows.filter(r=>!extraOnly(r)),today);
+  if(m==='US')recs=recs.map(r=>reviewUsTargets(r,targets));
   if(m==='IN')recs=collapseReviews(recs.map(r=>reviewDisclosure(r,today))).sort((a,b)=>b.d.localeCompare(a.d)||a.t.localeCompare(b.t));
   if(!store)for(const r of recs){
     const old=priorPrices.get(r.id);
@@ -280,7 +293,7 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   const tick = new Map<string, GbRecord[]>(); for (const r of estTodo) tick.set(r.t, [...(tick.get(r.t) || []), r]);
   await pool([...tick], 4, until, async ([t, rs]) => { const e = await yahooEstimateTrend(m === 'IN' ? `${t}.NS` : t); if (e.length) for (const r of rs) r.est = readEstimate(e, r.d, now, r.est); });
 
-  const nextStore:Store={v:1,since:store?.since??today,rows:recs};
+  const nextStore:Store={v:1,since:store?.since??today,rows:recs,targets,replay:replay?.state};
   if(m==='US')await write(recordKey(m),nextStore,KEEP_DAYS*86_400);
   const [led,deliveries]=await Promise.all([ledgerJob,deliveryJob]);
   const a = assemble(m, recs, { snap, led, deliveries:deliveries??undefined, snapshotAt:snapD?.builtAt }, now);
@@ -317,13 +330,15 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   const missing=visible.filter(r=>r.k!=='CONTEXT'&&r.k!=='INITIATE'&&!r.px);
   const affected=new Set(missing.map(r=>r.t)).size;
   const notes=missing.length?[`${missing.length} non-initial ${missing.length===1?'record':'records'} across ${affected} ${affected===1?'company':'companies'} ${missing.length===1?'lacks':'lack'} usable prices.`]:[];
+  if(m==='US' && !await attachUsQuarterEvidence(visible,snap,today,snapD?.builtAt).catch(()=>false))
+    notes.push('SEC quarter comparisons could not be refreshed. Existing scores use only confirmed evidence.');
   if(resultReadFailed)notes.push('Reported results could not be refreshed.');
   if(!bench)notes.push('Benchmark prices unavailable. Price comparisons were not refreshed.');
   else if(failed.size)notes.push('Some price refreshes were deferred or failed. Check the last price date.');
   const out: GbPayload = {
     v: GB_VERSION, market: m, builtAt: new Date().toISOString(), sourceAt: new Date(lg.savedAt).toISOString(), from: recs.reduce((x, r) => (r.d < x ? r.d : x), today), bench: B.name,
     ...a, rows: visible,
-    checks: { rejected: rejected.filter((r) => { const k = `${r.t}${r.d}${r.text}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort((x, y) => y.d.localeCompare(x.d)).slice(0, 60), repeats: td.repeats, fixed: td.fixed, noPrice: missing.length, estRead: asked.filter((r) => r.est).length, estAsked: asked.length },
+    checks: { ...(replay?{recheck:{...replay.counts,retained:targets?.length??0}}:{}), rejected: rejected.filter((r) => { const k = `${r.t}${r.d}${r.text}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort((x, y) => y.d.localeCompare(x.d)).slice(0, 60), repeats: td.repeats, fixed: td.fixed, noPrice: missing.length, estRead: asked.filter((r) => r.est).length, estAsked: asked.length },
     fx: { eurUsd, usdInr: inr?.live === false && !inr.asOf ? null : inr?.usdInr ?? null }, notes,
   };
   if(!deliveries)out.notes.push('Delivery history could not be refreshed.');
@@ -341,13 +356,13 @@ export function cachedBoard(m:GbMarket,p:GbPayload|null|undefined):GbPayload|nul
   if(p.v===GB_VERSION)return p;
   // Serve the previous board during rollout, repairing duplicate ids in
   // memory. Keep the original timestamps and version until the rebuild.
-  return p.v===10?{...p,rows:uniqueDisclosures(p.rows.map(repairBankTargets))}:null;
+  return p.v===11?p:p.v===10?{...p,rows:uniqueDisclosures(p.rows.map(repairBankTargets))}:null;
 }
 export async function readBoard(m: GbMarket, passive=false): Promise<GbPayload | null> {
   const h=mem.get(m),now=Date.now();
   const cached=h && now-h.at<60_000;
   const usable=cached?h.p:cachedBoard(m,
-    await kvGet<GbPayload>(boardKey(m))??await kvGet<GbPayload>('guidance-board:v10:'+m));
+    await kvGet<GbPayload>(boardKey(m))??await kvGet<GbPayload>('guidance-board:v11:'+m)??await kvGet<GbPayload>('guidance-board:v10:'+m));
   if(!cached&&usable)mem.set(m,{at:now,p:usable});
   if(!busy.has(m)&&allowRecovery(passive,usable?.v===GB_VERSION?usable:null,recovery.get(m),now)){
     recovery.set(m,now);
@@ -357,6 +372,6 @@ export async function readBoard(m: GbMarket, passive=false): Promise<GbPayload |
 }
 /** The raises, cuts and repeats on record, for the track record of the Focus list. */
 export async function boardHistory(m: GbMarket, tickers: ReadonlySet<string>): Promise<GbRecord[]> {
-  const s = await kvGet<Store>(recordKey(m)).catch(() => null);
+  const s = await kvGet<Store>(recordKey(m)).catch(() => null)??await kvGet<Store>(m==='IN'?'guidance-board:rec:v4:IN':'guidance-board:rec:v2:US').catch(()=>null);
   return uniqueDisclosures((s?.rows || []).filter((r) => r.m===m&&tickers.has(r.t)).map(repairBankTargets));
 }

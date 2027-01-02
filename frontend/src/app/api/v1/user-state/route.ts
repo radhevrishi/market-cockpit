@@ -6,7 +6,8 @@
 //   GET  ?export=1[&tradebook=1] → saved user data and optional tradebook (nightly backup)
 //   PUT  {key, value, baseVersion, device}
 import { NextRequest, NextResponse } from 'next/server';
-import { isUserStateKey, listUserState, getUserState, putUserState, userStateHistory, exportUserState, UserStateConflict } from '@/lib/user-state-store';
+import { NOTES_BUNDLE } from '@/lib/user-vault-keys';
+import { hashOf, isUserStateKey, listUserState, getUserState, putUserState, userStateHistory, exportUserState, UserStateConflict } from '@/lib/user-state-store';
 import { safeEqual } from '@/lib/site-auth';
 
 export const dynamic = 'force-dynamic';
@@ -29,13 +30,30 @@ export async function GET(req: NextRequest) {
     }
   }
   try {
-    if (sp.get('list') === '1') return NextResponse.json({ ok: true, ...(await listUserState()) }, { headers: noStore });
+    if (sp.get('list') === '1') {
+      // Read the current index on every request. Only the polling client
+      // opts into version numbers alone. Full metadata remains available.
+      const list = await listUserState();
+      if (sp.get('versions') !== '1') return NextResponse.json({ ok: true, ...list }, { headers: noStore });
+      const tag = 'W/"vault-' + hashOf(list) + '"';
+      const headers = { ...noStore, ETag: tag };
+      if (req.headers.get('if-none-match') === tag) return new NextResponse(null, { status: 304, headers });
+      return NextResponse.json({ ok: true, keys: list.keys.map(({ key, version }) => ({ key, version })) }, { headers });
+    }
     if (sp.get('export') === '1') return NextResponse.json({ ok: true, ...(await exportUserState()) }, { headers: noStore });
     const h = sp.get('history');
     if (h) { if (!isUserStateKey(h)) return NextResponse.json({ ok: false, error: 'unknown key' }, { status: 400 }); return NextResponse.json({ ok: true, key: h, versions: await userStateHistory(h, Number(sp.get('limit') || 20)) }, { headers: noStore }); }
     const k = sp.get('key');
     if (!isUserStateKey(k)) return NextResponse.json({ ok: false, error: 'unknown key' }, { status: 400 });
     const row = await getUserState(k);
+    // Plain restores write the original string verbatim. Omit its duplicate
+    // parsed tree only on that path. Notes, merges and recovery need full values.
+    if (row && k !== NOTES_BUNDLE && sp.get('raw') === '1') {
+      const raw = (row.value as { __raw?: unknown } | null)?.__raw;
+      if (typeof raw === 'string') return NextResponse.json({
+        ok: true, found: true, key: k, version: row.version, value: { __raw: raw },
+      }, { headers: noStore });
+    }
     return NextResponse.json({ ok: true, found: !!row, ...(row || { key: k }) }, { headers: noStore });
   } catch (e: any) {
     return NextResponse.json({ ok: false, error: String(e?.message || e).slice(0, 200) }, { status: 500 });

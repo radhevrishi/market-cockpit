@@ -53,6 +53,8 @@ const hash = (s: string): string => { let h = 2166136261; for (let i = 0; i < s.
 // ═══ seed rows (researched records held as data) ═══════════════════════════════════════════════
 export interface GuSeedPrior { date: string; growthLow: number | null; growthHigh: number | null; note: string; /** zzz853: the earlier guidance AMOUNT when it was stated (enables the revision vs prior guidance) */ absoluteTarget?: { value: number; unit: string; valueLow?: number } | null }
 export interface GuSeedRow {
+  /** Reviewed comparison only. The actual and target refer to the same business in this filing. */
+  baseSourcePage?: number;
   company: string; ticker: string | null; market: 'IN' | 'US'; metric: GgMetric;
   growthLow: number | null; growthHigh: number | null; growthOrigin: GgGrowthOrigin; absoluteTarget: { value: number; unit: string; valueLow?: number } | null;
   period: string; periodKind: GgPeriodKind; kind: GgKind; organic: GgOrganic; statement: string; driver: string | null; mechanisms: string[];
@@ -107,6 +109,7 @@ export function loadSeedRows(raw: unknown): { rows: GuSeedRow[]; dropped: Array<
       mechanisms: Array.isArray(x.mechanisms) ? x.mechanisms.filter((m: unknown) => typeof m === 'string') : [], sourceName: String(x.sourceName || 'Source not named'), sourceType: String(x.sourceType || 'Media'),
       sourceUrl: url, sourceDate: sd ?? null, sourceRank: rank, verification: x.verification, priorGuidance: priors, supersededBy: typeof x.supersededBy === 'string' ? x.supersededBy : null,
       notes: String(x.notes || ''), ownerListText: typeof x.ownerListText === 'string' && x.ownerListText.trim() ? x.ownerListText.trim() : null,
+      ...(Number.isSafeInteger(x.baseSourcePage)&&x.baseSourcePage>0?{baseSourcePage:x.baseSourcePage}:{}),
       impliedBase: ib, needsReview: typeof x.needsReview === 'string' && x.needsReview.trim() ? x.needsReview.trim() : null,
       periodContext: typeof x.periodContext === 'string' && x.periodContext.trim() ? x.periodContext.trim() : null,
       primarySourceRead: typeof x.primarySourceRead === 'boolean' ? x.primarySourceRead : null,
@@ -288,8 +291,23 @@ const srcPrimary = (rank: number, type: string) => rank <= 7 && !/media|news/i.t
 const tk = (t: unknown): string | null => { const s = String(t ?? '').trim().toUpperCase().replace(/\.(NS|BO)$/, ''); return s || null; };
 const hasNumber = (low: number | null, abs: unknown) => low != null || !!abs;
 
+// Reviewed multi-year statements use the same arithmetic as extracted
+// documents. Do not pass an endpoint target to the one-year growth formula.
+function reviewedCagr(r:GuSeedRow):Item['cagrFromBase'] {
+  const b=r.impliedBase,t=r.absoluteTarget,p=/^(FY|CY)([0-9]{2})-([0-9]{2})$/.exec(r.period);
+  if(!p||r.periodKind!=='MULTI_YEAR_CAGR'||r.growthOrigin!=='IMPLIED'||!b||!t||!r.baseSourcePage||
+    r.verification!=='VERIFIED'||!r.primarySourceRead||r.needsReview||!r.sourceDate||!r.sourceUrl||
+    !/^https:\/\//.test(r.sourceUrl)||!isMgmt(r.kind)||b.kind==='PRIOR_GUIDANCE'||
+    b.period!==p[1]+p[2]||!b.unit.trim()||b.unit!==t.unit||r.growthLow==null)return;
+  const years=Number(p[3])-Number(p[2]),targetPeriod=p[1]+p[3];
+  if(years<2||cagrPct(t.valueLow??t.value,b.value,years)!==r.growthLow||
+    cagrPct(t.value,b.value,years)!==(r.growthHigh??r.growthLow))return;
+  return {years,targetPeriod,how:'document',baseText:b.period+' actual '+amountText(b)+' on PDF p. '+r.baseSourcePage};
+}
 function itemFromSeed(r: GuSeedRow): Item {
+  const cagrFromBase=reviewedCagr(r);
   return {
+    ...(cagrFromBase?{cagrFromBase,cumulativeYears:cagrFromBase.years,baseStatedByCompany:true}:{}),
     origin: 'RESEARCHED_SEED', market: r.market, ticker: r.ticker, company: r.company, metric: r.metric, low: r.growthLow, high: r.growthHigh ?? r.growthLow, open: isOpenEnded(r.growthLow, r.growthHigh, r.statement), gOrigin: r.growthOrigin,
     abs: r.absoluteTarget, base: r.impliedBase ?? null, needsReview: r.needsReview ?? null, period: r.period, pkind: r.periodKind, kind: r.kind, organic: r.organic, statement: r.statement, driver: r.driver, mechanisms: r.mechanisms,
     src: { name: r.sourceName, type: r.sourceType, url: r.sourceUrl, date: r.sourceDate, rank: r.sourceRank }, verification: r.verification,
@@ -432,6 +450,7 @@ export function itemsFromExtracted(results: GuidanceExtractResult[] | null | und
   for (let list of Array.from(chains.values())) {
     list.sort((a, b) => a.date.localeCompare(b.date) || String(a.r.extractedAt || '').localeCompare(String(b.r.extractedAt || '')));
     let cur: XCand | null = null; let priors: Prior[] = []; let lastVerified: string | null = null; let notes: string[] = []; let rev: GuUniverseRecord['revision'] | undefined;
+    let conflictingRate=false;
     let withdrawn = false; let confirmed: NonNullable<Item['confirmedBy']> = [];
     const unitOf = (c: XCand) => universeUnitOf(c.row.currency, c.row.unit);
     const absOf = (c: XCand): { value: number; unit: string; valueLow?: number } | null => {
@@ -457,7 +476,24 @@ export function itemsFromExtracted(results: GuidanceExtractResult[] | null | und
       if (st === 'WITHDRAWN') { if (cur) { withdrawn = true; lastVerified = c.date; notes.push(`withdrawn on ${c.date}`); } continue; }
       const abs = absOf(c); const ca = cur ? absOf(cur) : null;
       const inside = !!(abs && ca && abs.unit === ca.unit && (abs.valueLow ?? abs.value) >= (ca.valueLow ?? ca.value) - 1e-9 && abs.value <= ca.value + 1e-9);
-      if (st === 'REITERATED' && cur && !withdrawn && (inside || (!abs && !ca))) {
+      // A repeated status is not proof that two percentage targets are alike.
+      // Compare both bounds and their qualifiers before refreshing the date.
+      const repeatRate=st==='REITERATED'&&cur&&!withdrawn&&!abs&&!ca;
+      let disagreement=false;
+      if(repeatRate&&cur){
+        const fresh=c.growth??c.row,old=cur.growth??cur.row;
+        const issue=ambiguousGrowthWording(fresh.quote,c.metric)??scopeIssueOf(fresh.quote,{
+          metric:c.metric,market:c.r.market,currency:fresh.currency,metricLabel:fresh.metricLabel,company:c.r.company});
+        if(issue){
+          notes.push('No confirmation on '+c.date+' · '+issue);
+          continue;
+        }
+        const f=priorOf(c),o=priorOf(cur);
+        disagreement=f.low==null||o.low==null||f.low!==o.low||f.high!==o.high||
+          fresh.basis!==old.basis||fresh.unit!==old.unit||
+          isLowBoundOnly(fresh.quote,f.low)!==isLowBoundOnly(old.quote,o.low);
+      }
+      if (st === 'REITERATED' && cur && !withdrawn && (inside || (repeatRate&&!disagreement))) {
         lastVerified = c.date; rev = 'MAINTAINED';
         if (abs && ca) {
           const single = (abs.valueLow ?? abs.value) === abs.value; const lo = ca.valueLow ?? ca.value;
@@ -481,6 +517,7 @@ export function itemsFromExtracted(results: GuidanceExtractResult[] | null | und
         const u = unitOf(c); const lo = c.row.prior.low ?? c.row.prior.high!, hi = c.row.prior.high ?? lo;
         priors.push({ date: '', low: c.row.unit === '%' ? lo : null, high: c.row.unit === '%' ? hi : null, note: `earlier guidance as stated in the ${DOC_NAME[c.r.docKind]?.name.toLowerCase() || 'company document'}${c.row.prior.statedIn ? ` (${c.row.prior.statedIn})` : ''}`, abs: u && c.row.unit !== '%' ? { value: Math.max(lo, hi), unit: u, ...(lo < hi ? { valueLow: lo } : {}) } : null });
       }
+      conflictingRate=disagreement;
       cur = c; lastVerified = c.date; notes = []; withdrawn = false; confirmed = [];
       rev = st === 'NEW' ? (priors.length ? undefined : 'INITIAL') : st === 'RAISED' ? 'RAISED' : st === 'LOWERED' ? 'LOWERED' : st === 'REITERATED' ? (hadCur ? undefined : 'MAINTAINED') : undefined;
     }
@@ -499,6 +536,10 @@ export function itemsFromExtracted(results: GuidanceExtractResult[] | null | und
     const gq = String((g && g !== row ? g.quote : null) || row.quote || '');
     const statementQuote = String((sLo != null && g && g !== row && g.quote ? g.quote : row.quote) || '');
     let needsReview: string | null = ambiguousGrowthWording(statementQuote,c.metric);
+    if(conflictingRate) {
+      needsReview??='The disclosure was marked reiterated, but its rate, range or basis differs from the earlier target. Check both statements.';
+      rev='NONE';
+    }
     let cagrFromBase: Item['cagrFromBase'] = null; let baseStatedByCompany = false; let multipleTotal = false;   // zzz1114
     let open = false;
     if (sLo != null) {

@@ -433,7 +433,7 @@ export default function WatchlistsPage() {
           const group=list.slice(i,i+200).join(',');
           await Promise.all((['IN','US'] as const).map(async m=>{
             try{
-              const response=await fetch(`/api/v1/stock-screener?market=${m}&tickers=${encodeURIComponent(group)}`,{signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(15_000)])});
+              const response=await fetch(`/api/v1/stock-screener?market=${m}&tickers=${encodeURIComponent(group)}&view=averages`,{signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(15_000)])});
               const j=response.ok?await response.json():null;
               if(Array.isArray(j?.rows))for(const [k,v] of Object.entries(indexAverages(j.rows))) next[`${m}:${k}`]=v;
             }catch{/* leave missing averages blank */}

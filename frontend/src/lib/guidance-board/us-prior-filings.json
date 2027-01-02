@@ -1,0 +1,161 @@
+[
+  {
+    "t": "APPS",
+    "date": "2026-11-09",
+    "path": "317788/000162828026072130/form8-kxexhibit991q2fy2027.htm",
+    "period": "FY27",
+    "m": "REVENUE",
+    "a": [
+      670,
+      690
+    ],
+    "b": [
+      650,
+      670
+    ],
+    "unit": "M",
+    "prior": {
+      "d": "2026-08-04",
+      "u": "https://www.sec.gov/Archives/edgar/data/317788/000162828026052539/form8-kxexhibit991q1fy2027.htm",
+      "quote": "Revenue of between $650 million and $670 million",
+      "action": "raise",
+      "origin": {
+        "d": "2026-05-26",
+        "u": "https://www.sec.gov/Archives/edgar/data/317788/000162828026038067/form8-kxexhibit991q4fy2026.htm",
+        "quote": "Revenue of between $630 million and $650 million"
+      }
+    }
+  },
+  {
+    "t": "BAX",
+    "date": "2026-10-29",
+    "path": "10456/000001045626000004/bax-20260930xex991.htm",
+    "period": "FY26",
+    "m": "ORGANIC_GROWTH",
+    "a": [
+      3,
+      4
+    ],
+    "b": [
+      2,
+      3
+    ],
+    "unit": "%",
+    "prior": {
+      "d": "2026-07-30",
+      "u": "https://www.sec.gov/Archives/edgar/data/10456/000162828026050795/bax-20260630xex991.htm",
+      "quote": "Organic sales growth from continuing operations: 2% to 3% (previously approximately flat)",
+      "action": "raise"
+    }
+  },
+  {
+    "t": "CALY",
+    "date": "2026-11-05",
+    "path": "837465/000083746526000025/0000837465-26-000025-index.htm",
+    "period": "FY26",
+    "m": "EBITDA",
+    "a": [
+      272,
+      280
+    ],
+    "b": [
+      246,
+      260
+    ],
+    "unit": "M",
+    "prior": {
+      "d": "2026-08-04",
+      "u": "https://www.sec.gov/Archives/edgar/data/837465/000083746526000021/earningsreleaseq22026.htm",
+      "quote": "Adjusted EBITDA (1) $246 to $260 $211 to $233",
+      "action": "raise"
+    }
+  },
+  {
+    "t": "GKOS",
+    "date": "2026-10-28",
+    "path": "1192448/000119312526436147/gkos-ex99_1.htm",
+    "period": "FY26",
+    "m": "REVENUE",
+    "a": [
+      775,
+      785
+    ],
+    "b": [
+      680,
+      700
+    ],
+    "unit": "M",
+    "prior": {
+      "d": "2026-07-29",
+      "u": "https://www.sec.gov/Archives/edgar/data/1192448/000119312526323729/gkos-ex99_1.htm",
+      "quote": "Raised 2026 net sales guidance to $680 million to $700 million, compared to $620 million to $635 million previously.",
+      "action": "raise"
+    }
+  },
+  {
+    "t": "SBGI",
+    "date": "2026-11-04",
+    "path": "1971213/000197121326000046/exhibit991-3q26pressreleas.htm",
+    "period": "FY26",
+    "m": "EBITDA",
+    "a": [
+      825,
+      835
+    ],
+    "b": [
+      730,
+      760
+    ],
+    "unit": "M",
+    "prior": {
+      "d": "2026-08-05",
+      "u": "https://www.sec.gov/Archives/edgar/data/1971213/000197121326000037/exhibit991-2q26pressreleas.htm",
+      "quote": "Increasing Total Company Adjusted EBITDA from a range of $700 million-$740 million to $730 million-$760 million",
+      "action": "raise"
+    }
+  },
+  {
+    "t": "SKIL",
+    "date": "2026-12-09",
+    "path": "1774675/000143774926039244/ex_1016891.htm",
+    "period": "FY27",
+    "m": "EBITDA",
+    "a": [
+      116,
+      120
+    ],
+    "b": [
+      108,
+      116
+    ],
+    "unit": "M",
+    "prior": {
+      "d": "2026-09-09",
+      "u": "https://www.sec.gov/Archives/edgar/data/1774675/000143774926029980/ex_982157.htm",
+      "quote": "Adjusted EBITDA (1) $108 million – $116 million $108 million – $116 million",
+      "action": "repeat"
+    }
+  },
+  {
+    "t": "SLG",
+    "date": "2026-10-22",
+    "path": "1040971/000162828026066842/a26q3earningsrelease.htm",
+    "period": "FY26",
+    "m": "EPS",
+    "a": [
+      0.4,
+      0.6
+    ],
+    "b": [
+      0.2,
+      0.5
+    ],
+    "unit": "",
+    "prior": {
+      "d": "2026-07-23",
+      "u": "https://www.sec.gov/Archives/edgar/data/1040971/000162828026049346/a26q2earningsrelease.htm",
+      "quote": "increasing its 2026 net income guidance range from $(0.27)-$0.03 per share to $0.20-$0.50 per share.",
+      "action": "raise"
+    }
+  }
+]

@@ -84,6 +84,32 @@ export function mergeDecision(localParsed: unknown, serverParsed: unknown, merge
   return { merged, changedLocal: m !== JSON.stringify(localParsed), needPush: m !== JSON.stringify(serverParsed) };
 }
 
+// Per-tab, in-memory version numbers only. A 304 still runs the entire
+// local comparison so unsaved edits, cleared keys and conflicts are handled.
+type ServerVersion = { key: string; version: number };
+let lastList: { device: string; tag: string; keys: ServerVersion[] } | undefined;
+async function readVersions(device: string): Promise<ServerVersion[]> {
+  const prior = lastList?.device === device ? lastList : undefined;
+  lastList = undefined; // on any failed read the next request is unconditional
+  const r = await fetch('/api/v1/user-state?list=1&versions=1', {
+    cache: 'no-store', signal: AbortSignal.timeout(15_000),
+    headers: prior ? { 'If-None-Match': prior.tag } : undefined,
+  });
+  const tag = r.headers.get('etag');
+  if (r.status === 304 && prior && tag === prior.tag) {
+    lastList = prior;
+    return prior.keys;
+  }
+  if (!r.ok) throw new Error(`list HTTP ${r.status}`);
+  const j = await r.json();
+  if (j?.ok === false || !Array.isArray(j?.keys) || j.keys.some((k: ServerVersion) =>
+    typeof k?.key !== 'string' || !Number.isSafeInteger(k.version) || k.version < 0))
+    throw new Error('Invalid saved data index');
+  const keys = j.keys.map(({ key, version }: ServerVersion) => ({ key, version }));
+  if (tag) lastList = { device, tag, keys };
+  return keys;
+}
+
 let running = false;
 export async function syncVaultOnce(): Promise<{ pushed: string[]; pulled: string[]; error?: string }> {
   if (running || typeof window === 'undefined' || typeof localStorage === 'undefined') return { pushed: [], pulled: [] };
@@ -94,12 +120,11 @@ export async function syncVaultOnce(): Promise<{ pushed: string[]; pulled: strin
     try { meta = JSON.parse(localStorage.getItem(META_KEY) || '{}') || {}; } catch { meta = {}; }
     let device = localStorage.getItem(DEVICE_KEY);
     if (!device) { device = `d-${Math.random().toString(36).slice(2, 10)}`; localStorage.setItem(DEVICE_KEY, device); }
-    const r = await fetch('/api/v1/user-state?list=1', { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
-    if (!r.ok) return { pushed, pulled, error: `list HTTP ${r.status}` };
-    const j = await r.json();
-    // the server's own hash is sha256; ours is FNV — so the server copy is remembered by OUR hash at the time of the last sync
-    const server: Record<string, VaultMetaEntry> = {};
-    for (const k of j.keys || []) server[k.key] = { hash: meta[k.key]?.version === k.version ? meta[k.key].hash : `srv:${k.hash}`, version: Number(k.version) };
+    const versions = await readVersions(device);
+    // Local hashes are comparable only at the server version we last saved.
+    const server: Record<string, VaultMetaEntry> = Object.create(null);
+    for (const { key, version } of versions)
+      server[key] = { hash: meta[key]?.version === version ? meta[key].hash : `srv:${version}`, version };
     for (const key of USER_STATE_KEYS_CLIENT) {
       // Never auto-overwrite either side while the owner has a pending conflict.
       // Independent keys can still sync; the banner survives tab reloads.
@@ -167,7 +192,7 @@ export async function syncVaultOnce(): Promise<{ pushed: string[]; pulled: strin
         localStorage.setItem(META_KEY, JSON.stringify(meta));
       } else if (plan.kind === 'pull') {
         if (local != null) { try { localStorage.setItem(`mc:vault:backup:${key}`, JSON.stringify({ at: new Date().toISOString(), value: local })); } catch { /* quota */ } }
-        const g = await fetch(`/api/v1/user-state?key=${encodeURIComponent(key)}`, { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
+        const g = await fetch(`/api/v1/user-state?key=${encodeURIComponent(key)}&raw=1`, { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
         if (g.ok) {
           const gj = await g.json();
           if (gj.found) {

@@ -798,7 +798,7 @@ export default function EarningsPage() {
       const _qTimer = setTimeout(() => _qCtl.abort(), 15_000);
       let quotesData: any = {};
       try {
-        const quotesRes = await fetch('/api/market/quotes?market=india', { signal: _qCtl.signal });
+        const quotesRes = await fetch('/api/market/quotes?market=india&fields=ticker', { signal: _qCtl.signal });
         clearTimeout(_qTimer);
         if (!quotesRes.ok) throw new Error(`Failed to fetch stock list (HTTP ${quotesRes.status})`);
         try { quotesData = await quotesRes.json(); } catch { throw new Error('Stock list returned malformed JSON'); }

@@ -1513,7 +1513,7 @@ function Dashboard({ data, onRemove, onAdd, onClear }: { data: Row[]; onRemove: 
     const ctrl=new AbortController();
     const refresh=async()=>{
       try{
-        const j:any=await sharedFetchJson('/api/market/quotes?market=india',50_000,AbortSignal.any([ctrl.signal,AbortSignal.timeout(25000)]));
+        const j:any=await sharedFetchJson('/api/market/quotes?market=india&fields=ticker,price,staleEOD',50_000,AbortSignal.any([ctrl.signal,AbortSignal.timeout(25000)]));
         if(ctrl.signal.aborted)return;
         if(!Array.isArray(j?.stocks))throw Error();
         const m=new Map<string,number>();

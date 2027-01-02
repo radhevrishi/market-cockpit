@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { attention, type Scope, type Snapshot, type Switches } from '@/lib/owner-health';
 import css from './health.module.css';
+import ResourceUsage from './ResourceUsage';
 
 const stamp=(time:string|null|undefined)=>time&&Number.isFinite(Date.parse(time))?new Date(time).toLocaleString('en-GB',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'Unknown';
 const dollars=(v:number|null)=>v==null?'Unknown':'$'+v.toFixed(2);
@@ -132,6 +133,7 @@ export default function SystemHealthPage(){
         <p>Last known manual volume backup · {s.backup.volume} as of {b.observed}. No schedule confirmed. Last app export · {stamp(s.backup.exported)} UTC. No verified restore recorded.</p>
         Restore into an isolated database. Check portfolio balances, trade counts, settings and login before switching traffic. Keep the original volume intact.
       </section>
+      {s.resources&&<ResourceUsage data={s.resources}/>}
       <section className={css.box}>
         <h3>Security and deployment</h3>
         <p>Release <b>{s.deployment.current??'Unknown'}</b> · process age {Math.floor(s.deployment.uptime/60)} min · memory {size(s.deployment.rss)}</p>

@@ -5,7 +5,10 @@ import type { Interval, SignalStatus } from '../signal-stats';
 export type GbMarket = 'IN' | 'US';
 export type GbKind = 'CONTEXT' | 'RAISE' | 'CUT' | 'MIXED' | 'REAFFIRM' | 'INITIATE' | /** zzz1429b: figures differ, but the text does not say that this guide moved */ 'UNSURE';
 export type GbFlag = 'currency' | 'deal' | 'one-off' | 'big' | 'prior-fixed' | 'no-old' | 'wording' | 'no-price' | 'other';
+export interface UsPriorStatement {d:string;u:string;quote:string}
+export interface UsPrior extends UsPriorStatement {action:'raise'|'repeat'|'cut';origin?:UsPriorStatement}
 export interface GbChange {
+  usPrior?:UsPrior;
   priorSource?: {u:string;d:string};
   basis?: string; scope?: 'consolidated'|'standalone'|'unspecified'|'segment'; absolute?: number|null; bps?: number|null;
   review?: string; streak?: number; reversal?: boolean; quote?: string; priorQuote?: string; yoy?:boolean;
@@ -63,6 +66,6 @@ export interface GbReject { t: string; d: string; text: string }
 export interface GbPayload {
   v: number; market: GbMarket; builtAt: string; sourceAt: string; from: string; bench: string;
   rows: GbRow[]; study: GbStudyRow[]; parts: GbPartTest[]; tide: GbTide[]; all: GbTide;
-  checks: { rejected: GbReject[]; repeats: number; fixed: number; noPrice: number; estRead: number; estAsked: number };
+  checks: { recheck?:{eligible:number;pending:number;partial:number;missing:number;matched:number;retained:number}; rejected: GbReject[]; repeats: number; fixed: number; noPrice: number; estRead: number; estAsked: number };
   fx: { eurUsd: number | null; usdInr: number | null }; notes: string[];
 }

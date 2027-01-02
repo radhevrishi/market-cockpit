@@ -1,3 +1,4 @@
+import {independentSecondaryReview} from './us-targets';
 import {eligibleUsObserved} from './us-observed';
 import {sustainedTurnaround} from './earnings-turnaround';
 import {isStalePeriod} from '../guidance-upgrades-validate';
@@ -7,7 +8,12 @@ import { isNum, mid, r1 } from './normalise';
 
 type Part = { name:string; max:number; points:number|null; why:string };
 type Comparison = {pe:number; group:string; n:number};
+export interface QuarterSupport {
+  url:string; end:string; priorEnd:string;
+  margin?:{now:number;prior:number}; turn?:string;
+}
 export interface GbResearch {
+  quarterSupport?:QuarterSupport;
   score:number|null; known:number; confidence:'Low'|'Moderate'|'High'; parts:Part[];
   revision:number|null; growth:number|null; marginBps:number|null; streak:number; afterCut:boolean;
   dual:boolean; momentum:boolean; limited:boolean; reasonable:boolean; pe:number|null;
@@ -60,7 +66,7 @@ export function growthOf(c:GbChange|undefined,base?:number):number|null{
 }
 
 // Current evidence only. None of these snapshot fields enters the historical study.
-export function researchFor(r:GbRow,s:ScreenRow|undefined,today:string,peer:Comparison|null,asOf:string|null=null):GbResearch{
+export function researchFor(r:GbRow,s:ScreenRow|undefined,today:string,peer:Comparison|null,asOf:string|null=null,support?:QuarterSupport):GbResearch{
   const c=r.ch[r.head], age=days(today,r.d), delivery=r.delivery;
   const revision=c?.b&&!c.pct&&!c.review&&pos(mid(c.b))?Math.round((mid(c.a)/mid(c.b)-1)*10000)/100:null;
   const growth=growthOf(c,delivery?.bases?.[r.id+':'+r.head]?.value);
@@ -68,7 +74,8 @@ export function researchFor(r:GbRow,s:ScreenRow|undefined,today:string,peer:Comp
   const marginLine=related.find(x=>x.m==='OP_MARGIN'&&x.pct&&x.b);
   const marginBps=isNum(marginLine?.d)?Math.round(marginLine.d*100):null;
   const salesUp=related.some(x=>revenue(x)&&changed(x)),dual=salesUp&&pos(marginBps);
-  const streak=c&&changed(c)?Math.max(1,c.streak??1):0,afterCut=!!c?.reversal;
+  const linked=r.m==='US'&&c?.usPrior&&c.usPrior.d<r.d&&r.d<=today?c.usPrior:undefined;
+  const streak=c&&changed(c)?Math.max(linked?.action==='raise'?2:1,c.streak??1):0,afterCut=!!c?.reversal||linked?.action==='cut';
   const px=r.px, stalePrice=!px||px.lastD<r.d||px.lastD>today||days(today,px.lastD)>5||!!s?.pxConflict;
   const reaction=val(px?.react),total=pos(px?.pre)&&pos(px?.last)?(px.last/px.pre-1)*100:null;
   const limited=!stalePrice&&reaction!=null&&Math.abs(reaction)<=3&&total!=null&&Math.abs(total)<=5;
@@ -116,7 +123,7 @@ export function researchFor(r:GbRow,s:ScreenRow|undefined,today:string,peer:Comp
   const fyYear=fy?2000+Number(fy[1]):null;
   const expired=!!c&&isStalePeriod(c.per,today,r.m);
   const reason=r.k!=='RAISE'?'Only confirmed raises receive an opportunity score.':r.newer?'Replaced by a later disclosure.':
-    !c||!changed(c)||r.review?.length?'The comparison needs review.':age<0||age>=120||expired?'Outside the current research window.':
+    !c||!changed(c)||(r.review?.length&&!independentSecondaryReview(r,c))?'The comparison needs review.':age<0||age>=120||expired?'Outside the current research window.':
     !/^https?:\/\//i.test(r.src.u||'')?'Original source link unavailable.':null;
   const parts:Part[]=[];
   const add=(name:string,max:number,f:number|null,why:string)=>parts.push({name,max,points:isNum(f)?Math.round(Math.min(1,Math.max(0,f))*max):null,why});
@@ -126,18 +133,24 @@ export function researchFor(r:GbRow,s:ScreenRow|undefined,today:string,peer:Comp
   add('Delivery',20,delivery?.score!=null?delivery.score/100:null,delivery?.n?delivery.met+' of '+delivery.n+' reached the disclosed target, adjusted for sample size.':'No verified outcomes.');
   // Observed margin expansion can inform Margin only when no comparable
   // revision exists. Never treat it as a raise, a dual upgrade or a promise.
-  const actualMargin=marginBps==null&&!marginLine?observed?.margin:null;
+  const frame=r.m==='US'&&!staleSnapshot?support:undefined;
+  const actualMargin=marginBps==null&&!marginLine?(observed?.margin??frame?.margin):null;
+  const frameMargin=actualMargin&&!observed?.margin?frame:undefined;
   const actualBp=actualMargin?Math.round((actualMargin.now-actualMargin.prior)*100):null;
   const marginChange=marginBps??actualBp;
   const earningParts=[isNum(eps)?Math.min(1,Math.max(0,eps/25)):null,marginChange!=null?Math.min(1,Math.max(0,marginChange/100)):null];
-  const turnaround=eps==null?sustainedTurnaround(r,s,today):null;
+  const turnaround=eps==null?(sustainedTurnaround(r,s,today)??frame?.turn):null;
   add('Earnings',10,turnaround?0.5:earningParts[0],turnaround??(earningsBasis?earningsBasis+' · ':'')+(eps!=null?'Quarterly EPS YoY '+pct(eps)+'. Full weight at +25%.':'Quarterly EPS growth unavailable.'));
   if(turnaround)watch.push('Check whether reported EPS and PAT remain positive next quarter and are backed by cash flow.');
-  add('Margin',5,earningParts[1],marginBps!=null?'Margin revision '+marginBps+' bp. Full weight at +100 bp.':
-    actualMargin?'SEC quarter ended '+observed!.end+' · Reported operating margin YoY '+actualMargin.prior+'% → '+actualMargin.now+
-      '% ('+(actualBp!>0?'+':'')+actualBp+' bp). No comparable margin revision. Full weight at +100 bp.':'No comparable margin revision.');
+  const loss=!!actualMargin&&actualMargin.now<0;
+  add('Margin',5,loss?0:earningParts[1],marginBps!=null?'Margin revision '+marginBps+' bp. Full weight at +100 bp.':
+    actualMargin?'SEC quarter ended '+(frameMargin?.end??observed?.end)+' · Reported operating margin YoY '+actualMargin.prior+'% → '+actualMargin.now+
+      '% ('+(actualBp!>0?'+':'')+actualBp+' bp). No comparable margin revision. '+(loss?'Operating loss, zero points.':'Full weight at +100 bp.'):'No comparable margin revision.');
+  if(loss)risks.push('Operating margin was '+actualMargin.now+'% for the quarter ended '+(frameMargin?.end??observed?.end)+'. The company remains loss-making at the operating level.');
   const n=r.cred.raised+r.cred.cut+r.cred.repeated;
-  add('Consistency',10,n>0?(r.cred.raised+0.5*r.cred.repeated)/n:null,n?r.cred.raised+' earlier raises, '+r.cred.repeated+' repeats (half weight), '+r.cred.cut+' cuts.':'No earlier guidance changes.');
+  add('Consistency',10,n>0?(r.cred.raised+0.5*r.cred.repeated)/n:linked?({raise:1,repeat:0.5,cut:0})[linked.action]:null,
+    n?r.cred.raised+' earlier raises, '+r.cred.repeated+' repeats (half weight), '+r.cred.cut+' cuts.':
+    linked?'One earlier '+linked.action+' for '+c.name+' on '+linked.d+'. No delivery credit.':'No earlier guidance changes.');
   add('Valuation',10,pe&&peer?1.5-pe/peer.pe:null,pe&&peer?'P/E '+r1(pe)+'× vs '+r1(peer.pe)+'× median. Full at half the median, zero at 1.5×.':'Comparable P/E unavailable.');
   add('Visibility',10,order?.b&&isNum(order.d)?(order.d>0?1:order.d===0?0.5:0):null,order?.b?'Same-period order guidance. Full for a raise, half if flat.':'No comparable order target.');
   add('Freshness',5,1-age/90,age+' days since disclosure. Falls to zero at 90 days.');
@@ -152,5 +165,5 @@ export function researchFor(r:GbRow,s:ScreenRow|undefined,today:string,peer:Comp
     scenarios={period:target.per,metric:target.name,currency:target.cur,values,multiples:values.map(v=>px.last/v),
       prices:target.m==='EPS'&&peer?values.map((v,i)=>v*peer.pe*[0.8,1,1.2][i]):[]};
   }
-  return {...(earningsBasis?{earningsBasis}:{}),score,known,confidence,parts,revision,growth,marginBps,streak,afterCut,dual,momentum,limited,reasonable,pe,reaction,risks,watch,peer,sales,eps,margin,cash,asOf,scenarios,age,expired,stalePrice,reason:reason??(known<50?'Less than half of the score has evidence.':null)};
+  return {...(frameMargin||turnaround&&frame?.turn?{quarterSupport:frame}:{}),...(earningsBasis?{earningsBasis}:{}),score,known,confidence,parts,revision,growth,marginBps,streak,afterCut,dual,momentum,limited,reasonable,pe,reaction,risks,watch,peer,sales,eps,margin,cash,asOf,scenarios,age,expired,stalePrice,reason:reason??(known<50?'Less than half of the score has evidence.':null)};
 }

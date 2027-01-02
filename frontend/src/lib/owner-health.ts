@@ -21,6 +21,7 @@ export type Snapshot={
   billing:{from:string;to:string;observed:string;usage:number;bill:number;forecast:number;hardCap:boolean;softCap:boolean;aiSpend:number|null;aiMonth:string|null};
   backup:{volume:string;exported:string|null;scheduled:boolean};
   deployment:{current:string|null;previous:string|null;uptime:number;rss:number};
+  resources?:{since:string;rows:Array<{name:string;requests:number;validated:number;bytes:number;ms:number;errors:number}>;cache?:{mb:number;hits:number;storeReads:number;evictions:number}};
   traffic:{since:string;anon:number;owner:number;service:number}|null;
 };
 export function attention(s:Snapshot,ops:Switches|null|undefined) {

@@ -24,6 +24,8 @@
 // Never invents data: a failed request is reported as a failure, not as [].
 // ════════════════════════════════════════════════════════════════════════════
 
+import {quoteHeaders,unchangedQuotes} from './quote-validation';
+
 export type FetchErrorKind = 'timeout' | 'network' | 'parse' | 'aborted' | `http_${number}`;
 
 export interface FetchJsonResult<T> {
@@ -76,7 +78,7 @@ export function createClientFetch(deps?: Partial<ClientFetchDeps>) {
     setTimer: deps?.setTimer ?? ((fn, ms) => setTimeout(fn, ms)),
     clearTimer: deps?.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>)),
   };
-  const cache = new Map<string, { at: number; data: unknown; status: number }>();
+  const cache = new Map<string, { at: number; data: unknown; status: number; tag?:string }>();
   const inflight = new Map<string, InflightEntry>();
   const stats = { network: 0, cacheHits: 0, joined: 0 };
 
@@ -90,13 +92,19 @@ export function createClientFetch(deps?: Partial<ClientFetchDeps>) {
     }, ms);
   }
 
-  function start(url: string, timeoutMs: number, reqCache: RequestCache): InflightEntry {
+  function start(url: string, timeoutMs: number, reqCache: RequestCache, force:boolean): InflightEntry {
     const ctl = new AbortController();
     const e: InflightEntry = { promise: null as any, ctl, deadline: d.now() + timeoutMs, timer: null, timedOut: false };
     stats.network++;
     e.promise = (async (): Promise<FetchJsonResult<unknown>> => {
       try {
-        const r = await d.fetchImpl(url, { cache: reqCache, signal: ctl.signal });
+        const previous=cache.get(url);
+        const headers=quoteHeaders(url,previous?.tag,force);
+        const r = await d.fetchImpl(url, { cache: reqCache, signal: ctl.signal, ...(headers?{headers}:{}) });
+        if(previous&&unchangedQuotes(r,headers)&&cache.get(url)===previous){
+          previous.at=d.now();
+          return {data:previous.data,status:previous.status};
+        }
         if (!r.ok) {
           const failure: FetchJsonResult<never> = { data: null, error: `http_${r.status}`, status: r.status };
           if (r.headers?.get('content-type')?.includes('application/json')) {
@@ -111,7 +119,8 @@ export function createClientFetch(deps?: Partial<ClientFetchDeps>) {
           if (e.timedOut || err?.name === 'AbortError') return { data: null, error: 'timeout' };
           return { data: null, error: 'parse', status: r.status };
         }
-        cache.set(url, { at: d.now(), data: body, status: r.status });
+        const tag=headers?r.headers?.get?.('etag'):null;
+        cache.set(url, { at: d.now(), data: body, status: r.status, ...(tag?{tag}:{}) });
         return { data: body, status: r.status };
       } catch (err: any) {
         if (e.timedOut || err?.name === 'AbortError') return { data: null, error: 'timeout' };
@@ -146,7 +155,7 @@ export function createClientFetch(deps?: Partial<ClientFetchDeps>) {
       const want = d.now() + timeoutMs;
       if (want > e.deadline) { e.deadline = want; armTimer(url, e); }
     } else {
-      e = start(url, timeoutMs, opts.cache ?? 'no-store');
+      e = start(url, timeoutMs, opts.cache ?? 'no-store', !!opts.force);
     }
     const shared = e.promise as Promise<FetchJsonResult<T>>;
 

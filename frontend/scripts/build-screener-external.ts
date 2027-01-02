@@ -2,11 +2,16 @@
 // Run from frontend/: node --import tsx scripts/build-screener-external.ts US|IN
 import { getPool } from '../src/lib/db';
 import { MIGRATIONS } from '../src/lib/db-migrate';
+import { externalIndiaBuildDue } from '../src/lib/screener/rebuild-schedule';
 import { runBuild } from '../src/lib/screener/run';
 
 async function main() {
   const market = process.argv[2];
   if (market !== 'US' && market !== 'IN') throw new Error('Choose US or IN');
+  if (market==='IN' && process.env.SCREENER_SCHEDULE && !externalIndiaBuildDue(process.env.SCREENER_SCHEDULE, new Date())) {
+    console.log('Skipped India schedule outside a current NSE or daily coverage slot.');
+    return;
+  }
   if (!process.env.DATABASE_URL || process.env.DATABASE_URL.includes('.railway.internal')) throw new Error('A dedicated external database credential is required');
   const pool = getPool();
   if (!pool) throw new Error('Database is not configured');

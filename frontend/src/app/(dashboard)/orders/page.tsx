@@ -26,7 +26,7 @@ export default function CompanyIntelligencePage() {
   const [dayMove, setDayMove] = useState<Record<string, number>>({});
   useEffect(() => {
     let off = false;
-    fetch('/api/market/quotes?market=india').then((r) => (r.ok ? r.json() : null)).then((j: any) => {
+    fetch('/api/market/quotes?market=india&fields=ticker,symbol,changePercent,pChange').then((r) => (r.ok ? r.json() : null)).then((j: any) => {
       if (off || !j) return;
       const rows: any[] = j?.stocks || j?.quotes || j?.data || [];
       const m: Record<string, number> = {};

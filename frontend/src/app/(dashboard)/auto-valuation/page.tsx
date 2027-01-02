@@ -477,7 +477,7 @@ export default function AutoValuationPage() {
     // Live quotes for stale-price flag (saved bench)
     (async () => {
       try {
-        const r = await fetch('/api/market/quotes?market=india', { cache: 'no-store' });
+        const r = await fetch('/api/market/quotes?market=india&fields=ticker,price', { cache: 'no-store' });
         if (!r.ok || cancelled) return;
         const j = await r.json();
         const map: Record<string, number> = {};

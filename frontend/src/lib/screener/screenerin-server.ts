@@ -29,6 +29,8 @@ export async function saveQuery(slug: string, query: string | null): Promise<Sav
   if (query && query.trim()) q[slug] = { query: query.trim().slice(0, 4000), at: new Date().toISOString() }; else delete q[slug];
   await kvSetDurable(QUERIES_KEY, q);
   _cache = null;
+  pending = null;
+  generation++;
   return q;
 }
 
@@ -46,11 +48,25 @@ async function appList(key: 'mc_portfolio_holdings' | 'mc_watchlist_tickers'): P
   } catch { return []; }
 }
 
-let _cache: { at: number; built: Map<string, { csv: string; rows: number; source: string; note: string | null; members: string[] }>; builtAt: string } | null = null;
+type Files = {at:number;built:Map<string,{csv:string;rows:number;source:string;note:string|null;members:string[]}>;builtAt:string;queries:SavedQueries};
+let _cache:Files|null=null;
+let generation=0, pending:Promise<Files>|null=null;
 
-/** Builds every file (memoised 10 minutes). */
-export async function buildScreenerInFiles(force = false) {
+// Share the paged fundamentals read between the manifest and concurrent
+// file requests. A save or forced refresh supersedes a slower build.
+export async function buildScreenerInFiles(force = false):Promise<Files> {
   if (!force && _cache && Date.now() - _cache.at < 10 * 60_000) return _cache;
+  if (!force && pending) return pending;
+  const id=++generation;
+  const p=assembleFiles().then(result=>{
+    if(id===generation)_cache=result;
+    return result;
+  }).finally(()=>{if(id===generation)pending=null});
+  pending=p;
+  return p;
+}
+
+async function assembleFiles():Promise<Files> {
   const snap = await getSnapshot('IN');
   const rows: any[] = snap?.rows || [];
   const byT = new Map<string, any>();
@@ -98,14 +114,14 @@ export async function buildScreenerInFiles(force = false) {
     if (missing > 0) note = [note, `${missing} not in our India universe`].filter(Boolean).join(' · ');
     built.set(f.slug, { csv: screenerInCsv(out), rows: out.length, source, note, members: out.map((c) => String(c['NSE Code'] || c['Name'] || '')).filter(Boolean) });
   }
-  _cache = { at: Date.now(), built, builtAt: snap?.builtAt || new Date().toISOString() };
-  return _cache;
+  return { at: Date.now(), built, builtAt: snap?.builtAt || new Date().toISOString(), queries };
 }
 
 /** The manifest in the shape lib/screener-data-loader expects. */
 export async function screenerInManifest() {
+  const warm = _cache && Date.now()-_cache.at < 10*60_000;
   const b = await buildScreenerInFiles();
-  const queries = await loadQueries();
+  const queries = warm ? await loadQueries() : b.queries;
   return {
     lastSync: b.builtAt, ok: SCREENERIN_FILES.length, fail: 0, source: 'market-cockpit stock screener',
     files: SCREENERIN_FILES.map((f) => {

@@ -171,6 +171,28 @@ export function compressedFor(cacheKey: string, text: string, enc: Enc): Buffer 
 }
 export function _compressedCacheSize(): number { return _compressed.size; }
 
+/** Snapshot JSON is large. Keep only the encoded response in the existing
+ * bounded cache. Validate before serialising and discard superseded versions. */
+export function sendSnapshot(req:Request, slot:string, etag:string, serialize:()=>string, timing:ServerTiming):Response {
+  const headers={'Cache-Control':'private, no-cache, no-transform',ETag:etag,Vary:'Accept-Encoding'};
+  if(matchesIfNoneMatch(req,etag)){
+    timing.note('etag','304');
+    return notModified(etag,{...headers,'Server-Timing':timing.header()});
+  }
+  const enc=pickEncoding(req.headers.get('accept-encoding'));
+  const base={...headers,'Content-Type':'application/json'};
+  if(!enc)return new Response(serialize(),{headers:{...base,'Server-Timing':timing.header()}});
+  const prefix='snapshot|'+slot+'|'+enc+'|',key=prefix+etag;
+  let bytes=_compressed.get(key)?.value;
+  if(!bytes){
+    bytes=compressText(serialize(),enc);
+    _compressed.deleteWhere(k=>k.startsWith(prefix));
+    _compressed.set(key,bytes);
+  }
+  return new Response(new Uint8Array(bytes),{headers:{...base,'Server-Timing':timing.header(),
+    'Content-Encoding':enc,'X-MC-Content-Encoding':enc,'Content-Length':String(bytes.length)}});
+}
+
 export interface SendTextOpts {
   text: string; contentType: string; status?: number;
   /** ETag of this body (a 304 is sent when the request already has it) */

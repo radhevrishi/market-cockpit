@@ -64,6 +64,7 @@ export interface GuidanceDoc {
 }
 
 export interface GuidanceDocIndexRow {
+  revisionParser?:number;
   revisionContext?: import('./guidance-board/filing-context').FilingNote[];
   /** Short, verbatim annual revision passages retained even after successful text extraction. */
   revisionQuotes?:string[];

@@ -376,7 +376,7 @@ export default function PineScreener() {
   useEffect(() => {
     if (kind !== 'stock' || stockData[market]?.rows) return;
     const ctrl = new AbortController();
-    fetch(`/api/v1/stock-screener?market=${market}`, { cache: 'no-store', signal: ctrl.signal })
+    fetch(`/api/v1/stock-screener?market=${market}&view=rows`, { cache: 'no-cache', signal: ctrl.signal })
       .then(async (r) => { const j = await r.json(); if (!r.ok || !j?.ok || !Array.isArray(j.rows)) throw new Error(j?.error || 'Could not load the Stock Screener data'); return j.rows as ScreenRow[]; })
       .then((rows) => setStockData((p) => ({ ...p, [market]: { rows, error: null } })))
       .catch((e) => { if (!ctrl.signal.aborted) setStockData((p) => ({ ...p, [market]: { rows: null, error: e?.message || 'Could not load the Stock Screener data' } })); });

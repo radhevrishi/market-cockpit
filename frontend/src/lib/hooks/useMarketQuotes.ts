@@ -24,6 +24,7 @@
 // double the NSE API quota burn.
 
 import { useQuery } from '@tanstack/react-query';
+import { moverFields } from '../mover-quotes';
 import { sharedFetchJson } from '@/lib/tab-shared-fetch';
 
 export type MarketQuote = {
@@ -81,9 +82,10 @@ export function useMarketQuotes(opts: QuotesOpts = {}) {
 
 type CacheEntry = { ts: number; payload: QuotesResponse };
 const _payloadCache = new Map<string, CacheEntry>();
-const _inFlight = new Map<string, Promise<QuotesResponse>>();
+const _inFlight = new Map<string, {promise:Promise<QuotesResponse>;force:boolean}>();
 
 export type FetchQuotesOpts = {
+  grid?:boolean;
   market?: 'india' | 'us';
   index?: string;
   /** Force a fresh fetch even if cached payload is still fresh. */
@@ -102,38 +104,39 @@ export async function fetchQuotesShared(opts: FetchQuotesOpts = {}): Promise<Quo
   const index = opts.index;
   const params = new URLSearchParams({ market });
   if (index) params.set('index', index);
-  if (opts.force) params.set('refresh', '1');
+  if(opts.grid)params.set('fields',moverFields);
   const url = `/api/market/quotes?${params.toString()}`;
   const ttl = opts.cacheTtlMs ?? DEFAULT_STALE_MS;
+  if(opts.signal?.aborted)throw new DOMException('Caller aborted','AbortError');
 
-  if (!opts.force) {
+  const pending=_inFlight.get(url);
+  if (!opts.force&&!pending?.force) {
     const cached = _payloadCache.get(url);
-    if (cached && Date.now() - cached.ts < ttl) {
-      return cached.payload;
-    }
+    if (cached && Date.now() - cached.ts < ttl) return cached.payload;
   }
 
-  // PATCH 0552 — Race-safe shared fetch. Previously the in-flight Promise
-  // attached the FIRST caller's `signal` directly to fetch(). If that
-  // caller unmounted and aborted, the underlying fetch rejected for ALL
-  // joined consumers (movers + heatmap inside /market-snapshot was the
-  // canonical case). Fix: never attach any consumer signal to the
-  // shared fetch — it always runs to completion. Each caller then
-  // races their own signal against the shared resolution.
-  let shared = _inFlight.get(url);
-  if (!shared || opts.force) {
-    shared = (async () => {
-      try {
-        // zzz969 — shared with the other open tabs; a forced refresh always asks the server
-        const json = (opts.force ? await fetch(url).then((r) => { if (!r.ok) throw new Error(`quotes ${r.status}`); return r.json(); }) : await sharedFetchJson<QuotesResponse>(url, ttl)) as QuotesResponse | null;
-        if (!json) throw new Error('quotes unavailable');
-        _payloadCache.set(url, { ts: Date.now(), payload: json });
+  // A manual refresh supersedes a regular poll and updates the same cache.
+  // Concurrent refreshes share the new fetch. Never let a slower old poll
+  // replace a more recent quote or clear a newer request's in-flight entry.
+  let shared=pending?.promise;
+  if (!shared || (opts.force&&!pending?.force)) {
+    const force=!!opts.force;
+    const run=async()=>{
+      const json=force?await fetch(url+'&refresh=1',{cache:'no-store'}).then(r=>{
+        if(!r.ok)throw new Error(`quotes ${r.status}`);
+        return r.json() as Promise<QuotesResponse>;
+      }):await sharedFetchJson<QuotesResponse>(url,ttl);
+      if(!json)throw new Error('quotes unavailable');
+      if(_inFlight.get(url)?.promise===shared){
+        _payloadCache.set(url,{ts:Date.now(),payload:json});
         return json;
-      } finally {
-        _inFlight.delete(url);
       }
-    })();
-    _inFlight.set(url, shared);
+      return _inFlight.get(url)?.promise??_payloadCache.get(url)?.payload??json;
+    };
+    shared=run().finally(()=>{
+      if(_inFlight.get(url)?.promise===shared)_inFlight.delete(url);
+    });
+    _inFlight.set(url,{promise:shared,force});
   }
 
   // If caller didn't pass a signal, just return the shared promise directly.

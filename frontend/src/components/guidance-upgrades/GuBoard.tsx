@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { R } from './gu-tokens';
 import { GuidanceCoverage } from './GuidanceCoverage';
+import { IssuerAudit } from './IssuerAudit';
 import { GbFilings } from './GbFilings';
 import { GuBoardDetail } from './GuBoardDetail';
 import { GuBoardStudy } from './GuBoardStudy';
@@ -302,6 +303,7 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
       </div>;
     })}
     {packs.filter(p=>f.market==='ALL'||p.market===f.market).map(p=>p.notes?.map(note=><div key={p.market+note} style={{color:R.amber,fontSize:12}}>{p.market} · {note}</div>))}
+    <IssuerAudit all={all} packs={packs} market={f.market} pick={setOpen}/>
     <GuidanceCoverage active={f} filter={filter} coverage={coverage}/>
     {(f.rate||f.min>0)&&<div className={styles.rateControls}>
       {f.rate&&<button type="button" className={styles.link} onClick={()=>filter({rate:undefined})}>{rateLabel(f.rate)} · Clear rate filter</button>}

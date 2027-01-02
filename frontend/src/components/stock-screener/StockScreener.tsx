@@ -250,7 +250,7 @@ function StockEditor({ startWith }: { startWith?: string }) {
       const signal = ctrl.signal;
       setLoading(true);
       fetchJson<Snap & { ok: boolean; error?: string }>(snapshotUrl, {
-        signal, timeoutMs: 40_000, ttlMs: 5 * 60_000, force: !firstRead,
+        signal, timeoutMs: 40_000, ttlMs: 5 * 60_000, force: !firstRead, cache:'no-cache',
       })
         .then(({ data, errorMessage }) => {
           if (!data?.ok || !Array.isArray(data.rows)) throw new Error(data?.error || errorMessage || 'Could not load the screener data');

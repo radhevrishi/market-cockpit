@@ -1,4 +1,5 @@
 'use client';
+import {disclosureNotes} from '@/lib/gu-disclosure-notes';
 import {focusCounts} from '@/lib/gu-focus-counts';
 import { FocusCoverage } from './FocusCoverage';
 import { useGuidanceLevels } from './GuidanceLevels';
@@ -488,12 +489,27 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
         const unique=new Map([...checks,...held].map(h=>[[h.market,h.ticker||h.company,h.reason].join('|'),h]));
         const rows=[...unique.values()].filter(h=>(mk==='ALL'||h.market===mk)&&priceEligible(levels,h.market,h.ticker)&&
           (!term||[h.company,h.ticker].join(' ').toUpperCase().includes(term)));
-        if(!rows.length)return null;
-        return <details key={term} open={term?true:undefined} style={{color:R.dim,fontSize:12.5}}>
+        const excluded=new Set(rows.filter(r=>r.market==='IN').map(r=>r.ticker||''));
+        const reviewed=disclosureNotes(mk,term,excluded,Date.parse(data?.builtAt||''))
+          .filter(r=>priceEligible(levels,'IN',r.ticker));
+        if(!rows.length&&!reviewed.length)return null;
+        return <React.Fragment key={term}>
+          {!!reviewed.length&&<details data-focus-research open={term?true:undefined} style={{color:R.dim,fontSize:12.5}}>
+            <summary style={{cursor:'pointer',color:R.cyan}}>Disclosure checks · {reviewed.length} · historical evidence only</summary>
+            {reviewed.map(r=><div key={r.ticker} data-disclosure={r.ticker} style={{lineHeight:1.55,marginBlock:8,maxWidth:'82ch',overflowWrap:'anywhere'}}>
+              <strong style={{color:R.text}}>{r.ticker} · {r.label}</strong> · {r.date}
+              <div>{r.why}</div>
+              <div><b style={{color:R.text}}>Check next</b> · {r.next}</div>
+              <div style={{display:'flex',flexWrap:'wrap',gap:'4px 14px'}}>{r.links.map(([label,href])=>
+                <a key={href} href={href} target="_blank" rel="noreferrer" style={{color:R.cyan}}>{label} ↗</a>)}</div>
+            </div>)}
+          </details>}
+          {!!rows.length&&<details open={term?true:undefined} style={{color:R.dim,fontSize:12.5}}>
           <summary style={{cursor:'pointer',color:R.amber}}>Excluded growth claims · {new Set(rows.map(r=>r.market+':'+(r.ticker||r.company))).size} companies · {rows.length} reasons</summary>
           {rows.map((h,i)=><div key={i} style={{marginTop:6}}><b>{h.ticker||cleanCompany(h.company)}</b> · {h.label} · {h.reason}
             {h.url&&/^https?:/.test(h.url)&&<> · <a href={h.url} target="_blank" rel="noreferrer" style={{color:R.cyan}}>Source ↗</a></>}</div>)}
-        </details>;
+          </details>}
+        </React.Fragment>;
       })()}
       <FocusCoverage rows={[...raisedSorted,...growthSorted]} bundles={bundles} forensic={forensic} inspect={setQuery}/>
       <div role="group" aria-label="Growth horizon"  style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>

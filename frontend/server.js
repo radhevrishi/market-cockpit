@@ -13,6 +13,8 @@ const http = require('node:http');
 const { getHeapStatistics } = require('node:v8');
 const next = require('next');
 const { attachCompression } = require('./compress-policy');
+const meter = require('./resource-meter').createMeter();
+globalThis.__MC_RESOURCE_SNAPSHOT__ = meter.snapshot;
 
 process.env.NODE_ENV = process.env.NODE_ENV || 'production';
 
@@ -27,6 +29,7 @@ app
   .then(() => {
     const server = http.createServer((req, res) => {
       // with compression off we still restore Content-Encoding on bodies the app compressed itself
+      meter.observe(req, res);
       attachCompression(req, res, { compress: compressOn });
       Promise.resolve(handle(req, res)).catch((err) => {
         if (String(req.url || '').split('?')[0] === '/api/portfolio/zerodha') {
