@@ -59,6 +59,10 @@ async function run() {
         const { rows } = fixture(m);
         const json = (body) => route.fulfill({ json: body });
 
+        if(path.endsWith('/early-change')&&u.searchParams.has('history')){
+          const t=u.searchParams.get('history');
+          return json({t,items:t==='MARSONS'?Array.from({length:14},(_,i)=>({date:i?'2024-02-15':'2023-04-06',venue:'BSE',title:'Record '+i,url:'https://example.org/'+i})):[]});
+        }
         if(path.endsWith('/early-change'))return json(offline?{error:'offline'}:scan());
         if(path.endsWith('/stock-screener'))return json({ok:true,market:m,rows,builtAt:stamp});
         return json({ok:false,error:'Unavailable in fixture'});
@@ -111,6 +115,18 @@ async function run() {
         await click('Exit full screen');
         await focus('INDIA2');
         assert(await panel.evaluate(el=>el.clientWidth>150 && el.clientHeight>120 && el.scrollWidth<=el.clientWidth+2));
+        const archive=panel.locator('[data-early-history]');
+        await archive.locator('summary').click();
+        await click('MARSONS');
+        await archive.getByText('MARSONS · 14 links').waitFor();
+        await click('More filings');
+        assert.equal(await archive.locator('a').count(),14);
+        await change('Filing year','2023');
+        assert.equal(await archive.locator('a').count(),1);
+        await click('BAFNAPH');
+        await archive.getByText(/No linked records/).waitFor();
+        await archive.locator('summary').click();
+        await focus('INDIA2');
         if(process.env.MC_SCREENSHOTS)await page.screenshot({path:process.env.MC_SCREENSHOTS+'/early-'+width+'.png'});
         assert.deepEqual(errors,[]);
         console.log(width,'passed');

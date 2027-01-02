@@ -232,10 +232,15 @@ export async function scanEarly(snapshot:SnapshotData,now:Date,readers:Record<st
       if(original!==t)linkedDocs.add(original+'|'+key);
       // One board meeting PDF can support separate exchange notices for a
       // resignation, appointment and fundraise. Preserve each same-day line.
-      // Later reposts of the PDF cannot reset the original observation day.
+      // Prefer the exact reviewed issuer, exchange attachment and filing
+      // date over a misdated mirror. Otherwise retain the first publication.
       const existing=byDocument.get(key);
-      if(!existing||date<existing[0].date)byDocument.set(key,[entry]);
-      else if(date===existing[0].date){
+      if(!existing)byDocument.set(key,[entry]);
+      else if(date!==existing[0].date){
+        const reviewed=existing.some(e=>!!e.review);
+        const prefer=reviewed===!!entry.review ? date<existing[0].date : !!entry.review;
+        if(prefer)byDocument.set(key,[entry]);
+      }else{
         const same=existing.findIndex(e=>(e.text||e.title)===(entry.text||entry.title));
         if(same<0)existing.push(entry);
         else if(entry.primary&&!existing[same].primary)existing[same]=entry;
