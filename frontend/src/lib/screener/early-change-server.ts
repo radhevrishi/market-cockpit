@@ -9,6 +9,7 @@ import {dbQuery} from '../db';
 import {getSnapshot,type SnapshotData} from './snapshot-cache';
 import {earlyChange,rankEarly,EARLY_LIMITS,type EarlyCompany,type EarlyEvent,type EarlyRow} from './early-change';
 import {annualContext,attachReview,research,type EarlyFund,type Accounts} from './early-research';
+import {linkedCodes,listingIndex,recoveredNotices,signedCopy,type ListingIndex} from './early-history';
 import {yieldToServer} from './yield';
 
 export interface EarlySource {
@@ -16,13 +17,13 @@ export interface EarlySource {
 }
 export interface EarlyScan {
   market:'IN'; asOf:string; from:string; builtAt:string; snapshotAt:string; capBasis:string; rows:(EarlyRow&{exchange:'BSE'|'NSE'})[];
-  coverage:{recovered:number;universe:number;eligible:number;companies:number;events:number;missingCap:number;overCap:number;
+  coverage:{linked?:number;linkedDocs?:number;mappingDay?:string;recovered:number;universe:number;eligible:number;companies:number;events:number;missingCap:number;overCap:number;
     stale:number;conflicts:number;sources:EarlySource[];
     bse:{available:boolean;observed:number;eligible:number;missingCap:number;stale:number;overCap:number;conflicts:number;unmatchedCodes:number}};
   notes:string[];
 }
 
-export type ArchivedChange={ticker:string|null;day:string|null;title:string;text?:string|null;url:string|null;official:boolean;kind?:string};
+export type ArchivedChange={issuer?:string;ticker:string|null;day:string|null;title:string;text?:string|null;url:string|null;official:boolean;kind?:string};
 type SourceBatch={items:ArchivedChange[];truncated?:boolean};
 type Reader=(names:string[],from:string,to:string,at:number)=>Promise<SourceBatch>;
 const limits=EARLY_LIMITS;
@@ -33,7 +34,7 @@ function symbol(t:unknown){
   return /^[A-Z0-9.&_-]{1,24}$/.test(value)?value:'';
 }
 
-type BseObservation={t:string;n:string|null;day:string|null;mc:number|null};
+type BseObservation={advCr?:number|null;t:string;n:string|null;day:string|null;mc:number|null};
 async function readBse(){
   return dbQuery<BseObservation>(`
     SELECT coalesce(payload#>>'{acc,bseCode}',ticker) AS t, payload#>>'{acc,n}' AS n,
@@ -81,7 +82,7 @@ function eligible(snapshot:SnapshotData,asOf:string,extra:BseObservation[]|null)
     if(s.mc>limits.maxMcCr){bse.overCap++;continue;}
     const mcAt=archiveDate(s.day);
     if(!mcAt||mcAt>asOf||mcAt<oldest){bse.stale++;continue;}
-    companies.set(s.t,{t:s.t,n:s.n!,exchange:'BSE',mc:s.mc,mcAt,events:[]});
+    companies.set(s.t,{t:s.t,n:s.n!,exchange:'BSE',mc:s.mc,mcAt,advCr:s.advCr,events:[]});
     bse.eligible++;
   }
   for(const field of ['stale','overCap','missingCap','conflicts'] as const)counts[field]+=bse[field];
@@ -110,7 +111,7 @@ export function recentFilings(raw:unknown):SourceBatch{
     const url=r.attachment_urls.map(exchangeLink).find(Boolean)??exchangeLink(r.source_url);
     if(!url||(r.exchange==='BSE')!==(new URL(url).hostname==='www.bseindia.com')||
       (r.exchange==='BSE')!==numericCode(symbol(r.symbol)))continue;
-    items.push({ticker:r.symbol,day:r.filing_datetime,title:text(r.subject),text:text(r.detail),url,official:true});
+    items.push({issuer:text(r.company_name),ticker:r.symbol,day:r.filing_datetime,title:text(r.subject),text:text(r.detail),url,official:true});
   }
   return {items,truncated:list.length>2000};
 }
@@ -129,9 +130,13 @@ const feeds:Record<string,Reader>={
     SELECT symbol AS ticker,d::text AS day,kind,title,text,url,true AS official
     FROM filing_archive
     WHERE market='IN' AND symbol=ANY($1::text[]) AND d BETWEEN $2::date AND $3::date AND at<=now()
-      AND url IS NOT NULL AND importance>=1 AND text IS NOT NULL AND kind<>'MEETING'
+      AND id NOT LIKE 'BSE:%' AND url IS NOT NULL AND importance>=1 AND text IS NOT NULL AND kind<>'MEETING'
       AND (kind<>'INSIDER' OR text ~* 'control|open offer|board reconstitut|preferential|warrant|new promoter')
     ORDER BY d DESC,id LIMIT $4`,24000),
+  'BSE archive':archive(`
+    SELECT symbol AS ticker,d::text AS day,kind,title,text,url,true AS official
+    FROM filing_archive WHERE market='IN' AND symbol=ANY($1::text[]) AND d BETWEEN $2::date AND $3::date
+      AND id LIKE 'BSE:%' AND at<=now() AND url IS NOT NULL ORDER BY d DESC,id LIMIT $4`,12000),
   'NSE and BSE updates':async()=>recentFilings(await kvGet('corp-filings:v1:latest')),
   'Business Change':archive(`
     SELECT ticker,event_date::text AS day,data->>'kind' AS kind,data->>'headline' AS title,
@@ -167,51 +172,64 @@ async function readFunds(tickers:string[]){
       AND split_part(upper(ticker), ':', 1)=ANY($1::text[]) LIMIT 601`,[tickers]);
 }
 
-export async function scanEarly(snapshot:SnapshotData,now:Date,readers:Record<string,Reader>=feeds,extra:BseObservation[]|null=[],readDocs?:DocumentReader,accountsReader?:typeof readFunds):Promise<EarlyScan>{
+export async function scanEarly(snapshot:SnapshotData,now:Date,readers:Record<string,Reader>=feeds,extra:BseObservation[]|null=[],readDocs?:DocumentReader,accountsReader?:typeof readFunds,index?:ListingIndex):Promise<EarlyScan>{
   const at=now.getTime(),asOf=marketDate('IN',now),from=addDays(asOf,-limits.days+1);
   const built=Date.parse(snapshot.builtAt);
   if(snapshot.market!=='IN'||!snapshot.rows.length||!finite(built)||built>at)throw Error('No India snapshot');
   const {companies,counts,codes}=eligible(snapshot,asOf,extra);
+  const aliases=index?linkedCodes(index,asOf):new Map<string,string>();
+  const linked=new Set<string>(),linkedDocs=new Set<string>();
+  for(const [code,t] of aliases){
+    // A cross-listed issuer keeps its one NSE observation. Never bypass
+    // eligibility by re-entering it through an extra numeric account.
+    if(companies.delete(code))counts.bse.eligible--;
+    if(companies.has(t))linked.add(code);
+  }
   const unmatched=new Set<string>();
   const names=[...companies.keys()];
   if(!names.length&&!counts.overCap)throw Error('No usable India market caps');
   const documents=new Map<string,Map<string,EarlyEvent[]>>();
   const sources:EarlySource[]=[],notes:string[]=[];
+  if(index&&!linked.size)notes.push('Cross-listing evidence unavailable or expired. Numeric filings cannot be joined.');
   if(!extra)notes.push('Additional BSE accounts unavailable.');
   // Read sequentially so only one large batch is live at a time.
   for(const [name,read] of Object.entries(readers)){
     const info:EarlySource={name,count:0,first:null,last:null,available:false,truncated:false};
     sources.push(info);
-    const batch=await read(names,from,asOf,at).catch(()=>null);
+    const keys=name==='BSE archive'?[...codes,...linked]:linked.size?[...names,...linked]:names;
+    const batch=await read(keys,from,asOf,at).catch(()=>null);
     if(!batch){notes.push(name+' unavailable.');continue;}
     info.available=true;
     info.truncated=!!batch.truncated;
     if(info.truncated)notes.push(name+' reached its read limit. Older items may be missing.');
     for(let i=0;i<batch.items.length;i++){
       if(i&&i%200===0)await yieldToServer();
-      const f=batch.items[i],t=symbol(f?.ticker),company=companies.get(t);
-      if(!company&&!numericCode(t))continue;
+      const f=batch.items[i],original=symbol(f?.ticker),t=aliases.get(original)??original,company=companies.get(t);
+      if(!company&&!numericCode(original))continue;
       const date=dateOf(f.day,at);
       if(!date||date<from||date>asOf)continue;
       const filing=exchangeLink(f.url);
-      if(numericCode(t)){
-        if(!filing||!f.official||!/^https:\/\/www\.bseindia\.com\/xml-data\/corpfiling\/Attach(?:Live|His)\//i.test(filing))continue;
-        if(!codes.has(t))unmatched.add(t);
+      const copy=company&&f.official?signedCopy(original,company.n,date,f.url):undefined;
+      if(numericCode(original)){
+        if(!copy&&(!filing||!f.official||!/^https:\/\/www\.bseindia\.com\/xml-data\/corpfiling\/Attach(?:Live|His)\//i.test(filing)))continue;
+        if(!codes.has(original)&&!aliases.has(original))unmatched.add(original);
+        if(company&&f.issuer&&!numericCode(f.issuer)&&coNorm(f.issuer)!==coNorm(company.n))continue;
       }
       if(!company)continue;
-      const detail=text(f.text),title=text(f.title);
+      const detail=text(copy?.text??f.text),title=text(copy?.title??f.title);
       if((!detail&&!title)||namesOtherCompany(detail,company.n,t)||namesOtherCompany(title,company.n,t))continue;
-      const url=filing??archiveUrl(f.url);
+      const url=copy?.url??filing??archiveUrl(f.url);
       if(!url||url.length>2048)continue;
       // The generated archive title can say 'Order' even for letters of
       // intent. Never promote that by itself to a completed business event.
       if(name==='NSE filings'&&!detail)continue;
-      const entry:EarlyEvent={date,title:title||detail,text:detail||null,url,primary:f.official&&!!filing,
-        source:name,kind:f.kind};
+      const entry:EarlyEvent={date,title:title||detail,text:detail||null,url,primary:f.official&&!!(copy||filing),
+        source:copy?'BSE · signed issuer copy via StockScans':original!==t?'BSE · '+original:name,kind:f.kind};
       attachReview(t,entry,asOf);
       if(!documents.has(t))documents.set(t,new Map());
       const byDocument=documents.get(t)!;
       const key=filing?new URL(filing).pathname.toLowerCase().replace('/attachlive/','/attachhis/'):url;
+      if(original!==t)linkedDocs.add(original+'|'+key);
       // One board meeting PDF can support separate exchange notices for a
       // resignation, appointment and fundraise. Preserve each same-day line.
       // Later reposts of the PDF cannot reset the original observation day.
@@ -278,7 +296,7 @@ export async function scanEarly(snapshot:SnapshotData,now:Date,readers:Record<st
   rows.sort(rankEarly);
   return {market:'IN',asOf,from,builtAt:now.toISOString(),snapshotAt:snapshot.builtAt,rows,notes,
     capBasis:'NSE close × reported shares. BSE-only uses stored Screener.in market cap on its observation date. Both in ₹ crore.',
-    coverage:{...counts,recovered,eligible:names.length,companies:documents.size,events,sources}};
+    coverage:{...counts,...(index?{linked:linked.size,linkedDocs:linkedDocs.size,mappingDay:index.day}:{}),recovered,eligible:names.length,companies:documents.size,events,sources}};
 }
 
 let recent:{until:number;result:EarlyScan}|undefined;
@@ -289,7 +307,8 @@ export async function readEarlyChange(){
   const now=new Date(),date=marketDate('IN',now),key=snap.builtAt+'|'+date;
   if(recent&&recent.until>now.getTime()&&recent.result.snapshotAt===snap.builtAt&&recent.result.asOf===date)return recent.result;
   if(pending?.key===key)return pending.task;
-  const task=readBse().catch(()=>null).then(extra=>scanEarly(snap,now,feeds,extra,kvMGet,readFunds));
+  const task=Promise.all([readBse().catch(()=>null),listingIndex(date)]).then(([extra,index])=>
+    scanEarly(snap,now,{...feeds,'NSE dated recovery':async(names,from,to)=>recoveredNotices(names,from,to,index)},extra,kvMGet,readFunds,index));
   pending={key,task};
   try{
     const result=await task;

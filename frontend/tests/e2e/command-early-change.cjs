@@ -80,7 +80,9 @@ async function run() {
         assert.equal(await panel.locator('blockquote + a').first().getAttribute('href'),'https://example.org/disclosure');
         await click('Research first · 0');
         assert.deepEqual(await names(),[]);
-        await click('Early clues · 2');
+        assert.match(await panel.innerText(),/Why the shortlist is empty/);
+        assert.match(await panel.innerText(),/0 qualifying pairs/);
+        await click('Inspect 2 early clues');
         assert.deepEqual(await names(),['INDIA1','517467']);
         assert.match(await panel.innerText(),/Operating cash ₹0 Cr/);
         assert.match(await panel.innerText(),/EPS 0%/);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createGuidanceDelivery } from '../../../../.github/scripts/lib/guidance-delivery.mjs';
 import { sendHeartbeat } from '../../../../.github/scripts/send-heartbeat.mjs';
 import { mergeFilings, run as collectFilings } from '../../../../.github/scripts/scrape-corp-filings.mjs';
@@ -164,6 +165,82 @@ test('total exchange outage never replaces the existing blob', async () => {
     return json({}, 403);
   } });
   assert.equal(r.stored, false); assert.equal(writes, 0);
+});
+test('an empty BSE Table cannot renew the source clock or erase prior rows', async () => {
+  const generatedAt = '2026-10-29T04:00:00Z';
+  let saved: any;
+  await collectFilings({ now: NOW, env: { NODE_ENV: 'test', UPSTASH_REDIS_REST_URL: 'https://kv.test', UPSTASH_REDIS_REST_TOKEN: 'test' },
+    fetch: async (input: any, init: any) => {
+      const url = new URL(String(input));
+      if (url.host === 'kv.test') {
+        const [op, , payload] = JSON.parse(init.body);
+        if (op === 'GET') return json({ result: { generatedAt, filings: [{ ...filing('BSE'), symbol: '517467' }] } });
+        saved = JSON.parse(payload);
+        return json({ result: 'OK' });
+      }
+      if (url.host === 'www.nseindia.com') return json([{ symbol: 'ABC', desc: 'Notice', an_dt: '29-Oct-2026 10:30:00', attchmntFile: '-' }]);
+      return json({ Table: [] });
+    } });
+  assert.equal(saved.sources.BSE.state, 'partial');
+  assert.equal(saved.sources.BSE.fetchedAt, generatedAt);
+  assert.equal(saved.sources.BSE.stored, 1);
+  assert.deepEqual(saved.filings.find((f: any) => f.symbol === 'ABC').attachment_urls, []);
+});
+test('exchange collector keeps the issuer code, announcement text, IST day and legacy cache identity', async () => {
+  const now = new Date('2026-01-23T19:00:00Z'); // 00:30 IST next day
+  const hash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
+  const old = {
+    exchange: 'BSE', symbol: '517467', subject: 'Business Update', filing_datetime: '2026-01-23T20:01:02.000Z',
+    content_hash: hash('BSE|517467|business update|2026-01-23T20:01:02.000Z'),
+  };
+  const previous = { generatedAt: '2026-01-23T16:00:00Z', filings: [old,
+    { exchange: 'BSE', symbol: '500001', subject: 'Other', filing_datetime: '2026-01-23T17:00:00.000Z' }] };
+  let saved: any;
+  const result = await collectFilings({ now, env: { NODE_ENV: 'test', UPSTASH_REDIS_REST_URL: 'https://kv.test', UPSTASH_REDIS_REST_TOKEN: 'test' },
+    fetch: async (input: any, init: any) => {
+      const url = new URL(String(input));
+      if (url.host === 'kv.test') {
+        const [op, key, payload, expiry, ttl] = JSON.parse(init.body);
+        assert.equal(key, 'corp-filings:v1:latest');
+        if (op === 'GET') return json({ result: JSON.stringify(previous) });
+        assert.deepEqual([op, expiry, ttl], ['SET', 'EX', 86400]);
+        saved = JSON.parse(payload);
+        return json({ result: 'OK' });
+      }
+      if (url.host === 'www.nseindia.com') {
+        if (url.pathname === '/') return json({});
+        assert.equal(url.searchParams.get('to_date'), '24-01-2026');
+        return json([{ symbol: 'BAFNAPH', desc: 'Credit Rating- Revision', an_dt: '23-Jan-2026 19:07:16',
+          attchmntText: 'Bafna Pharmaceuticals Limited has informed the Exchange about revision in Outlook of the Credit Ratings' }]);
+      }
+      assert.equal(url.searchParams.get('strToDate'), '20260124');
+      if (url.searchParams.get('pageno') === '2') return json({}, 503);
+      return json({ Table: [
+        { SCRIP_CD: 517467, SCRIP_ID: 'marsons', NEWSSUB: old.subject, HEADLINE: 'Full project details', NEWS_DT: '2026-01-23T20:01:02', PDFFLAG: '1', ATTACHMENTNAME: 'historic.pdf' },
+        { SCRIP_CD: '532989', HEADLINE: 'Dispatch', DT_TM: '2026-01-24 00:10:00.350', ATTACHMENTNAME: 'today.pdf' },
+        { SCRIP_CD: '500002', NEWSSUB: 'Appointment', NEWS_DT: '2026-01-23T18:35:00Z' },
+        { SCRIP_CD: '500003', NEWSSUB: 'Order', NEWS_DT: '2026-01-24T00:02:00+05:30' },
+        { SCRIP_CD: 'MARSONS', NEWSSUB: 'Bad identifier', NEWS_DT: '2026-01-24T00:00:00' },
+        { SCRIP_CD: 500004, NEWSSUB: 'Bad date', NEWS_DT: 'invalid' },
+      ] });
+    } });
+  assert.deepEqual(result, { partial: true, stored: true });
+  assert.deepEqual(saved.filings.map((f: any) => f.symbol), ['532989', '500002', '500003', '500001', '517467', 'BAFNAPH']);
+  const [midnight, utc, zoned, , marsons, bafna] = saved.filings;
+  assert.equal(midnight.subject, 'Dispatch');
+  assert.equal(midnight.detail, undefined);
+  assert.match(midnight.attachment_urls[0], /AttachLive\/today\.pdf$/);
+  assert.equal(new Date(midnight.filing_datetime).toISOString(), '2026-01-23T18:40:00.350Z');
+  assert.equal(new Date(utc.filing_datetime).toISOString(), '2026-01-23T18:35:00.000Z');
+  assert.equal(new Date(zoned.filing_datetime).toISOString(), '2026-01-23T18:32:00.000Z');
+  assert.equal(marsons.content_hash, old.content_hash);
+  assert.equal(marsons.filing_datetime, '2026-01-23T20:01:02.000+05:30');
+  assert.equal(marsons.scrip_id, 'MARSONS');
+  assert.equal(marsons.detail, 'Full project details');
+  assert.match(marsons.attachment_urls[0], /AttachHis\/historic\.pdf$/);
+  assert.equal(bafna.content_hash, hash('NSE|BAFNAPH|credit rating- revision|2026-01-23T19:07:16.000Z'));
+  assert.match(bafna.detail, /revision in Outlook/);
+  assert.equal(bafna.filing_datetime, '2026-01-23T19:07:16.000+05:30');
 });
 test('results collector keeps weekend empties separate from unread weekdays', async () => {
   const r = await collectResults({ now: new Date('2026-10-26T10:00:00Z'), env: { DAYS: '3', DRY_RUN: '1' }, sleep: async () => {}, log: () => {}, fetch: async () => json([]) });

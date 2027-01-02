@@ -18,6 +18,8 @@
 //   UPSTASH_REDIS_REST_TOKEN
 // ═══════════════════════════════════════════════════════════════════════════
 import { pathToFileURL } from 'node:url';
+import { createHash } from 'node:crypto';
+import { bseDateToIso, dayList, nseDateToIso } from './guidance-docs-lib.mjs';
 import { installResilientFetch, exitTransient, exitForError } from './lib/resilient-fetch.mjs';   // zzz908: retries + transient-vs-real exit
 
 const KV_KEY         = 'corp-filings:v1:latest';
@@ -28,14 +30,31 @@ const MAX_FILINGS    = 500;
 // ─── Date helpers ──────────────────────────────────────────────────────────
 
 function isoDaysAgo(n, now = new Date()) {
-  const d = new Date(now);
-  d.setDate(d.getDate() - n);
-  return d.toISOString().slice(0, 10);
+  return dayList(n + 1, now)[n];
 }
 
 function formatNSEDate(iso) {
   const [y, m, d] = iso.split('-');
   return `${d}-${m}-${y}`;   // NSE expects DD-MM-YYYY
+}
+
+function filingHash(exchange, symbol, subject, timestamp) {
+  return createHash('sha256').update(`${exchange}|${symbol.toUpperCase()}|${subject.toLowerCase().trim()}|${timestamp}`).digest('hex').slice(0, 16);
+}
+
+// Both exchanges publish India wall times. Keep the date prefix in IST and
+// the original UTC-runner hash so existing document caches still match.
+function filingStamp(raw, exchange, symbol, subject) {
+  const s = String(raw ?? '').trim();
+  const absolute = s.includes(':') && /(?:Z|[+-]\d\d:?\d\d)$/i.test(s);
+  const iso = absolute ? bseDateToIso(s)
+    : nseDateToIso(s) || bseDateToIso(/^\d{4}-\d\d-\d\d$/.test(s) ? s + 'T00:00:00' : s);
+  if (!iso) return null;
+  const wall = new Date(Date.parse(iso) + 330 * 60000).toISOString();
+  return {
+    filing_datetime: wall.slice(0, -1) + '+05:30',
+    content_hash: filingHash(exchange, symbol, subject, absolute ? iso : wall),
+  };
 }
 
 // ─── NSE adapter ───────────────────────────────────────────────────────────
@@ -91,19 +110,13 @@ async function fetchNSEFilings(f, now) {
     for (const e of entries) {
       const subject = String(e.subject || e.desc || '').trim();
       if (!subject) continue;
-      const ts = e.an_dt || e.sm_dt || e.dt || e.broadcastdt;
-      if (!ts) continue;
-      let isoDt;
-      try {
-        const d = new Date(ts);
-        if (!Number.isFinite(d.getTime())) continue;
-        isoDt = d.toISOString();
-      } catch { continue; }
-
       const symbol = String(e.symbol || '').trim().toUpperCase();
+      const stamp = filingStamp(e.an_dt || e.sm_dt || e.sort_date || e.dt || e.broadcastdt, 'NSE', symbol, subject);
+      if (!symbol || !stamp) continue;
+      const detail = String(e.attchmntText || '').trim();
       const company = String(e.sm_name || e.company_name || symbol).trim();
       const urls = [];
-      if (e.attchmntFile)   urls.push(String(e.attchmntFile));
+      if (e.attchmntFile && e.attchmntFile !== '-') urls.push(String(e.attchmntFile));
       if (e.attachmentUrl)  urls.push(String(e.attachmentUrl));
 
       filings.push({
@@ -111,9 +124,10 @@ async function fetchNSEFilings(f, now) {
         symbol,
         company_name: company,
         subject,
+        ...(detail && detail !== subject ? { detail } : {}),
         category:    e.csubject || e.category    || null,
         subcategory: e.smkt_cat || e.sub_category || null,
-        filing_datetime: isoDt,
+        ...stamp,
         attachment_urls: urls,
         source_url: `https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol=${encodeURIComponent(symbol)}`,
       });
@@ -164,31 +178,29 @@ async function fetchBSEFilings(f, now, pages = 2) {
       if (!Array.isArray(data?.Table)) { ok = false; continue; }
       const table = data.Table;
       for (const e of table) {
-        const subject = String(e.NEWSSUB || e.HEADLINE || '').trim();
-        if (!subject) continue;
-        const ts = e.NEWS_DT || e.DT_TM;
-        if (!ts) continue;
-        let isoDt;
-        try {
-          const d = new Date(ts);
-          if (!Number.isFinite(d.getTime())) continue;
-          isoDt = d.toISOString();
-        } catch { continue; }
-
+        const detail = String(e.HEADLINE || '').trim();
+        const subject = String(e.NEWSSUB || '').trim() || detail;
         const symbol = String(e.SCRIP_CD || '').trim();
+        if (!subject || !/^\d{6}$/.test(symbol)) continue;
+        const stamp = filingStamp(e.NEWS_DT || e.DT_TM, 'BSE', symbol, subject);
+        if (!stamp) continue;
+        const scrip = String(e.scrip_id || e.SCRIP_ID || '').trim().toUpperCase();
         const company = String(e.SLONGNAME || e.SHORTNAME || symbol).trim();
         const urls = [];
-        if (e.ATTACHMENTNAME) {
-          urls.push(`https://www.bseindia.com/xml-data/corpfiling/AttachLive/${e.ATTACHMENTNAME}`);
+        if (e.ATTACHMENTNAME && e.ATTACHMENTNAME !== '-') {
+          const folder = String(e.PDFFLAG) === '1' ? 'AttachHis' : 'AttachLive';
+          urls.push(`https://www.bseindia.com/xml-data/corpfiling/${folder}/${e.ATTACHMENTNAME}`);
         }
         all.push({
           exchange: 'BSE',
           symbol,
+          ...(scrip ? { scrip_id: scrip } : {}),
           company_name: company,
           subject,
+          ...(detail && detail !== subject ? { detail } : {}),
           category:    e.CATEGORYNAME || null,
           subcategory: e.SUBCATNAME   || null,
-          filing_datetime: isoDt,
+          ...stamp,
           attachment_urls: urls,
           source_url: `https://www.bseindia.com/stock-share-price/_/_/${symbol}/`,
         });
@@ -199,6 +211,9 @@ async function fetchBSEFilings(f, now, pages = 2) {
       clearTimeout(timer);
     }
   }
+  // BSE can return HTTP 200 with an empty Table when unavailable. An
+  // unfiltered multi-day query with no usable rows cannot renew freshness.
+  if (!all.length) ok = false;
   console.log(`  BSE → ${all.length} filings`);
   return { ok, filings: all, ...(!ok ? { error: 'source incomplete or unavailable' } : {}) };
 }
@@ -221,10 +236,10 @@ export function mergeFilings(previous, readings, now = new Date()) {
   }
   const seen = new Set(); const unique = [];
   for (const f of [...bySource.NSE, ...bySource.BSE]) {
-    const identity = `${f.exchange}|${(f.symbol || '').toUpperCase()}|${(f.subject || '').toLowerCase().trim()}|${f.filing_datetime}`;
+    const identity = f.content_hash || filingHash(f.exchange, f.symbol || '', f.subject || '', f.filing_datetime);
     if (!seen.has(identity)) { seen.add(identity); unique.push(f); }
   }
-  unique.sort((a, b) => b.filing_datetime.localeCompare(a.filing_datetime));
+  unique.sort((a, b) => Date.parse(b.filing_datetime) - Date.parse(a.filing_datetime));
   // Keep at least the newest 100 from each available source before filling the remaining slots by time.
   const selected = new Set();
   for (const ex of ['NSE', 'BSE']) for (const f of unique.filter((x) => x.exchange === ex).slice(0, 100)) selected.add(f);
@@ -250,8 +265,7 @@ export async function run({ fetch: f = fetch, env = process.env, now = new Date(
   const payload = mergeFilings(previous, { NSE, BSE }, now);
   // Neither source worked: never replace the last good blob or renew its freshness.
   if (!NSE.filings.length && !BSE.filings.length && !NSE.ok && !BSE.ok) return { partial: true, stored: false };
-  const crypto = await import('node:crypto');
-  payload.filings = payload.filings.map((f) => ({ ...f, content_hash: f.content_hash || crypto.createHash('sha256').update(`${f.exchange}|${(f.symbol || '').toUpperCase()}|${(f.subject || '').toLowerCase().trim()}|${f.filing_datetime}`).digest('hex').slice(0, 16) }));
+  for (const f of payload.filings) f.content_hash ||= filingHash(f.exchange, f.symbol || '', f.subject || '', f.filing_datetime);
   // Trim by UTF-8 bytes (not JS character count). Source counts below describe the actually stored list.
   while (Buffer.byteLength(JSON.stringify(payload)) > 800000 && payload.filings.length) payload.filings.pop();
   payload.finalCount = payload.filings.length;

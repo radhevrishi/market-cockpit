@@ -36,7 +36,7 @@ export function useEarlyChange(enabled:boolean,pass?:(t:string,m:'IN',x:string)=
   const current=enabled&&data?.asOf===day?data:undefined;
   const result=useMemo(()=>current?earlyMatches(pass?
     {...current,rows:current.rows.filter(row=>pass(row.t,'IN',row.exchange))}:current,filter)
-    :{matches:[],signals:0,watch:0,priorities:0,clues:0},[current,filter,pass]);
+    :{funnel:undefined,matches:[],signals:0,watch:0,priorities:0,clues:0},[current,filter,pass]);
   return {...result,filter,set,data:current,error,busy,refresh:()=>retry(x=>x+1)};
 }
 
@@ -46,7 +46,7 @@ const pct=(v:number)=> (v>0?'+':'')+fmt(v)+'%';
 const kinds=[['all','All changes'],['combined','2+ distinct changes'],['control','Change of control'],['capital','Capital infusion'],['product','New products'],['capacity','Capacity'],['order','Order wins'],['turnaround','Turnaround'],['leadership','Leadership'],['credit','Credit outlook'],['acquisition','Majority acquisition']];
 type Props={scan:ReturnType<typeof useEarlyChange>;selected:string|null;list:RefObject<HTMLDivElement|null>;pick:(t:string)=>void;chart:()=>void;full:boolean;toggle:()=>void;copy:()=>void;copied:boolean};
 export function EarlyChangePanel({scan,selected,list,pick,chart,full,toggle,copy,copied}:Props){
-  const {filter:f,set,matches,data,error,busy,signals,watch,priorities,clues}=scan;
+  const {filter:f,set,matches,data,error,busy,signals,watch,priorities,clues,funnel}=scan;
   const chosen=matches.find(x=>x.t===selected);
   const context=chosen?.research;
   const proof=useRef<HTMLDivElement>(null);
@@ -65,6 +65,7 @@ export function EarlyChangePanel({scan,selected,list,pick,chart,full,toggle,copy
         <p>From {data.from} through {data.asOf}. Checked {new Date(data.builtAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST.</p>
         <p>{data.capBasis} {c.universe} listings · {c.overCap} above ₹5,000 Cr · {c.missingCap} without size · {c.stale} stale · {c.conflicts} conflicts.</p>
         {c.bse&&<p>Additional BSE listings · {c.bse.eligible} eligible of {c.bse.observed} observed · {c.bse.stale} without a current date · {c.bse.unmatchedCodes} filing codes without a mapped BSE account. Coverage is partial.</p>}
+        {c.linked!=null&&<p>{fmt(c.linked)} eligible listings linked by ISIN · {fmt(c.linkedDocs??0)} BSE documents matched by code · mapping from {c.mappingDay}</p>}
         {!!c.recovered&&<p>Order descriptions recovered from existing PDFs · {c.recovered}</p>}
         {c.sources.map(x=><p key={x.name}>{x.name} · {x.available?x.count+' records':'unavailable'} {x.last&&' · through '+x.last}{x.truncated&&' · partial'}</p>)}
         {data.notes.map((s,i)=><p key={i}>{s}</p>)}
@@ -86,7 +87,12 @@ export function EarlyChangePanel({scan,selected,list,pick,chart,full,toggle,copy
         <button onClick={()=>set(START)}>Reset</button>
         {!!matches.length&&<button onClick={copy}>{copied?'Copied':'Copy list'}</button>}
       </div>
-      <div className={css.meta}>{priorities?'Research first combines business changes in companies up to ₹1,000 Cr.':'No company in this view meets every shortlist check.'} Early clues include unconfirmed leads. Both filters draw from Signals and Watch.</div>
+      {funnel&&<div className={css.meta} data-early-funnel="">
+        <b>{priorities?'Research first':'Why the shortlist is empty'}</b> · ₹1,000 Cr or less · Last 90 days in this view<br/>
+        {funnel.recent} recent leads → {funnel.confirmed} with two confirmed changes → {funnel.pairs} qualifying pairs → {priorities} pass all checks.
+        {funnel.pairs>priorities&&' Select a company for cash, liquidity and risk checks.'}
+        {' '}Early clues can include proposals.
+      </div>}
       <details><summary>What qualifies?</summary>
         <p><b>Research first</b> · Up to ₹1,000 Cr. In 90 days, control changed or material capital arrived alongside operating expansion or customer demand. Expansion paired with first deliveries or an order worth at least 10% of annual sales also qualifies. Requires positive annual operating cash, liquidity and completed risk checks. A single filing can report distinct developments.</p>
         <p><b>Early clues</b> · Other companies up to ₹1,000 Cr with recent control, executive, funding, credit, product, acquisition or turnaround evidence, paired changes, or a material project with sales and EPS both up at least 20% YoY. Check the original before relying on any proposal. The date filter selects the lead disclosure. These two tests use 90 days of context.</p>
@@ -95,6 +101,7 @@ export function EarlyChangePanel({scan,selected,list,pick,chart,full,toggle,copy
         <p>Size is measured at the displayed observation date. Below ₹25 lakh daily turnover, high debt, heavy pledging or serious governance issues keep a company on Watch. Missing figures leave these checks incomplete. Filter dates use the lead event. The combined watchlist takes Signals only. A signal is a reason to investigate, with no price target or forecast return.</p>
       </details>
       {!matches.length&&<p role="status" className={css.reason}>{f.status==='signal'?'No qualifying signal in this view.':'No matches in this view.'}
+        {!!clues&&f.status==='priority'&&<> <button onClick={()=>update({status:'clue'})}>Inspect {clues} early clues</button></>}
         {!!watch&&f.status==='signal'&&<> <button onClick={()=>update({status:'watch'})}>Inspect {watch} on Watch</button></>}</p>}
       {chosen&&<div ref={proof} className={css.reason} key={chosen.t} data-early-selected={chosen.t}>
         <div className={css.line}><strong>{chosen.n}</strong><button onClick={chart}>View chart</button></div>
@@ -102,6 +109,7 @@ export function EarlyChangePanel({scan,selected,list,pick,chart,full,toggle,copy
         <p><b>{chosen.status==='signal'?'Signal':'Watch'}</b> · {chosen.why}</p>
         {context&&<>
           <p><b>{context.headline}</b> · {context.confirmed} reported in 90 days</p>
+          {!!context.blocked?.length&&<p className={css.meta}><b>Outside Research first</b> · {context.blocked.join(' · ')}</p>}
           {context.quarter&&(context.revenue!=null||context.eps!=null)&&<p>{context.quarter} YoY · {context.revenue!=null&&'Sales '+pct(context.revenue)} {context.eps!=null&&' · EPS '+pct(context.eps)}</p>}
           <p>{context.sales!=null?<><a target="_blank" rel="noopener noreferrer" href={'https://www.screener.in/company/'+encodeURIComponent(chosen.t)+(context.basis==='consolidated'?'/consolidated/':'/')+'#cash-flow'}>{context.year} · {context.basis} ↗</a> · Sales ₹{fmt(context.sales)} Cr · Operating cash {context.cfo!=null?'₹'+fmt(context.cfo)+' Cr':'unavailable'}</>:'Annual sales and operating cash unverified'}</p>
           <div className={css.meta}>{context.move!=null&&'Price over three months '+pct(context.move)+' · '}Figures are current context. An earlier result cannot prove delivery of a later project.</div>
