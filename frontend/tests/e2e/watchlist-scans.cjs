@@ -192,11 +192,14 @@ async function exercise(f,s){
     const panel=f.page.locator('[aria-label="RISE chart fundamentals"]');
     await panel.getByText('0.20×',{exact:true}).waitFor();
     const rule=panel.getByRole('button',{name:/Rule of 40/});
-    const checks=()=>f.requests.filter(r=>r.params.includes('cashLine=1'));
-    assert.equal(checks().length,0);
+    const checks=()=>f.requests.filter(r=>r.params.includes('cashLine=1')&&r.params.includes('ticker=RISE'));
+    // No click should be necessary. Earlier tickers can have their own check.
+    await rule.getByText('45.0%',{exact:true}).waitFor();
+    assert.equal(checks().length,1);
     await rule.click();
     await panel.getByText(/quarterly revenue growth YoY 35.0%.*10.0% = 45.0%/).waitFor();
     assert.match(await rule.innerText(),/45.0%/);
+    assert.equal(await panel.getByRole('link',{name:/Cash flow statement/}).getAttribute('href'),'https://www.screener.in/company/RISE/consolidated/#cash-flow');
     await rule.click();await rule.click();
     assert.equal(checks().length,1);
   }

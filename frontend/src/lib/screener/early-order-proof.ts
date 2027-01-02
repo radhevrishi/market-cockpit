@@ -13,7 +13,7 @@ function passage(c:EarlyCompany,doc:Doc|null,url:string) {
   const s=doc.text.slice(0,80000).replace(/\s+/g,' ').trim();
   const issuer=coNorm(c.n);
   if(issuer.length<5||!coNorm(s.slice(0,3000)).includes(issuer))return null;
-  if(/\b(?:cancel\w*|subsidiar\w*|joint venture|consortium|tax demand|propos\w*|lowest bidder|withdraw\w*|amendment|LOI|intent|conditional|subject to|order book|backlog|penalty|tribunal|denied|not received|partial|corrigendum|USD)\b/i.test(s))return null;
+  if(/\b(?:cancel\w*|subsidiar\w*|joint[- ]venture|J\.?\s?V|jointly|consortium|tax demand|propos\w*|lowest bidder|withdraw\w*|amendment|LOI|intent|conditional|subject to|order book|backlog|penalty|tribunal|denied|not received|partial|corrigendum|USD)\b/i.test(s))return null;
   const amounts=s.match(/(?:₹|\bINR|\bRs\.?)\s*[\d,.]+\s*(?:crores?|crs?|lakhs?|lacs?|million|billion)\b/gi);
   if(amounts?.length!==1)return null;
   const match=s.match(/\b(?:we|the company|our company)\s+(?:(?:has|have) )?(?:received|secured|won|been awarded) (?:a |an |the )?(?:work |purchase |supply )?(?:order|contract) (?:worth|amounting to|valued at|of|for a value of|for) (?:₹|INR|Rs\.?)\s*[\d,.]+\s*(?:crores?|crs?|lakhs?|lacs?|million|billion)\b/i);

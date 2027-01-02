@@ -8,7 +8,8 @@ import { labExtras, type LabExtras } from './extras';
 import { forensicReport, type ForensicReport } from './forensic';
 import { vwapSummary, newestResultsDate, type VwapSummary, type ResultsDate } from '../anchored-vwap';
 import { fcfReport, yearPoints, trendRules, breakout, labSummary, rsCumulative, maSeries, stage2Verdict, type AnnualRow, type FcfReport, type LabMarket, type RsCum, type TrendRule, type YearPoint } from './core';
-import { indiaChartInputs, matchReportedCash, type IndiaChartInputs } from './chart-india';
+import { createCashChecks, sameCashPage } from './chart-cash-cache';
+import { indiaChartInputs, type IndiaChartInputs } from './chart-india';
 import { usAnnualRows, inAnnualRows, businessBreak } from './annual';
 import { quarterReport, usQuarterInputs, inQuarterInputs, type QuarterReport, type QIn } from './quarterly';
 
@@ -124,36 +125,28 @@ async function annual(m: LabMarket, t: string, fresh = false): Promise<Ann> {
   return { indiaChart:indiaChartInputs(raw,scope), cash3:indiaCash3(raw,scope), rows: inAnnualRows(raw), source: 'screener.in company page (yearly profit & loss, cash flow, balance sheet)', sharesNow, q, notes: freshNote ? [freshNote] : [], name: raw?.name ?? null, shpQ: raw?.shpQ ?? null,
     industry: raw?.industry ?? raw?.sector ?? null, roce: typeof raw?.roce === 'number' ? raw.roce : null, lastResult: Array.isArray(raw?.ann) && raw.ann[0]?.d ? String(raw.ann[0].d).slice(0, 10) : null };
 }
-/** Filing-only metrics for the selected chart. Avoid loading Company Lab prices and research. */
-// Only on opening a missing Rule of 40. Reuse an in-flight lookup and cache
-// compact inputs, never the document. No schedules, writes or background work.
-const cashChecks=new Map<string,{until:number,read:Promise<IndiaChartInputs|null>}>();
-async function checkReportedCash(t:string,base:IndiaChartInputs) {
-  if (!base.checkCash || !/^[A-Z0-9][A-Z0-9&.-]*$/.test(t)) return base;
-  const key=t+':'+base.basis;
-  let hit=cashChecks.get(key);
-  if (!hit||hit.until<=Date.now()) {
-    const read=async()=>{
-      const {fetchScreenerHtml}=await import('../earnings/screener-fetch');
-      const {screenerSymbol}=await import('../earnings/screener-documents');
-      const {rawFromHtml}=await import('../screener/in-assemble');
-      const path=encodeURIComponent(screenerSymbol(t))+'/'+(base.basis==='consolidated'?'consolidated/':'');
-      const url='https://www.screener.in/company/'+path;
-      const {html}=await fetchScreenerHtml(url,8000);
-      if(!html||/<link\s+rel="canonical"\s+href="([^"]+)"/i.exec(html)?.[1]!==url)return null;
-      return indiaChartInputs(rawFromHtml(html),base.basis);
-    };
-    if(cashChecks.size>=100)cashChecks.delete(cashChecks.keys().next().value!);
-    hit={until:Date.now()+TTL,read:withTimeout(read(),15000,null)};
-    cashChecks.set(key,hit);
-  }
-  const found=await hit.read;
-  return found?matchReportedCash(base,found):base;
+// Keep only the compact, checked inputs. No new scheduled reads or writes.
+const cashChecks=createCashChecks((t,basis)=>withTimeout((async()=>{
+  const {fetchScreenerHtml}=await import('../earnings/screener-fetch');
+  const {screenerSymbol}=await import('../earnings/screener-documents');
+  const {rawFromHtml}=await import('../screener/in-assemble');
+  const path=encodeURIComponent(screenerSymbol(t))+'/'+(basis==='consolidated'?'consolidated/':'');
+  const url='https://www.screener.in/company/'+path;
+  const {html}=await fetchScreenerHtml(url,8000);
+  return html&&sameCashPage(html,url)?indiaChartInputs(rawFromHtml(html),basis):null;
+})(),15000,null),TTL);
+
+function withCheckedCash(card:LabCard) {
+  if(card.market!=='IN'||!card.indiaChart?.checkCash)return card;
+  const indiaChart=cashChecks.peek(card.ticker,card.indiaChart);
+  return indiaChart===card.indiaChart?card:{...card,indiaChart};
 }
+
+/** Filing-only metrics for the selected chart. Avoid loading Company Lab prices and research. */
 export async function chartFilingFigures(m: LabMarket, ticker: string,checkCash=false): Promise<import('../command-center/chart-fundamentals').ChartFilingFigures> {
   const gathered = await annual(m, ticker);
-  if(checkCash&&m==='IN'&&gathered.indiaChart?.checkCash)
-    gathered.indiaChart=await checkReportedCash(ticker,gathered.indiaChart);
+  if(m==='IN'&&gathered.indiaChart?.checkCash)
+    gathered.indiaChart=checkCash?await cashChecks.check(ticker,gathered.indiaChart):cashChecks.peek(ticker,gathered.indiaChart);
   const rows = gathered.rows.slice(-2).map(({ end, label, revenue, eps, cfo, netIncome, debt, equity, capex }) => ({ end, label, revenue, eps, cfo, netIncome, debt, equity, capex }));
   const r = gathered.q ? quarterReport(gathered.q, gathered.rows) : null;
   return { rows, indiaChart:gathered.indiaChart, cash3:gathered.cash3??unavailableCash(gathered.source), ...(r ? { quarter: { points: r.points.slice(-1), om: r.om, basis:r.basis, r40:r.r40 } } : {}) };
@@ -362,7 +355,7 @@ export async function labCard(m: LabMarket, tickerIn: string, fresh = false, str
   const t = res.t;
   const k = `${m}:${t}:${strict ? 1 : 0}`;
   const hit = memo.get(k);
-  if (!fresh && hit && Date.now() - hit.at < TTL) return hit.card;
+  if (!fresh && hit && Date.now() - hit.at < TTL) return withCheckedCash(hit.card);
   let card = await labCardIn(m, t, fresh);
   // the other market only for a ticker typed by hand (strict = it came from a list that already says its market)
   // zzz1292b — a US-tagged entry not found in the USA may be an Indian company filed under the wrong market (portfolio entries ICL, SUMAX…);
@@ -378,5 +371,5 @@ export async function labCard(m: LabMarket, tickerIn: string, fresh = false, str
   if (!card.ok) card = { ...card, ticker: t0, error: euro ? `${t0} looks like a European exchange code (Frankfurt / XETRA), not a US ticker — add the company under its US symbol (or its home-market symbol) instead` : `${t0} not found in the ${m === 'US' ? 'US' : 'India'} data${strict ? '' : ' or the other market'}${res.suggest.length ? ` — did you mean ${res.suggest.join(', ')}?` : ' — check the symbol'}`, suggest: euro ? [] : res.suggest };
   if (memo.size > 300) memo.clear();
   memo.set(k, { at: Date.now(), card });
-  return card;
+  return withCheckedCash(card);
 }

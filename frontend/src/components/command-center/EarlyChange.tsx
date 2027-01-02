@@ -97,6 +97,7 @@ export function EarlyChangePanel({scan,selected,list,pick,chart,full,toggle,copy
         <p><b>Check next</b> · {chosen.next}</p>
         {chosen.evidence.map((e,i)=><details key={e.kind} open={i===0} className={css.detail}>
           <summary>{e.label} · {stamp(e.date)} · {e.confirmed?'Reported':'Verify'}</summary>
+          <small>{e.source.endsWith('PDF excerpt')?'From the document':e.source.startsWith('NSE')?'Exchange description':'Retained summary · check original wording'}</small>
           <blockquote>{e.text||e.title}</blockquote>
           {e.url&&/^https?:\/\//i.test(e.url)?<a href={e.url} target="_blank" rel="noopener noreferrer">{e.source} ↗</a>:<small>Original unavailable · {e.source}</small>}
         </details>)}

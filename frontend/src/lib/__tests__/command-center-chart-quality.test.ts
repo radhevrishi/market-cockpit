@@ -102,3 +102,21 @@ test('on-demand FCF fills a legacy statement only with matching basis, quarter a
   }
   assert.equal(matchReportedCash(found,base),found);
 });
+
+test('MBAPL Sep 2026 uses reported FY cash instead of the investing cash proxy',()=>{
+  const base=source.replace('135</td>','158.9</td>').replace('500</td>','1866</td>')
+    .replace('60</td><td>50','60</td><td>-524');
+  const read=(html:string)=>indiaChartInputs(rawFromHtml(html),'standalone');
+  const candidate=read(base);
+  const old=read(base.replace('Free Cash Flow','Other cash flow'));
+  const row=stock({revQYoY:58.9,fcfmTTM:-26.8,r40:32.1,fundBasis:'standalone'});
+  const check=(input:typeof old)=>chartQuality('IN',row,{rows:[],indiaChart:input},now);
+  assert.equal(check(old).rule.v,'—');
+  const q=check(matchReportedCash(old,candidate));
+  assert.equal(q.fcf.v,'-28.1%');
+  assert.equal(q.rule.k,'Rule of 40 · FY FCF');
+  assert.equal(q.rule.v,'30.8%');
+  assert.match(q.rule.tip!,/Sep 2026.*58\.9%.*-28\.1%.*30\.8%.*-524.*1,866.*Mar 2026/);
+  assert.equal(check({...candidate,fcf:{...candidate.fcf!,cash:0}}).rule.v,'58.9%');
+  for(const sales of [-10,0,NaN])assert.equal(check({...candidate,fcf:{...candidate.fcf!,sales}}).rule.v,'—');
+});

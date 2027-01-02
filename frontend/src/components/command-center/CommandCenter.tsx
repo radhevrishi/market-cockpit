@@ -982,17 +982,19 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const [chartFilings, setChartFilings] = useState<Record<string, ChartFilingFigures | false>>({});
   const [checkedCash,setCheckedCash]=useState<Record<string,IndiaChartInputs>>({});
   const initialFiling=labCached || chartFilings[labKey];
-  const checked=checkedCash[labKey];
+  const chartBase=chartFilings[labKey];
+  const checked=checkedCash[labKey]||(chartBase?chartBase.indiaChart:undefined);
   const filingCached=useMemo(()=>initialFiling?.indiaChart?.checkCash&&checked?
     {...initialFiling,indiaChart:matchReportedCash(initialFiling.indiaChart,checked)}:initialFiling,[initialFiling,checked]);
-  const checkRule=useCallback(async()=>{
+  const checkRule=useCallback(async(signal:AbortSignal)=>{
     if(!labTicker||labMarket!=='IN')return;
     const url='/api/v1/command-center/chart-fundamentals?market=IN&cashLine=1&ticker='+encodeURIComponent(labTicker);
-    const res=await fetch(url);
-    if(!res.ok)return;
+    const res=await fetch(url,{signal,cache:'no-store'});
+    if(!res.ok)throw Error('Cash flow lookup failed');
     const reply=await res.json();
-    if(reply.ok&&reply.ticker===labTicker&&reply.market===labMarket&&reply.figures?.indiaChart?.fcf)
-      setCheckedCash(prev=>({...prev,[labKey]:reply.figures.indiaChart}));
+    if(signal.aborted)return;
+    if(!reply.ok||reply.ticker!==labTicker||reply.market!==labMarket)throw Error('Wrong issuer');
+    if(reply.figures?.indiaChart?.fcf)setCheckedCash(prev=>({...prev,[labKey]:reply.figures.indiaChart}));
   },[labTicker,labMarket,labKey]);
   useEffect(() => {
     if (!labMarket || !labTicker || commoditySpec(labTicker) || filingCached !== undefined) return;
@@ -1476,7 +1478,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
               <CallLink market={sym.m} ticker={sym.t} embedded defaultOpen/>
             </ReviewBoundary>}
           </div>}
-          {sym && !commodityChart && sym.x!=='BSE' && <ChartFigures key={selectedReview} ticker={sym.t} onCheckRule={filingCached?.indiaChart?.checkCash?checkRule:undefined} stats={[dayChange, ...fundamentals]} loading={filingCached === undefined} />}
+          {sym && !commodityChart && sym.x!=='BSE' && <ChartFigures key={selectedReview} ticker={sym.t} cashBasis={labMarket==='IN'?filingCached?.indiaChart?.basis:undefined} onCheckRule={!listFull&&labMarket==='IN'&&filingCached?.indiaChart?.checkCash?checkRule:undefined} stats={[dayChange, ...fundamentals]} loading={filingCached === undefined} />}
           {sym && !commodityChart && sym.x!=='BSE' && <ReviewBoundary label="Brief" key={"brief:"+selectedReview}><CompanyBrief market={sym.m} ticker={sym.t} /></ReviewBoundary>}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym || commodityChart} className="mc-cc-details">
           {detailsOpen && sym && !commodityChart && <>

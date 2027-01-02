@@ -138,7 +138,7 @@ test('existing PDF cache can resolve an award, never a conflicting document or a
   assert.equal(result.rows[0].status,'signal');
   assert.match(result.rows[0].why,/929.757 Cr/);
   for(const [body,link] of [[proof,url+'x'],[proof.replace('Alpha','Delta'),url],[proof+' Backlog Rs 100 crore.',url],
-    [proof+' The order is subject to further approval.',url],[proof.replace('received','not received'),url]]){
+    [proof+' The order is subject to further approval.',url],[proof+' A JV is responsible for execution.',url],[proof.replace('received','not received'),url]]){
     const scan=await run(body,link);
     assert.equal(scan.coverage.recovered,0);
     assert.equal(scan.rows[0].status,'watch');

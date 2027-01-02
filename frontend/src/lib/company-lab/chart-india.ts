@@ -20,7 +20,7 @@ export function indiaChartInputs(raw:Pick<InRaw,'T'>,scope:unknown) {
   const year=fy&&a.at(-2)&&stamp(fy)-stamp(a.at(-2)!)===12?fy:null;
   const fullQuarter=!!current&&!!prior&&q.slice(-5).every((x,i)=>x&&stamp(x)-stamp(prior)===i*3);
   const growth=fullQuarter&&fin(current?.value)&&fin(prior?.value)&&prior.value>0 ?
-    {value:Math.round((current.value/prior.value-1)*1000)/10,end:current.end,label:current.label}:null;
+    {value:Math.round((current.value/prior.value-1)*1000)/10,end:current.end,label:current.label,sales:current.value,priorSales:prior.value}:null;
   const cash=last(series('cf','free cash flow'));
   const fcf=year&&cash?.end===year.end&&fin(cash.value)&&fin(year.value)&&year.value>0?
     {cash:cash.value,sales:year.value,end:year.end,label:year.label}:null;
@@ -42,7 +42,8 @@ export type IndiaChartInputs=ReturnType<typeof indiaChartInputs>;
 export function matchReportedCash(base:IndiaChartInputs,candidate:IndiaChartInputs) {
   if (!base.checkCash || !candidate.fcf || !candidate.growth || !base.growth ||
     base.basis!==candidate.basis || base.growth.end!==candidate.growth.end ||
-    base.growth.value!==candidate.growth.value || base.checkCash.end!==candidate.fcf.end ||
+    base.growth.value!==candidate.growth.value || base.growth.sales!==candidate.growth.sales ||
+    base.growth.priorSales!==candidate.growth.priorSales || base.checkCash.end!==candidate.fcf.end ||
     base.checkCash.sales!==candidate.fcf.sales) return base;
   return {...base,fcf:candidate.fcf,checkCash:null};
 }
