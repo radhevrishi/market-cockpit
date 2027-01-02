@@ -1490,7 +1490,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
               <CallLink market={sym.m} ticker={sym.t} embedded defaultOpen/>
             </ReviewBoundary>}
           </div>}
-          {sym && !commodityChart && sym.x!=='BSE' && <ChartFigures key={selectedReview} ticker={sym.t} market={sym.m} snapshotRow={symRow} cashBasis={labMarket==='IN'?filingCached?.indiaChart?.basis:undefined} onCheckRule={!listFull&&labMarket==='IN'&&filingCached?.indiaChart?.checkCash?checkRule:undefined} stats={[dayChange, ...fundamentals]} loading={filingCached === undefined} />}
+          {sym && !commodityChart && sym.x!=='BSE' && <ChartFigures key={selectedReview} ticker={sym.t} market={sym.m} snapshotRow={symRow} cashBasis={labMarket==='IN'?filingCached?.indiaChart?.basis:undefined} onRetryFilings={filingCached===false?()=>setChartFilings(prev=>{const next={...prev};delete next[labKey];return next}):undefined} onCheckRule={!listFull&&labMarket==='IN'&&filingCached?.indiaChart?.checkCash?checkRule:undefined} stats={[dayChange, ...fundamentals]} loading={filingCached === undefined} />}
           {sym && !commodityChart && sym.x!=='BSE' && <ReviewBoundary label="Brief" key={"brief:"+selectedReview}><CompanyBrief market={sym.m} ticker={sym.t} /></ReviewBoundary>}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym || commodityChart} className="mc-cc-details">
           {detailsOpen && sym && !commodityChart && <>
@@ -1650,9 +1650,10 @@ const CC_CSS = `
 .mc-cc-charts > #mc-cc-calls { flex: none; min-width: 0; }
 .mc-cc-charts .mc-mgrid { flex: 1 0 auto; min-height: min(620px, 76vh); }
 .mc-cc-chart-fund .mc-cc-stat { flex-direction: row; align-items: baseline; gap: 5px; border: 0; padding: 0 8px 0 0; min-width: 0; }
-.mc-cc-chart-fund .mc-cc-stat i { text-transform: none; font-size: 12px; letter-spacing: 0; }
+.mc-cc-chart-fund .mc-cc-label { color:var(--mc-text-3); font-style:normal; text-transform: none; font-size: 12px; letter-spacing: 0; }
 .mc-cc-chart-fund .mc-cc-cash-pair { display: inline-flex; align-items: baseline; flex-wrap: wrap; max-width: 100%; gap: 4px; background: transparent; padding: 0; color: var(--mc-info); border: 0; cursor: pointer; font: inherit; }
-.mc-cc-cash-pair:hover i, .mc-cc-cash-pair[aria-expanded=true] i { text-decoration: underline; text-underline-offset: 3px; }
+.mc-cc-chart-fund .mc-cc-cash-pair:is(:hover,:focus-visible,[aria-expanded=true]) { text-decoration:none; background:var(--mc-bg-2); border-radius:4px; }
+.mc-cc-chart-fund .mc-cc-gap { color:var(--mc-text-3); font-size:11px; font-variant-numeric:tabular-nums; }
 .mc-cc-chart-fund .mc-cc-cash-pair .mc-cc-stat { flex-wrap: wrap; padding-right: 0; }
 .mc-cc-cash-pair .mc-cc-stat:first-child { margin-right: 6px; }
 .mc-cc-cash-pair .mc-cc-stat b { white-space: normal; overflow-wrap: anywhere; }

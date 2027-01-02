@@ -88,3 +88,13 @@ test('KMEW relative canonical accepted only on exactly matching symbol and accou
   assert.ok(!sameCashPage(html+html,url));
   assert.ok(!sameCashPage('',url));
 });
+
+test('MARSONS issuer canonical requires explicit consolidated statements with matching issuer links',()=>{
+  const url='https://www.screener.in/company/MARSONS/consolidated/';
+  const html='<link rel="canonical" href="https://www.screener.in/company/MARSONS/"><div data-consolidated="true" id="company-info"></div>'+
+    ['quarters','profit-loss','cash-flow'].map(id=>'<section id="'+id+'"><p>Consolidated Figures in Rs. Crores / <a href="/company/MARSONS/#'+id+'">View Standalone</a></p><table></table></section>').join('');
+  assert.ok(sameCashPage(html,url));
+  for(const bad of [html.replace('true','false'),html.replace('Standalone','Consolidated'),html.replace('MARSONS/#cash-flow','OTHER/#cash-flow'),
+    html.replace('Consolidated Figures','Standalone Figures'),html.replace('MARSONS','OTHER'),html+html])
+    assert.equal(sameCashPage(bad,url),false);
+});

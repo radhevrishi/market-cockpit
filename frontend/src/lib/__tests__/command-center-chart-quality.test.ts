@@ -120,3 +120,29 @@ test('MBAPL Sep 2026 uses reported FY cash instead of the investing cash proxy',
   assert.equal(check({...candidate,fcf:{...candidate.fcf!,cash:0}}).rule.v,'58.9%');
   for(const sales of [-10,0,NaN])assert.equal(check({...candidate,fcf:{...candidate.fcf!,sales}}).rule.v,'—');
 });
+
+test('KARAMTARA pairs the two September quarters despite the missing December column',()=>{
+  const data=rows('quarters',[['','Jun 2025','Sep 2025','Mar 2026','Jun 2026','Sep 2026'],['Sales',918,1017,1257,1581,1647]])+
+    rows('profit-loss',[['','Mar 2025','Mar 2026'],['Sales',3158,4312]])+
+    rows('cash-flow',[['','Mar 2025','Mar 2026'],['Free Cash Flow',-221,-247]]);
+  const earlier=india(data.replace('Free Cash Flow','Other')).indiaChart!;
+  const verified=india(data).indiaChart!;
+  assert.equal(earlier.growth?.value,61.9);
+  assert.equal(earlier.checkCash?.sales,4312);
+  const score=chartQuality('IN',stock(),{rows:[],indiaChart:matchReportedCash(earlier,verified)},now).rule;
+  assert.equal(score.v,'56.2%');assert.equal(score.ruleGap,16.2);
+  for(const broken of [data.replace('Jun 2025','Mar 2025'),data.replace('Jun 2026','May 2026'),
+    data.replace('Sep 2025','Sep 2025 (S)'),data.replace('Mar 2026','Sep 2025'),data.replace('Sep 2026','Dec 2026')]){
+    assert.equal(india(broken).indiaChart?.growth,null);
+  }
+  assert.equal(chartQuality('IN',stock(),india(data.replace('Free Cash Flow','Other')),now).rule.ruleIssue,'FCF unavailable');
+});
+
+test('Rule of 40 distinguishes rounded zero cash, missing data and a real miss',()=>{
+  const marsons=india(source.replace('135</td>','162</td>').replace('50</td></tr></section><section id="ratios"','-0</td></tr></section><section id="ratios"'));
+  const check=chartQuality('IN',stock(),marsons,now).rule;
+  assert.match(check.tip!,/rounded to ₹0/);
+  assert.equal(check.v,'62.0%');
+  assert.equal(chartQuality('IN',stock(),india(source.replace('135</td>','120</td>')),now).rule.ruleGap,-10);
+  assert.equal(chartQuality('IN',stock({cpN:'lender'}),india(),now).rule.ruleIssue,'Not comparable');
+});

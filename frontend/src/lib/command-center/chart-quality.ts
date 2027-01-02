@@ -80,7 +80,8 @@ export function chartQuality(m:'IN'|'US',row:ScreenRow|null,filings:ChartFilingF
   if (m==='IN') {
     if (reported&&fin(reported.cash)&&fin(reported.sales)&&reported.sales>0&&current(reported.end)) {
       margin=100*reported.cash/reported.sales;
-      note='Free cash flow ₹'+amount(reported.cash)+' Cr ÷ sales ₹'+amount(reported.sales)+' Cr · FY ended '+reported.label;
+      note='Free cash flow ₹'+amount(reported.cash)+' Cr ÷ sales ₹'+amount(reported.sales)+' Cr · FY ended '+reported.label+
+        (reported.cash===0?' · Cash flow is rounded to ₹0 Cr at source':'');
     }
   } else if (fin(row?.fcfmT)&&aligned(row.fcfmTAt)) {
     margin=row.fcfmT; basis='TTM'; note='Four quarters to '+row.fcfmTAt;
@@ -102,8 +103,12 @@ export function chartQuality(m:'IN'|'US',row:ScreenRow|null,filings:ChartFilingF
       const value=ruleOf40(growth.value,margin);
       rule=value==null?missing('Rule of 40','Check the base. Quarterly growth exceeds 300% or the FCF margin lies outside ±100%.'):
         {...ratio('Rule of 40 · '+basis+' FCF',value,source+' · '+growth.label+' quarterly revenue growth YoY '+pct(growth.value)+' + '+basis+' FCF margin '+pct(margin)+' = '+pct(value)+'. '+note+'.'+(m==='IN'?' Uses the reported free cash flow line. The screener proxy includes all investing cash flows.':'')),
-          tone:value>=40?'good':value<0?'bad':undefined};
+          ruleGap:Math.round((value-40)*10)/10,tone:value>=40?'good':value<0?'bad':undefined};
     }
+  }
+  if (rule.v==='—') {
+    rule.ruleIssue=lender?'Not comparable':!fin(margin)?(growth?'FCF unavailable':'Growth & FCF unavailable'):
+      !growth||!recent(growth.end,183)?'Growth unavailable':'Check inputs';
   }
   return {de,roe,roce,rule,fcf};
 }

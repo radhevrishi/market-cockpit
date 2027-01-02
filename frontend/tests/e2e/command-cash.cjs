@@ -20,6 +20,10 @@ async function run() {
         root.render(<ChartFigures key={ticker} ticker={ticker} stats={stats} loading={loading}/>);
       };
 
+      window.displayRule=(v,ruleGap,ruleIssue)=>{
+        const stats=[{k:'Rule of 40 · FY FCF',v,ruleGap,ruleIssue,quality:true,tip:'Annual free cash flow'}];
+        root.render(<ChartFigures key="chart" ticker="TEST" stats={stats} loading={false}/>);
+      };
       window.reads=[]; window.aborts=[];
       window.selectRule=(ticker,lender=false)=>{
         const stats=[{k:'Rule of 40',v:'—',quality:true,tip:lender?'not comparable':'Checking annual cash flow'}];
@@ -104,6 +108,23 @@ async function run() {
     await p.getByText(/statement did not confirm/).waitFor();
     assert.deepEqual(await p.evaluate(()=>window.aborts),['WAIT']);
     assert.deepEqual(await p.evaluate(()=>window.reads),['WAIT','FAIL','FAIL']);
+    for(const width of [360,1366]){
+      await p.setViewportSize({width,height:800});
+      await p.evaluate(()=>window.displayRule('30.8%',-9.2));
+      const rule=p.getByRole('button',{name:/Rule of 40/});
+      await rule.getByText('30.8%',{exact:true}).waitFor();
+      await rule.getByText('9.2 pp below 40',{exact:true}).waitFor();
+      await rule.hover();
+      await rule.click();
+      assert.equal(await rule.locator('.mc-cc-label').evaluate(e=>getComputedStyle(e).textDecorationLine),'none');
+      assert.equal(await rule.locator('i, u').count(),0);
+      assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await p.evaluate(()=>window.displayRule('—',null,'FCF unavailable'));
+      await rule.getByText('FCF unavailable',{exact:true}).waitFor();
+      assert.doesNotMatch(await rule.innerText(),/30.8|9.2 pp/);
+      await p.evaluate(()=>window.displayRule('40.0%',0));
+      await rule.getByText('At 40',{exact:true}).waitFor();
+    }
     console.log('Command Center FY and 3Y conversion, loss years, missing history, keyboard and four screen widths passed');
   } finally { await browser.close(); }
 }

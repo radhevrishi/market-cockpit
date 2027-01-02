@@ -6,7 +6,23 @@ export function sameCashPage(html:string,url:string) {
   const links=(html.match(/<link\b[^>]*>/gi)??[]).filter(s=>/\srel\s*=\s*["']canonical["']/i.test(s));
   if(links.length!==1)return false;
   const href=/\shref\s*=\s*["']([^"']+)["']/i.exec(links[0])?.[1].replace(/&amp;/gi,'&');
-  return href===url||href===new URL(url).pathname;
+  const path=new URL(url).pathname;
+  if(href===url||href===path)return true;
+  // Some company pages have a single canonical company URL for BOTH
+  // statements. Require the exact issuer, an explicit consolidated flag and
+  // agreement from all three statement headers and their standalone links.
+  if(!path.endsWith('/consolidated/'))return false;
+  const issuer=path.slice(0,-'consolidated/'.length);
+  if(href!==issuer&&href!=='https://www.screener.in'+issuer)return false;
+  const infos=(html.match(/<div\b[^>]*>/gi)??[]).filter(s=>/\sid=["']company-info["']/i.test(s));
+  if(infos.length!==1||!/\sdata-consolidated=["']true["']/i.test(infos[0]))return false;
+  return ['quarters','profit-loss','cash-flow'].every(id=>{
+    const sections=html.split('id="'+id+'"');
+    if(sections.length!==2)return false;
+    const head=sections[1].slice(0,1200).split(/<table\b|<\/section>/i)[0].replace(/&amp;/gi,'&');
+    return /\bConsolidated\s+Figures\b/i.test(head)&&head.includes('href="'+issuer+'#'+id+'"')&&
+      />\s*View Standalone\s*<\/a>/i.test(head)&&!/>\s*View Consolidated/i.test(head);
+  });
 }
 
 type Read=(ticker:string,basis:string)=>Promise<IndiaChartInputs|null>;
