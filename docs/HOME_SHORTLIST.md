@@ -1,0 +1,15 @@
+# Home daily research shortlist
+
+Home owns this read-only view. The source of truth is the existing Intelligence snapshot at /api/v1/intelligence, with Home's portfolio keys, stock-screener rows, available recent India verdicts and optional call stream labels. Inventory and availability are maintained in src/lib/intelligence/inventory.ts and the snapshot source statuses. Several tabs show the same original filing. Navigation, uploads, calculators, portfolio-only actions and on-demand AI research are not additional votes. The engine cannot see uncollected events or establish management integrity. Dates reflect source records and can be tracker observation dates. This is a research queue, not a buy signal.
+
+## Reproduction
+
+Use the same market scope, snapshot time, held symbols and latest screener data. See src/lib/daily-shortlist.ts. One shared limit applies to both markets. Require a READY company without a veto, an eligible dated catalyst in the trailing three completed sessions or later through the snapshot day, and support from prices, buyers or industry. Only verified substantial guidance with an explicit label can lead. Chart repeats count once. Hold back flagged pledges, dangerous financial checks, missing prices or averages, extended setups and inconsistent latest India earnings. Partial coverage is labelled. A snapshot dated before the most recent completed session for a market is withheld there. Reopen Home to pick up a newer scheduled ranking. An unchanged catalyst can remain during its three-session window.
+
+Priority adds catalyst and strongest external points, four per additional evidence type and five for events at or since the last close date. Deduct three per warning up to nine, five for weak financial checks or negative trailing free cash flow, five for P/E above 60 or two for absent P/E, and one for missing cash margin. Use the existing score and market-qualified key for ties. These are selection rules without a calibrated probability. The reverse valuation is a five-year per-share scenario using 20× exit earnings and assumes positive trailing EPS. Check dilution separately.
+
+## Release and recovery
+
+No database, background process, AI, provider, email, alert or scheduled job added. Incremental runtime is a browser pass over the existing candidate rows and a sort of eligible names. Added egress is the static Home code on cache miss. Expanding More signals mounts existing secondary feeds. The existing Ideas tab and portfolio actions remain available.
+
+Run node --import tsx --test src/lib/__tests__/daily-shortlist.test.ts and node tests/e2e/daily-shortlist.cjs in frontend plus the standard verification suite. On production confirm the exact revision, sign in through the owner login, check the research status, inspect evidence and open All ideas. A legitimate empty state is allowed. Compare against identical snapshot times before diagnosing any mismatch. Roll back by reverting the isolated Home commit or restoring the last successful image. There is no state migration.

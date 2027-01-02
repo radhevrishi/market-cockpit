@@ -1,0 +1,11 @@
+.panel {padding: 16px 18px; border: 1px solid var(--mc-border-2,#394556); border-radius: 14px; background:var(--mc-bg-2,transparent); color:var(--mc-text-3,#91a2ba); font-size:14px; line-height:1.55; overflow-wrap:anywhere; margin:12px 0}
+.panel header {display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap}
+.panel h2 {margin:0; font-size:19px; color:var(--mc-text,#e3edf6)}
+.panel article {display:grid; grid-template-columns:minmax(155px,26%) minmax(0,1fr); gap:8px 20px; border-top:1px solid var(--mc-border-2,#394556); margin-top:12px; padding-top:12px; color:var(--mc-text-2,#cad5e1)}
+.panel article b {font-size:15px}
+.panel summary,.panel a {cursor:pointer;color:var(--mc-cyan,#42cbce); font-weight:650}
+.panel summary {width:fit-content; padding:6px 0}
+.panel a:hover {text-decoration:underline}
+.panel :focus-visible {outline:2px solid currentColor;outline-offset:3px}
+.warn {color:var(--mc-warn,#efb45e)}
+@media(max-width:680px){.panel article{grid-template-columns: minmax(0,1fr)}.panel{padding:12px}}

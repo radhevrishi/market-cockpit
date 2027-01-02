@@ -21,6 +21,8 @@ import HomeTools from './HomeTools';
 import PastDays from './PastDays';
 import { saveCopy } from '@/lib/home-copy';
 import { bookTotals, kasselDay, type HomeState } from '@/lib/home-state';
+import DailyShortlist from './DailyShortlist';
+import { dailyShortlist } from '@/lib/daily-shortlist';
 import InvestorOverview from './InvestorOverview';
 import RecentEarnings, { useRecentEarnings } from './RecentEarnings';
 import { verdictFigures, verdictHref } from '@/lib/home-verdicts';
@@ -550,6 +552,13 @@ export default function MorningBrief({ afterBook,research }: { afterBook?: React
     return show(m) && (!latest || (latest.tier === e.tier && latest.filing_date === e.filing_date && latest.conviction !== false));
   });
   // zzz1416 — the three idea cards as one list (each company once); the cards stay one click away
+  const [expandedFeeds,setExpandedFeeds] = useState(false);
+  const shortlist = useMemo(() => dailyShortlist(intel, {
+    scope: mk, now, held: held ? heldSet : null, tech, latest: filed, calls: concallX,
+    unavailable: (mk !== 'US' && gates['India book']?.ok === false) ||
+      (mk !== 'IN' && (gates['US book']?.ok === false || usDropped.length > 0)),
+    partial: mk !== 'US' && (recent.failed || !recent.data?.feedOk),
+  }), [intel,mk,now,held,heldSet,tech,filed,concallX,gates,usDropped,recent.failed,recent.data]);
   const [ideasView, setIdeasView] = useState<'one' | 'cards'>('one');
   useEffect(() => { try { if (localStorage.getItem('mc:home:ideas-view:v1') === 'cards') setIdeasView('cards'); } catch { /* */ } }, []);
   const pickIdeas = (v: 'one' | 'cards') => { setIdeasView(v); try { localStorage.setItem('mc:home:ideas-view:v1', v); } catch { /* */ } };
@@ -700,12 +709,18 @@ export default function MorningBrief({ afterBook,research }: { afterBook?: React
         </TodayActions>
         <InvestorOverview scope={mk} actions={actionItems} ready={listReady}
           incomplete={incomplete}
-          ideas={ideas} ideaAt={intel?.at} soon={soonHeld} book={book} now={now} priceAt={pxAt} complete={completeRead}
+          ideas={shortlist.picks.map(({row,sources,risk}) => ({
+            m:row.market,sym:row.ticker,score:row.score,sources,warn:risk,kinds:['catalyst']
+          }))} ideaAt={shortlist.status === 'ready' ? shortlist.at : undefined} soon={soonHeld} book={book} now={now} priceAt={pxAt} complete={completeRead}
           onActions={openActions}/>
         <nav aria-label="Home sections" id="home-sections" className={focus.nav} style={{scrollMarginTop:100}}>
           {sections.map(([key,label])=><a key={key} href={'#home-'+key} aria-current={section===key?'page':undefined}>{label}</a>)}
         </nav>
         {section==='today'&&<>
+        <DailyShortlist result={shortlist} />
+        <details className={focus.rooms} onToggle={e=>setExpandedFeeds(e.currentTarget.open)}>
+          <summary style={{cursor:'pointer',fontSize:15,fontWeight:700}}>More signals · results, moving averages, IPO VWAP and strong closes</summary>
+          {expandedFeeds && <>
         {show('IN') && <RecentEarnings feed={recent} held={heldSet} watched={ticker => mineOf(ticker) === 'watch'} />}
         <EmaReclaims scope={mk} owned={(m,t)=>heldSet.has(`${m}:${norm(t)}`)}/>
         <HomeIpoReclaims scope={mk} />
@@ -714,6 +729,9 @@ export default function MorningBrief({ afterBook,research }: { afterBook?: React
           <NavLink className={focus.link} href="/command-center?market=IN&screen=hidden:rising">Rising 50 EMA<span>→</span></NavLink>
           <NavLink className={focus.link} href="/command-center?market=IN&screen=hidden:guidance">Upgrades with little price reaction<span>→</span></NavLink>
         </div>}
+        <StrongCloses show={show} owned={(m, t) => heldSet.has(`${m}:${norm(t)}`)} />
+          </>}
+        </details>
         <SinceLast changes={since0?.changes ?? null} at={since0?.at ?? null} />
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 10 }}>
@@ -752,9 +770,6 @@ export default function MorningBrief({ afterBook,research }: { afterBook?: React
         </div>
         </>}
       </section>
-
-      {/* ── zzz1409: strong closes (owner: at the top, every day) ── */}
-      {section==='today'&&<StrongCloses show={show} owned={(m, t) => heldSet.has(`${m}:${norm(t)}`)} />}
 
       {/* ── book ── */}
       <div className={focus.section} hidden={section!=='book'}>
