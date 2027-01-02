@@ -7,7 +7,7 @@ import type { KeyStat } from './key-stats';
 import type {Cash3} from '../company-lab/cash-three';
 import {forensicLender} from '../forensic-risk';
 export type {Cash3} from '../company-lab/cash-three';
-export interface ChartStat extends KeyStat {cash3?:Cash3;quality?:boolean}
+export interface ChartStat extends KeyStat {cash3?:Cash3;quality?:boolean;ruleGap?:number;ruleIssue?:string}
 import { marketParts } from '../exchange-calendar';
 
 export interface ChartFilingFigures {

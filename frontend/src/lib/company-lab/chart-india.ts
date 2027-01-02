@@ -16,9 +16,17 @@ export function indiaChartInputs(raw:Pick<InRaw,'T'>,scope:unknown) {
   }
   const last=(xs:(Column|null)[])=>xs.at(-1);
   const a=series('a','sales','revenue'),q=series('q','sales','revenue');
-  const fy=last(a),current=last(q),prior=q.at(-5);
+  const fy=last(a),current=last(q);
+  // A missing intervening result does not invalidate two disclosed YoY
+  // endpoints. Establish quarterly cadence on both sides of any gap.
+  const priorIndex=current?q.findIndex(x=>x!=null&&stamp(current)-stamp(x)===12):-1;
+  const prior=q[priorIndex];
+  const window=priorIndex<0?[]:q.slice(priorIndex);
+  const follows=(x:typeof current,y:typeof current)=>!!x&&!!y&&stamp(y)-stamp(x)===3;
   const year=fy&&a.at(-2)&&stamp(fy)-stamp(a.at(-2)!)===12?fy:null;
-  const fullQuarter=!!current&&!!prior&&q.slice(-5).every((x,i)=>x&&stamp(x)-stamp(prior)===i*3);
+  const fullQuarter=!!current&&!!prior&&window.length>=3&&window.length<=5&&
+    window.every((x,i)=>!!x&&(!i||stamp(x)>stamp(window[i-1]!))&&(stamp(x)-stamp(prior))%3===0)&&
+    (follows(q[priorIndex-1],prior)||follows(prior,window[1]))&&follows(window.at(-2),current);
   const growth=fullQuarter&&fin(current?.value)&&fin(prior?.value)&&prior.value>0 ?
     {value:Math.round((current.value/prior.value-1)*1000)/10,end:current.end,label:current.label,sales:current.value,priorSales:prior.value}:null;
   const cash=last(series('cf','free cash flow'));

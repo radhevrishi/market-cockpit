@@ -10,7 +10,7 @@ const fyLabel = 'CFO / PAT · FY';
 const threeLabel = 'CFO / PAT · 3Y';
 
 function Metric({ stat }: { stat: ChartStat }) {
-  return <span className={`mc-cc-stat ${stat.tone ?? ''}`} title={stat.tip}><i>{stat.k}</i><b>{stat.v}</b></span>;
+  return <span className={`mc-cc-stat ${stat.tone ?? ''}`} title={stat.tip}><span className="mc-cc-label">{stat.k}</span><b>{stat.v}</b></span>;
 }
 
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -46,7 +46,7 @@ function CashDetails({ stat, loading }: { stat: ChartStat; loading: boolean }) {
 }
 
 /** Both ratios stay together. Tap or use the keyboard to check their periods and evidence. */
-export function ChartFigures({ ticker, market, snapshotRow, stats, loading, onCheckRule, cashBasis }: { ticker: string; market?:'IN'|'US'; snapshotRow?:ScreenRow|null; cashBasis?:string; stats: ChartStat[]; loading: boolean; onCheckRule?:(signal:AbortSignal)=>Promise<void> }) {
+export function ChartFigures({ ticker, market, snapshotRow, stats, loading, onCheckRule, onRetryFilings, cashBasis }: { ticker: string; market?:'IN'|'US'; snapshotRow?:ScreenRow|null; cashBasis?:string; stats: ChartStat[]; loading: boolean; onRetryFilings?:()=>void; onCheckRule?:(signal:AbortSignal)=>Promise<void> }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const [detail,setDetail]=useState<string|null>(null);
@@ -89,19 +89,27 @@ export function ChartFigures({ ticker, market, snapshotRow, stats, loading, onCh
   const cashSource=(cashBasis==='consolidated'||cashBasis==='standalone')&&/^[A-Z0-9][A-Z0-9.&-]*$/.test(ticker)
     ?'https://www.screener.in/company/'+encodeURIComponent(bareSymbol(ticker))+'/'+(cashBasis==='consolidated'?'consolidated/':'')+'#cash-flow':null;
   const pending=needsCash&&!!onCheckRule&&(cashCheck==='idle'||cashCheck==='reading');
+  const shownRule=(x:ChartStat):ChartStat=>{
+    if(x.v!=='—')return {...x,k:'Rule of 40'};
+    const v=x.ruleIssue==='Not comparable'?x.ruleIssue:loading||pending?'Checking…':
+      onRetryFilings||cashCheck==='failed'?'Load failed':x.ruleIssue??'FCF unavailable';
+    return {...x,k:'Rule of 40',v,tip:pending?'Checking reported free cash flow':x.tip};
+  };
   const fy = stats.find(x => x.k === fyLabel);
   const three = stats.find(x => x.k === threeLabel);
   return <div className="mc-cc-stats mc-cc-chart-fund" aria-label={ticker + ' chart fundamentals'}>
     {stats.map(x => {
       if (market&&metricKey(x)==='Daily change') return <Fragment key={x.k}>
         <Metric stat={x}/>
-        <span className="mc-cc-stat" data-cc-adr=""><i>ADR% · 20D</i>
+        <span className="mc-cc-stat" data-cc-adr=""><span className="mc-cc-label">ADR% · 20D</span>
           <b>{snapshotRow?<AdrValue {...adrReading(snapshotRow,market)}/>:<AdrBadge ticker={ticker} market={market} label={false}/>}</b>
         </span>
       </Fragment>;
       if (x.quality) return <button key={metricKey(x)} type="button" className="mc-cc-cash-pair mc-cc-quality" aria-expanded={focused===x}
         aria-controls={id+'-quality'} onClick={()=>{setOpen(false);setDetail(focused===x?null:metricKey(x))}}>
-        <Metric stat={x.k==='Rule of 40'&&pending?{...x,v:'Checking…',tip:'Checking reported free cash flow'}:x}/><span aria-hidden="true">{focused===x?'▴':'▾'}</span>
+        <Metric stat={metricKey(x)==='Rule of 40'?shownRule(x):x}/>
+        {x.ruleGap!=null&&<small className="mc-cc-gap">{x.ruleGap===0?'At 40':Math.abs(x.ruleGap).toFixed(1)+' pp '+(x.ruleGap>0?'above':'below')+' 40'}</small>}
+        <span aria-hidden="true">{focused===x?'▴':'▾'}</span>
       </button>;
       if (!fy || !three || (x !== fy && x !== three)) return <Metric stat={x} key={x.k} />;
       if (x === three) return null;
@@ -112,11 +120,12 @@ export function ChartFigures({ ticker, market, snapshotRow, stats, loading, onCh
       </button>;
     })}
     <section id={id+'-quality'} hidden={!focused} aria-live="polite" className="mc-cc-cash-detail">
-      {focused&&<><strong>{focused.k} · {detail==='Rule of 40'&&pending?'Checking…':focused.v}</strong><div>{focused.tip}</div>
+      {focused&&<><strong>{focused.k} · {detail==='Rule of 40'?shownRule(focused).v:focused.v}</strong><div>{focused.tip}</div>
+        {detail==='Rule of 40'&&onRetryFilings&&<button type="button" onClick={onRetryFilings}>Retry filings</button>}
         {detail==='Rule of 40'&&needsCash&&onCheckRule&&<small>
           {pending?'Checking the original cash flow table…':cashCheck==='failed'?
             <>Could not load the cash flow statement. <button type="button" onClick={()=>setRetry(x=>x+1)}>Retry</button></>:
-            'The statement did not confirm matching cash flow, annual sales and quarterly growth.'}
+            <>The statement did not confirm matching cash flow, annual sales and quarterly growth. <button type="button" onClick={()=>setRetry(x=>x+1)}>Check again</button></>}
         </small>}
         {detail==='Rule of 40'&&cashSource&&<div><a className="mc-mlink" href={cashSource} target="_blank" rel="noopener noreferrer">Cash flow statement · {cashBasis} ↗</a></div>}</>}
     </section>
