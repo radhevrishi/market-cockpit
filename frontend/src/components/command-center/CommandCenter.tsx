@@ -646,7 +646,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
   const lineNeed = useMemo(() => listed.filter(r=>!isBse(r.t)).filter(r => !marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).map(r => r.t), [listed, marketRowsByTicker,isBse]);
   const lines = useLines(lineNeed, m);
   const shortScreen = SHORT_SCREENS.has(L.screen);
-  const showTrend=!early&&!ipoScreen&&!commoditiesMode&&!shortScreen;
+  const showTrend=!ipoScreen&&!commoditiesMode&&!shortScreen&&!early;
   const trendSymbols=useMemo(()=>listed.filter(r=>!isBse(r.t)).map(r=>r.t),[listed,isBse]);
   const gated = useMemo(() => {
     const keep: ScreenRow[] = [];
