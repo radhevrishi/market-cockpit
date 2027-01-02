@@ -100,7 +100,7 @@ import {retainUsPriors} from '../guidance-board/us-targets';
 test('independently sourced earlier disclosures count once for consistency, never for delivery',()=>{
   for(const f of filings){
     const pct=f.unit==='%';
-    const c:GbChange={...sale,m:f.m as GbChange['m'],per:f.period,a:f.a as [number,number],b:f.b as [number,number],u:f.unit,pct,cur:pct?'':'$'};
+    const c:GbChange={...sale,quote:f.statement??sale.quote,m:f.m as GbChange['m'],per:f.period,a:f.a as [number,number],b:f.b as [number,number],u:f.unit,pct,cur:pct?'':'$'};
     const original={...row,t:f.t,d:f.date,src:{...row.src,u:base+f.path},ch:[c]};
     const repaired=reviewUsTargets(original);
     assert.deepEqual(repaired.ch[0].usPrior,f.prior);
@@ -129,4 +129,37 @@ test('operating loss narrowing earns no margin points',()=>{
   const a=researchFor(row,stock,today,null,today,{end:'2026-09-30',priorEnd:'2025-09-30',url:'',margin:{now:-120,prior:-880}});
   assert.equal(a.parts.find(x=>x.name==='Margin')!.points,0);
   assert.ok(a.risks.some(x=>x.includes('loss-making')));
+});
+
+test('BSEM and SLG live extracts recover a dated earlier revision only on the exact statement',()=>{
+  for(const t of ['SLG','BSEM']){
+    const f=filings.find(x=>x.t===t)!;
+    const c:GbChange={...sale,m:f.m as GbChange['m'],name:t==='SLG'?'EPS':'Sales',scope:'unspecified',basis:'UNSTATED',u:f.unit,
+      per:f.period,a:f.a as [number,number],b:f.b as [number,number],cur:t==='SLG'?'':'$',quote:f.statement};
+    const input={...row,t,d:f.date,src:{...row.src,primary:true,u:base+f.path},ch:[c]};
+    const updated=reviewUsTargets(input);
+    assert.deepEqual(reviewUsTargets(updated),updated);
+    assert.deepEqual(updated.ch[0].usPrior,f.prior);
+    assert.equal(updated.ch[0].cur,'$');
+    const before=researchFor(input,stock,today,null);
+    const after=researchFor({...input,...updated},stock,today,null);
+    assert.equal(before.known,45);
+    assert.equal(after.known,55);
+    assert.equal(after.streak,2);
+    assert.equal(after.parts.find(x=>x.name==='Delivery')?.points,null);
+    for(const patch of [{quote:'An amended statement'},{cur:'€'},{u:'B'},{per:'FY27'},{scope:'segment'},{b:[0.1,0.5]}])
+      assert.equal(reviewUsTargets({...input,ch:[{...c,...patch} as GbChange]}).ch[0].usPrior,undefined);
+    assert.equal(reviewUsTargets({...input,src:{...input.src,u:row.src.u}}).ch[0].usPrior,undefined);
+  }
+});
+test('unseen issuer needs four dollar amounts in a single year on matching EPS, never FFO',()=>{
+  const text='Increasing its 2026 net income guidance range from $1.00–$2.00 per share to $1.50–$2.25 per share.';
+  const c:GbChange={...sale,m:'EPS',name:'EPS',u:'',cur:'',b:[1,2],a:[1.5,2.25],quote:text};
+  const get=(patch:Partial<GbChange>,primary=true)=>reviewUsTargets({...row,src:{...row.src,primary},ch:[{...c,...patch}]}).ch[0];
+  assert.equal(get({}).cur,'$');
+  assert.equal(get({}).usPrior,undefined);
+  for(const quote of [text.replace('net income','FFO'),text.replace('2026','2027'),text.replace('$2.25','C$2.25'),text.replace('$1.00','$1.25')])
+    assert.equal(get({quote}).cur,'');
+  assert.equal(get({},false).cur,'');
+  assert.equal(get({basis:'NON_GAAP'}).cur,'');
 });

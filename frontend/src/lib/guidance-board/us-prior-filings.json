@@ -156,6 +156,30 @@
       "u": "https://www.sec.gov/Archives/edgar/data/1040971/000162828026049346/a26q2earningsrelease.htm",
       "quote": "increasing its 2026 net income guidance range from $(0.27)-$0.03 per share to $0.20-$0.50 per share.",
       "action": "raise"
+    },
+    "statement": "The Company is also increasing its previously announced 2026 net income guidance range from $0.20 - $0.50 per share to $0.40 - $0.60 per share."
+  },
+  {
+    "t": "BSEM",
+    "date": "2026-11-12",
+    "path": "1658678/000119312526458305/0001193125-26-458305-index.htm",
+    "period": "FY26",
+    "m": "REVENUE",
+    "a": [
+      28,
+      29
+    ],
+    "b": [
+      26,
+      29
+    ],
+    "unit": "M",
+    "statement": "BioStem now expects its revenue for full year 2026 to be in the range of $28 million to $29 million, an increase from the prior outlook of $26 million to $29 million.",
+    "prior": {
+      "d": "2026-08-12",
+      "u": "https://www.sec.gov/Archives/edgar/data/1658678/000119312526347211/bsem-ex99_1.htm",
+      "quote": "BioStem expects its revenue for full year 2026 to be in the range of $26 million to $29 million, an increase from our prior guidance of $25 million to $29 million.",
+      "action": "raise"
     }
   }
 ]

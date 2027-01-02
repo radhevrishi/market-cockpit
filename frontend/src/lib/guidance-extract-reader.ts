@@ -266,10 +266,13 @@ function refreshExtracted(): Promise<XLoad> {
   return _xInflight;
 }
 /** Cached + stale-while-revalidate wrapper (default store only; an injected io always reads directly). */
-export async function loadExtractedForUniverse(io?: ExtractIo): Promise<XLoad> {
+export async function loadExtractedForUniverse(io?: ExtractIo, options?:{waitForRefresh?:boolean}): Promise<XLoad> {
   if (io) return loadExtractedForUniverseRaw(io);
   const age = _xMemo ? Date.now() - _xMemo.at : Infinity;
   if (_xMemo && age < X_MEMO_FRESH_MS) return _xMemo.v;
+  // Reconciliation with event history must see the same extract as the
+  // company list. A failed refresh must not replace the good saved universes.
+  if(options?.waitForRefresh)return refreshExtracted();
   if (_xMemo && age < X_MEMO_MAX_MS) { void refreshExtracted().catch(() => null); return _xMemo.v; }
   const v = await refreshExtracted().catch((e: any) => ({ results: [], actuals: new Map(), coverage: { docs: 0, extracted: 0, rows: 0, lastExtractAt: null, error: String(e?.message || e).slice(0, 160) } } as XLoad));
   return v.coverage.error && _xMemo ? _xMemo.v : v;

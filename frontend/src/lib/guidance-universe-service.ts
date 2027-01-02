@@ -34,7 +34,7 @@ export interface GuServiceDeps {
   kvGet?: (key: string) => Promise<any>; kvSet?: (key: string, v: any, ttl?: number) => Promise<void>;
   seed?: unknown; now?: () => Date; useMemory?: boolean;
   /** zzz854: the events layer's verdict per company + metric + period (production: the persisted event store run through the event engine) */
-  getEventStatuses?: (now: Date) => Promise<{ statuses: GuEventStatus[]; source: string }>;
+  getEventStatuses?: (now: Date, extracted: Promise<GuExtractedIn>) => Promise<{ statuses: GuEventStatus[]; source: string }>;
   /** zzz857: AI-extracted company-document rows (production: lib/guidance-extract-reader) */
   getExtracted?: (now: Date) => Promise<GuExtractedIn>;
 }
@@ -73,12 +73,14 @@ async function buildUniverseBundle(t0: number, force: boolean, deps: GuServiceDe
   const writeStored = deps.writeStored ?? (async (m, f, n, e) => (await import('./growth-guidance-ledger')).writeGuStored(m, f, n, e));
   const getLive = deps.getLive ?? (async (n, t, f) => (await import('./growth-guidance-live')).getLiveGuidance('ALL', n, t, f) as Promise<LiveIn>);
   // zzz854: the events layer wins over the universe. When event statuses cannot be read the universe is still built (and says so in `events`).
-  const getEvents = deps.getEventStatuses ?? (deps.getLive ? (async () => ({ statuses: [] as GuEventStatus[], source: 'none (not injected)' })) : (async (n: Date) => (await import('./guidance-upgrades-reconcile')).loadEventStatuses(n)));
+  const getEvents = deps.getEventStatuses ?? (deps.getLive ? (async () => ({ statuses: [] as GuEventStatus[], source: 'none (not injected)' })) : (async (n: Date, extracted:Promise<GuExtractedIn>) => (await import('./guidance-upgrades-reconcile')).loadEventStatuses(n,extracted)));
   // zzz857: company documents read by the AI extractor. A failed read never empties the universe; it is reported in `sources`.
   const EMPTY_X: GuExtractedIn = { results: [], actuals: new Map(), coverage: { docs: 0, extracted: 0, rows: 0, lastExtractAt: null } };
-  const getX = deps.getExtracted ?? (deps.getLive ? (async () => EMPTY_X) : (async () => (await import('./guidance-extract-reader')).loadExtractedForUniverse()));
+  const getX = deps.getExtracted ?? (deps.getLive ? (async () => EMPTY_X) : (async () => (await import('./guidance-extract-reader')).loadExtractedForUniverse(undefined, {waitForRefresh:true})));
   const xP = withT(getX(now).catch((e: any) => ({ ...EMPTY_X, coverage: { ...EMPTY_X.coverage, error: String(e?.message || e).slice(0, 160) } })), 20_000, { ...EMPTY_X, coverage: { ...EMPTY_X.coverage, error: 'timed out' } });   // zzz880: was 5 s (the cached read answers at once)
-  const evP = withT(getEvents(now).then((x) => ({ ...x, error: undefined as string | undefined }), (e: any) => ({ statuses: [] as GuEventStatus[], source: 'unavailable', error: String(e?.message || e).slice(0, 160) })), 6_000, { statuses: [] as GuEventStatus[], source: 'unavailable', error: 'timed out' });
+  // Share one document vintage. A cold read may take longer than the old
+  // six-second event timeout. Both paths now share the document deadline.
+  const evP = withT(getEvents(now,xP).then((x) => ({ ...x, error: undefined as string | undefined }), (e: any) => ({ statuses: [] as GuEventStatus[], source: 'unavailable', error: String(e?.message || e).slice(0, 160) })), 20_000, { statuses: [] as GuEventStatus[], source: 'unavailable', error: 'timed out' });
 
   const unavailable: string[] = [];
   const readMarket = async (market: 'IN' | 'US') => {
