@@ -206,11 +206,11 @@ async function exercise(f,s){
     const rule=panel.getByRole('button',{name:/Rule of 40/});
     const checks=()=>f.requests.filter(r=>r.params.includes('cashLine=1')&&r.params.includes('ticker=RISE'));
     // No click should be necessary. Earlier tickers can have their own check.
-    await rule.getByText('45.0%',{exact:true}).waitFor();
+    await rule.getByText('45',{exact:true}).waitFor();
     assert.equal(checks().length,1);
     await rule.click();
     await panel.getByText(/quarterly revenue growth YoY 35.0%.*10.0% = 45.0%/).waitFor();
-    assert.match(await rule.innerText(),/45.0%/);
+    assert.doesNotMatch(await rule.innerText(),/[%▾▴]|pp|FCF|FY/);
     assert.equal(await panel.getByRole('link',{name:/Cash flow statement/}).getAttribute('href'),'https://www.screener.in/company/RISE/consolidated/#cash-flow');
     await rule.click();await rule.click();
     assert.equal(checks().length,1);

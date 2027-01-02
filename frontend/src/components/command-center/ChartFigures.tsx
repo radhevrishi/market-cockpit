@@ -4,13 +4,14 @@ import type {ScreenRow} from '@/lib/screener/types';
 import {AdrBadge,AdrValue,adrReading} from '@/components/AdrBadge';
 import { Fragment, useEffect, useId, useState } from 'react';
 import { bareSymbol } from '@/lib/thesis/filing-dates';
+import { ruleScoreText } from '@/lib/command-center/key-stats';
 import type { ChartStat } from '@/lib/command-center/chart-fundamentals';
 
 const fyLabel = 'CFO / PAT · FY';
 const threeLabel = 'CFO / PAT · 3Y';
 
 function Metric({ stat }: { stat: ChartStat }) {
-  return <span className={`mc-cc-stat ${stat.tone ?? ''}`} title={stat.tip}><span className="mc-cc-label">{stat.k}</span><b>{stat.v}</b></span>;
+  return <span className={`mc-cc-stat ${stat.tone ?? ''}`} title={stat.tip}><span className="mc-cc-label">{stat.k}</span>{' '}<b>{stat.v}</b></span>;
 }
 
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -89,12 +90,13 @@ export function ChartFigures({ ticker, market, snapshotRow, stats, loading, onCh
   const cashSource=(cashBasis==='consolidated'||cashBasis==='standalone')&&/^[A-Z0-9][A-Z0-9.&-]*$/.test(ticker)
     ?'https://www.screener.in/company/'+encodeURIComponent(bareSymbol(ticker))+'/'+(cashBasis==='consolidated'?'consolidated/':'')+'#cash-flow':null;
   const pending=needsCash&&!!onCheckRule&&(cashCheck==='idle'||cashCheck==='reading');
-  const shownRule=(x:ChartStat):ChartStat=>{
-    if(x.v!=='—')return {...x,k:'Rule of 40'};
-    const v=x.ruleIssue==='Not comparable'?x.ruleIssue:loading||pending?'Checking…':
-      onRetryFilings||cashCheck==='failed'?'Load failed':x.ruleIssue??'FCF unavailable';
-    return {...x,k:'Rule of 40',v,tip:pending?'Checking reported free cash flow':x.tip};
-  };
+  // The strip shows the score only. Source periods, missing-data reasons
+  // and retries stay available on click or keyboard activation.
+  const shownRule=(x:ChartStat):ChartStat=>({
+    ...x,k:'Rule of 40',tip:undefined,v:ruleScoreText(x.v),
+  });
+  const ruleIssue=focused?.ruleIssue==='Not comparable'?focused.ruleIssue:loading||pending?'Checking…':
+    onRetryFilings||cashCheck==='failed'?'Load failed':focused?.ruleIssue??'FCF unavailable';
   const fy = stats.find(x => x.k === fyLabel);
   const three = stats.find(x => x.k === threeLabel);
   return <div className="mc-cc-stats mc-cc-chart-fund" aria-label={ticker + ' chart fundamentals'}>
@@ -108,8 +110,7 @@ export function ChartFigures({ ticker, market, snapshotRow, stats, loading, onCh
       if (x.quality) return <button key={metricKey(x)} type="button" className="mc-cc-cash-pair mc-cc-quality" aria-expanded={focused===x}
         aria-controls={id+'-quality'} onClick={()=>{setOpen(false);setDetail(focused===x?null:metricKey(x))}}>
         <Metric stat={metricKey(x)==='Rule of 40'?shownRule(x):x}/>
-        {x.ruleGap!=null&&<small className="mc-cc-gap">{x.ruleGap===0?'At 40':Math.abs(x.ruleGap).toFixed(1)+' pp '+(x.ruleGap>0?'above':'below')+' 40'}</small>}
-        <span aria-hidden="true">{focused===x?'▴':'▾'}</span>
+        {metricKey(x)!=='Rule of 40'&&<span aria-hidden="true">{focused===x?'▴':'▾'}</span>}
       </button>;
       if (!fy || !three || (x !== fy && x !== three)) return <Metric stat={x} key={x.k} />;
       if (x === three) return null;
@@ -120,7 +121,7 @@ export function ChartFigures({ ticker, market, snapshotRow, stats, loading, onCh
       </button>;
     })}
     <section id={id+'-quality'} hidden={!focused} aria-live="polite" className="mc-cc-cash-detail">
-      {focused&&<><strong>{focused.k} · {detail==='Rule of 40'?shownRule(focused).v:focused.v}</strong><div>{focused.tip}</div>
+      {focused&&<><strong>{detail==='Rule of 40'?'Rule of 40':focused.k} · {detail==='Rule of 40'?(focused.v==='—'?ruleIssue:shownRule(focused).v):focused.v}</strong><div>{focused.tip}</div>
         {detail==='Rule of 40'&&onRetryFilings&&<button type="button" onClick={onRetryFilings}>Retry filings</button>}
         {detail==='Rule of 40'&&needsCash&&onCheckRule&&<small>
           {pending?'Checking the original cash flow table…':cashCheck==='failed'?

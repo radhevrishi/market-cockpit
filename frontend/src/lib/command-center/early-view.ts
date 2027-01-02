@@ -23,9 +23,12 @@ export function earlyMatches(data:EarlyScan, filter=START){
   const floor=Date.parse(data.asOf)-(filter.days-1)*86400000;
   const rows=data.rows.filter(r=>r.mc<=filter.cap&&Date.parse(r.date)>=floor&&
     (filter.kind==='combined'?r.evidence.filter(e=>Date.parse(e.date)>=floor).length>=2:filter.kind==='all'||r.evidence.some(e=>e.kind===filter.kind&&Date.parse(e.date)>=floor))&&
-    (!q||[r.t,r.n,r.sec,...r.evidence.flatMap(x=>[x.title,x.label,x.text])].join(' ').toUpperCase().includes(q)));
+    (!q||[r.t,r.n,r.sec,...r.evidence.flatMap(x=>[x.title,x.label,x.text,x.review?.note])].join(' ').toUpperCase().includes(q)));
   const signals=rows.filter(r=>r.status==='signal').length;
-  const matches=rows.filter(r=>filter.status==='all'||r.status===filter.status);
+  const priorities=rows.filter(r=>r.research?.priority).length;
+  const clues=rows.filter(r=>r.research?.clue).length;
+  const matches=rows.filter(r=>filter.status==='all'||r.status===filter.status||
+    filter.status==='priority'&&r.research?.priority||filter.status==='clue'&&r.research?.clue);
   const recent=(a:EarlyRow,b:EarlyRow)=>b.date.localeCompare(a.date)||a.mc-b.mc||a.t.localeCompare(b.t);
   if(filter.sort==='newest')matches.sort(recent);
   if(filter.sort==='stack'){
@@ -33,5 +36,5 @@ export function earlyMatches(data:EarlyScan, filter=START){
     matches.sort((a,b)=>count(b)-count(a)||recent(a,b));
   }
   if(filter.sort==='small')matches.sort((a,b)=>a.mc-b.mc||recent(a,b));
-  return {signals,watch:rows.length-signals,matches};
+  return {signals,priorities,clues,watch:rows.length-signals,matches};
 }

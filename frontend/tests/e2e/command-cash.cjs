@@ -112,18 +112,24 @@ async function run() {
       await p.setViewportSize({width,height:800});
       await p.evaluate(()=>window.displayRule('30.8%',-9.2));
       const rule=p.getByRole('button',{name:/Rule of 40/});
-      await rule.getByText('30.8%',{exact:true}).waitFor();
-      await rule.getByText('9.2 pp below 40',{exact:true}).waitFor();
+      await rule.getByText('30.8',{exact:true}).waitFor();
+      assert.deepEqual(await rule.locator('.mc-cc-label,b').allTextContents(),['Rule of 40','30.8']);
+      assert.doesNotMatch(await rule.innerText(),/[%▾▴]|pp|FCF|FY/);
       await rule.hover();
       await rule.click();
       assert.equal(await rule.locator('.mc-cc-label').evaluate(e=>getComputedStyle(e).textDecorationLine),'none');
       assert.equal(await rule.locator('i, u').count(),0);
       assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       await p.evaluate(()=>window.displayRule('—',null,'FCF unavailable'));
-      await rule.getByText('FCF unavailable',{exact:true}).waitFor();
+      await rule.getByText('—',{exact:true}).waitFor();
       assert.doesNotMatch(await rule.innerText(),/30.8|9.2 pp/);
       await p.evaluate(()=>window.displayRule('40.0%',0));
-      await rule.getByText('At 40',{exact:true}).waitFor();
+      await rule.getByText('40',{exact:true}).waitFor();
+      assert.equal(await rule.textContent(),'Rule of 40 40');
+      for (const [raw,score] of [['-8.5%','-8.5'],['0.0%','0'],['100.0%','100']]){
+        await p.evaluate(x=>window.displayRule(x,0),raw);
+        await rule.getByText(score,{exact:true}).waitFor();
+      }
     }
     console.log('Command Center FY and 3Y conversion, loss years, missing history, keyboard and four screen widths passed');
   } finally { await browser.close(); }

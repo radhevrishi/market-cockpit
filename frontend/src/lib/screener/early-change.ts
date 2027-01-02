@@ -2,22 +2,33 @@
 // The adapter supplies a single dated company snapshot. No prices or later
 // performance enter the ranking. A signal names an event to research.
 export type EarlyKind = 'control'|'leadership'|'capital'|'product'|'capacity'|'order'|'turnaround'|'acquisition'|'credit';
+export type DocumentReview = {
+  note:string; source:string; extra?:string; original?:string; watch:boolean; first?:string;
+  subsidiary?:boolean; amount?:number; recap?:boolean; available:string;
+};
 export type EarlyEvent = {
+  review?: DocumentReview;
   date:string; title:string; text?:string|null; url?:string|null; source:string;
   primary?:boolean; kind?:string; amountCr?:number|null;
 };
 export type EarlyCompany = {
   t:string; n:string; sec?:string|null; exchange?:string;
   mc:number|null; mcAt:string|null; events:readonly EarlyEvent[];
+  includeSmallOrders?:boolean;
   advCr?:number|null; de?:number|null; plg?:number|null; fsc?:number|null; salesCr?:number|null;
 };
 export type EarlyEvidence = {
+  review?:DocumentReview;
   kind:EarlyKind; label:string; date:string; title:string; text:string;
   url:string|null; source:string; confirmed:boolean; amountCr?:number|null;
   amountFloor?:{cr:number;qualifier:'over'|'at least'|'+'};
 };
 export type EarlyRow = {
   t:string; n:string; sec?:string|null; mc:number; mcAt:string;
+  research?:{
+    priority:boolean; clue:boolean; confirmed:number; headline:string; caution:string;
+    year?:string; basis?:string; sales?:number; cfo?:number; quarter?:string; revenue?:number; eps?:number; move?:number;
+  };
   status:'signal'|'watch'; date:string; why:string; next:string; risks:string[]; evidence:EarlyEvidence[];
 };
 export const EARLY_LIMITS = { days:180, maxMcCr:5000, maxSizeAge:30, orderPct:10, capitalPct:5 } as const;
@@ -29,7 +40,7 @@ function day(value:string|null) {
   return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===value ? ms : NaN;
 }
 const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
-const clean=(s?:string|null)=>String(s??'').replace(/\s+/g,' ').trim();
+const clean=(s?:string|null)=>String(s??'').replace(/&#(?:8377|x20b9);/ig,'₹').replace(/\s+/g,' ').trim();
 const link=(v?:string|null)=>{
   try {
     const u=new URL(String(v));
@@ -83,6 +94,17 @@ function orderFloor(s:string):NonNullable<EarlyEvidence['amountFloor']>['qualifi
   if(/\b(?:crores?|crs?|lakhs?|lacs?|million|billion)\s*\+(?!\s*(?:GST|tax|duties|\d))/i.test(s))return '+';
   return undefined;
 }
+// The one amount must belong to this transaction, even if a different
+// sentence in the same press release contains the only currency sign.
+function awardValue(e:EarlyEvent,s:string){
+  const pos=s.search(/(?:₹|\bINR\b|\bRs\.?)\s*\d/i);
+  if(pos<0)return null;
+  const before=s.slice(0,pos).split(/[!?;]|\.(?:\s|$)/).pop()??'';
+  const after=s.slice(pos).replace(/^(?:₹|INR|Rs\.?)\s*[\d,.]+\s*(?:crores?|crs?|lakhs?|lacs?|million|billion)\b/i,'');
+  const related=/\b(?:orders?|contracts?|LoA|letter of award)\b(?:(?!\b(?:revenue|sales|cost|capex|income|profit|turnover|investment|budget|backlog|capital|book)\b).){0,120}$/i.test(before)
+    ||/^\s*\+?\s*(?:[\w-]+\s+){0,4}(?:orders?|contracts?)\b/i.test(after)&&/\b(?:won|received|secured|bagged|wins|bags|secures|awarded)\b[^.]{0,40}$/i.test(before);
+  return related?amount(e,s):null;
+}
 const orderNoun=/\b(?:orders?|contracts?|letter of award|LoA)\b/i;
 const capitalNoun=/\b(?:preferential|warrants?|rights issue|QIP|qualified institutions? placement|capital infusion|equity infusion|equity capital|allotment of (?:[\d,]+ )?equity shares|fresh equity|fund ?rais\w*)\b/i;
 const plant=/\b(?:plant|factory|facility|production line|capacity|manufacturing unit|commercial (?:production|operations?))\b/i;
@@ -109,7 +131,20 @@ function classify(c:EarlyCompany,e:EarlyEvent,s:string):Candidate[] {
   const primary=!!url&&!!source&&e.primary===true;
   const firm=primary&&!proposed.test(s.replace(/\bresolution plan\b/ig,'resolution'));
   function add(kind:EarlyKind,label:string,execution:boolean,material:boolean,amountCr?:number|null,amountFloor?:EarlyEvidence['amountFloor']) {
-    out.push({kind,label,date:e.date,title:clean(e.title),text:s,source:source||'Source unavailable',url,
+    const review=(kind==='order'||kind==='capacity')?e.review:undefined;
+    if(kind==='capacity'&&genericStart.test(s)&&!review)execution=false;
+    if(review?.watch){
+      execution=false;
+      label=review.recap?'Earlier announcement repeated':kind==='order'?'Letter of intent':'Operating scope to check';
+      amountCr=null;
+      amountFloor=undefined;
+    }else if(kind==='capacity'&&review){
+      label=review.subsidiary?'Subsidiary operations reported':'Production started';
+    }else if(kind==='order'&&review?.amount){
+      amountCr=review.amount;
+      material=amountCr>=(c.salesCr??c.mc!)*EARLY_LIMITS.orderPct/100;
+    }
+    out.push({kind,label,review,date:review?.first??e.date,title:clean(e.title),text:s,source:source||'Source unavailable',url,
       confirmed:firm&&execution,material:firm&&execution&&material,priority:priority[kind],amountCr,amountFloor});
   }
 
@@ -140,7 +175,7 @@ function classify(c:EarlyCompany,e:EarlyEvent,s:string):Candidate[] {
     add('leadership',firm?'Executive appointment':'Executive change to verify',true,false);
   }
 
-  if(capitalNoun.test(s)&&!/\b(?:subsidiar\w*|ESOP\w*|employee stock|bonus shares|debt conversion|conversion of (?:debt|loans?)|non[- ]cash|other than cash|dividend warrant|offer for sale|inter[- ]se)\b/i.test(s)){
+  if(capitalNoun.test(s)&&!/\b(?:monitoring agency|utili[sz]ation of (?:issue |the )?proceeds|rights issue application|application submitted|application form|statement of deviation)\b/i.test(s)&&!/\b(?:subsidiar\w*|ESOP\w*|employee stock|bonus shares|debt conversion|conversion of (?:debt|loans?)|non[- ]cash|other than cash|dividend warrant|offer for sale|inter[- ]se)\b/i.test(s)){
     const paid=/\b(?:(?:funds?|cash|money|payment|consideration|proceeds) (?:was |has been )?received|(?:received|receipt of) (?:the |new |cash |full |entire |balance |remaining |subscription |warrant |share application ){0,5}(?:funds|amount|money|payment|consideration|proceeds)|raised (?:₹|INR|Rs)|(?:capital|equity) (?:was |has been )?infused|infused (?:₹|INR|Rs))|(?:received|receipt of)\s+(?:₹|INR|Rs)/i.test(s)
       && !/\b(?:subscription applications?|applications? received|received (?:an? )?(?:offer|approval|proposal)|loan|debentures?|credit limit|proceeds (?:of|from) sale)\b/i.test(s);
     const amountCr=amount(e,s);
@@ -152,7 +187,9 @@ function classify(c:EarlyCompany,e:EarlyEvent,s:string):Candidate[] {
 
   if(!lab&&!resumed&&plant.test(s)&&!/\b(?:shutdown|closure|shut down|disruption|sale of|disposal|closed|fire at|outage|resumption|maintenance|credit facility|banking facility)\b/i.test(s)){
     const done=/\b(?:commissioned|commissions [^.!?]{1,90}(?:plant|manufacturing (?:unit|facility)|production line)|(?:fully )?operationali[sz]ed (?:its |the )?(?:manufacturing )?(?:facility|plant)|commercial (?:production|operations?) (?:has |have |was )?(?:started|commenced|begun)|(?:commenced|started|commencement of) commercial (?:production|operations?)|began production|started manufacturing)\b/i.test(s);
-    if(done||/\b(?:expansion|capacity addition|new plant|new (?:manufacturing )?facility|commissioning|new production line)\b/i.test(s))
+    const ancillary=/\b(?:captive (?:solar |wind )?(?:power|plant|energy)|(?:solar|power) (?:plant|project).{0,80}captive|(?:plant|facility) for (?:our |a |the )?(?:client|customer)|machinery (?:was |has been )?commissioned)\b/i.test(s);
+    if(ancillary)add('capacity','Project scope to verify',false,false);
+    else if(done||/\b(?:expansion|capacity addition|new plant|new (?:manufacturing )?facility|commissioning|new production line)\b/i.test(s))
       add('capacity',firm&&done
         ? subsidiary.test(s)?'Subsidiary production or commissioning reported'
           : genericStart.test(s)?'Commercial start reported · scope to verify':'Production or commissioning reported'
@@ -170,25 +207,28 @@ function classify(c:EarlyCompany,e:EarlyEvent,s:string):Candidate[] {
   const orderText=s.replace(/\border book\b/ig,'backlog');
   if(orderNoun.test(orderText)&&!/\b(?:judg\w*|tribunal|tax|GST|SEBI|customs?|excise|court|GSTIN|CGST|SGST|IGST|penal\w*|adjudication|commissioner|statutory|litigation|regulatory|appeal|contempt|penalties|impos\w*|penalty|regulator|demand notice|demand order|arbitr\w*|tender|lowest bidder|L-?1|MoU|LoI|letter of intent|subcontracted|contract labour|share purchase|awarded to (?!us\b|the company\b)|placed (?:an? )?order|purchase of shares|subsidiary|unauthori[sz]ed|show cause|workmen|criminal|arbitration|in order to|awarding of|NCLT)\b/i.test(s)){
     const win=/\b(?:secured|secures|bagged|bags|won|wins|receipt of|receiv(?:ed|es|ing)(?: of)?|been awarded|bagging of)\b[^.?!]{0,80}\b(?:orders?|contracts?|letter of award|LoA)\b|\b(?:orders?|contracts?) (?:has been |were |was )?(?:won|received|secured|awarded)\b/i.test(orderText.replace(/(\d)\.(?=\d)|\bRs\./gi,'$1'));
-    if(win){
+    const repeat=/\b(?:previous|last|prior) (?:financial |fiscal )?year\b|\b(?:previously|already|earlier) (?:announced|reported|disclosed|secured|won)\b|\b(?:execution (?:has begun|is underway)|recently received|in continuation of|progress update on)\b/i.test(s);
+    const intent=/(?:letter[\W_]*of[\W_]*intent|(?:^|[^a-z])(?:loi|l-?1(?:[\W_]*bidder)?)(?![a-z]))/i.test((url??'').split(/[?#]/)[0].replace(/%20/ig,' '));
+    if(win&&intent)add('order','Letter of intent or bid · verify award',false,false);
+    else if(win&&!repeat){
       // A consortium award is not issuer revenue. Even a supplied amount
       // may be the gross contract value rather than the member's share.
       const shared=sharedAward.test(s);
       const approximate=/\b(?:approx(?:imately)?\.?|nearly|around|about|up to|less than|under)\s*(?:₹|INR|Rs\.?)\s*\d/i.test(s);
-      const amountCr=shared||approximate?null:amount(e,s);
+      const amountCr=shared||approximate?null:awardValue(e,s);
       const qualifier=orderFloor(s);
       const floor=qualifier&&amountCr!=null?{cr:amountCr,qualifier}:undefined;
       const sales=finite(c.salesCr)&&c.salesCr>0?c.salesCr:null;
       const scale=amountCr!=null&&amountCr>=(sales??c.mc!)*EARLY_LIMITS.orderPct/100;
       const header=/\bbagging\s*\/\s*receiving of orders?\s*\/\s*contracts?\s*\.?$/i.test(s);
-      if(amountCr==null||scale||floor) add('order',
+      if(amountCr==null||scale||floor||c.includeSmallOrders) add('order',
         shared?'Joint order · issuer share unverified':firm&&!header?'Order award reported':'Order to verify',
         !header&&!shared,scale,floor?null:amountCr,floor);
     }
   }
-  if(/\b(?:swung to (?:a )?profit|turn(?:ed|s) profitable|first profitable quarter|back (?:in|to) (?:the )?(?:black|profit)|profit (?:of |after tax )?.{0,55}(?:against|versus|vs\.?|from) (?:a )?(?:net )?loss|loss to (?:a )?profit)\b/i.test(s)){
+  if(/\b(?:swung to (?:a )?profit|returned to profit|turn(?:ed|s) profitable|first profitable quarter|back (?:in|to) (?:the )?(?:black|profit)|profit (?:of |after tax )?.{0,55}(?:against|versus|vs\.?|from) (?:a )?(?:net )?loss|loss to (?:a )?profit)\b/i.test(s)){
     const growth=/\b(?:sales|revenue) (?:grew|increased|rose|up|growth) (?:by |of )?\+?[1-9]\d*(?:\.\d+)?\s*%/i.test(s);
-    const quality=!/\b(?:one[- ]off|exceptional|tax credit|asset sale|other income|write[- ]back)\b/i.test(s);
+    const quality=!/\b(?:one[- ]off|exceptional|tax credit|asset sale|sale of (?:assets?|land|property|investments?)|disposal gain|other income|write[- ]back)\b/i.test(s);
     add('turnaround',firm?'Return to profit reported':'Profit recovery to verify',true,growth&&quality);
   }
   return out;
@@ -218,6 +258,7 @@ function readCompany(c:EarlyCompany,cut:number): EarlyRow|null {
       const hold=/\b(?:resignation of (?:the )?(?:statutory )?auditors?|auditor resigned|admitted (?:to|into) (?:CIRP|insolvency)|default on (?:a )?(?:loan|debt|interest)|fraud reported)\b/i.test(s);
       if(hold)risks.push(e.date+' · '+clean(e.source)+' · '+s.slice(0,150));
       if(rating.test(s)&&worse.test(s))blocked.set('credit',e.date);
+      if(plant.test(s)&&/\b(?:suspend\w*|suspension|closure|shut ?down|halted|ceased|stoppage)\b/i.test(s))blocked.set('capacity',e.date);
       if(cancel.test(s)||setback.test(s)){
         // Without stable transaction IDs, a later adverse notice for the same
         // kind blocks promotion. Never re-use a superseded amount as live.
@@ -234,8 +275,10 @@ function readCompany(c:EarlyCompany,cut:number): EarlyRow|null {
     }
     if(cancel.test(s)||setback.test(s))continue;
     for(const a of classify(c,e,s)){
+      if(day(a.date)>cut||cut-day(a.date)>=EARLY_LIMITS.days*DAY)continue;
       // A syndicated copy, mirror or repost cannot add a second catalyst.
-      const doc=a.kind+'|'+a.url?.split('#')[0],quote=a.kind+'|'+a.text.toLowerCase();
+      const doc=a.kind+'|'+a.url?.split('#')[0],quote=a.kind+'|'+a.text.toLowerCase()+
+        (a.url&&genericStart.test(a.text)?'|'+doc:'');
       if(a.url&&seen.has(doc)||seen.has(quote))continue;
       if(a.url)seen.add(doc);
       seen.add(quote);
@@ -254,7 +297,7 @@ function readCompany(c:EarlyCompany,cut:number): EarlyRow|null {
   const signal=first.material&&!risks.length;
   const origin=first.source+' · '+first.date;
   let why=first.label;
-  if(first.kind==='order'||first.kind==='capital'){
+  if((first.kind==='order'||first.kind==='capital')&&!first.review?.watch){
     const cr=first.amountFloor?.cr??first.amountCr;
     if(cr!=null){
       const sales=first.kind==='order'&&finite(c.salesCr)&&c.salesCr>0?c.salesCr:null;
@@ -271,7 +314,7 @@ function readCompany(c:EarlyCompany,cut:number): EarlyRow|null {
   if(sharedAward.test(byKind.get('order')?.text??''))risks.push('Verify the issuer’s share of the joint venture or consortium order in the original filing');
   const facility=byKind.get('capacity')?.text;
   if(facility&&subsidiary.test(facility))risks.push('Subsidiary scope · verify ownership and consolidated impact before attributing output to the parent');
-  if(facility&&genericStart.test(facility))risks.push('Verify the facility, scale and operating entity in the original filing');
+  if(facility&&genericStart.test(facility)&&!byKind.get('capacity')?.review)risks.push('Verify the facility, scale and operating entity in the original filing');
   if(byKind.has('capital'))risks.push('Check dilution and cash actually received');
   if(byKind.has('acquisition'))risks.push('Deal completion and contribution unverified');
   if(first.kind==='credit'&&!first.confirmed)risks.push('Check the rating rationale for a possible deterioration');
@@ -285,8 +328,8 @@ function readCompany(c:EarlyCompany,cut:number): EarlyRow|null {
   }
   if(!finite(c.advCr))risks.push('Trading liquidity unknown');
   if(first.kind==='turnaround'&&first.material)why+=' · sales also grew';
-  const evidence=[...byKind.values()].map(({kind,label,date,title,text,url,source,confirmed,amountCr,amountFloor})=>
-    ({kind,label,date,title,text,url,source,confirmed,...(amountCr!=null?{amountCr}:{}),...(amountFloor?{amountFloor}:{})}));
+  const evidence=[...byKind.values()].map(({kind,label,date,title,text,url,source,confirmed,amountCr,amountFloor,review})=>
+    ({kind,label,date,title,text,url,source,confirmed,...(review?{review}:{}),...(amountCr!=null?{amountCr}:{}),...(amountFloor?{amountFloor}:{})}));
   return {t,n:clean(c.n)||t,sec:c.sec,mc:c.mc,mcAt:c.mcAt,status:signal?'signal':'watch',
     date:first.date,why:why+' · '+origin,next:first.kind==='credit'&&!first.confirmed?'Compare the old and new outlook and rating in the original before drawing a conclusion.':next[first.kind],risks:[...new Set(risks)],evidence};
 }
@@ -313,6 +356,9 @@ export function earlyChange(companies:readonly EarlyCompany[],asOf:string):Early
 }
 
 export function rankEarly(a:EarlyRow,b:EarlyRow) {
-  return Number(b.status==='signal')-Number(a.status==='signal')||
+  return Number(!!b.research?.priority)-Number(!!a.research?.priority)||
+    Number(!!b.research?.clue)-Number(!!a.research?.clue)||
+    Number(b.status==='signal')-Number(a.status==='signal')||
+    (b.research?.confirmed??0)-(a.research?.confirmed??0)||
     b.date.localeCompare(a.date)||priority[b.evidence[0].kind]-priority[a.evidence[0].kind]||a.t.localeCompare(b.t);
 }

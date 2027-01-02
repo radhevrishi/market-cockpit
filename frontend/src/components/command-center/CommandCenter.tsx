@@ -69,7 +69,7 @@ import { useCompanyFullscreen } from './useCompanyFullscreen';
 import { ChartFigures } from './ChartFigures';
 import { matchReportedCash, type IndiaChartInputs } from '@/lib/company-lab/chart-india';
 import { chartFundamentals, dayChangeStat, type ChartFilingFigures } from '@/lib/command-center/chart-fundamentals';
-import { keyStats } from '@/lib/command-center/key-stats';
+import { keyStats, ruleScoreText } from '@/lib/command-center/key-stats';
 import { CompanyBrief } from './CompanyBrief';
 import { industryKey, rankIndustries, snapshotBreadth } from '@/lib/command-center/market-context';
 import MarketContext from './MarketContext';
@@ -1543,7 +1543,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
               {stats.filter((x) => !x.g).map((x) => <span key={x.k} className={`mc-cc-stat ${x.tone || ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
             </div>
             <div className="mc-cc-stats" aria-label="Fundamentals"><span className="mc-cc-stlab" title={labLoading ? 'Reading the filings to fill the blanks…' : undefined}>Business{labLoading ? ' …' : ''}</span>
-              {stats.filter((x) => x.g === 'fund').map((x) => <span key={x.k} className={`mc-cc-stat ${x.tone || ''}${x.v === '—' ? ' na' : ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
+              {stats.filter((x) => x.g === 'fund').map((x) => <span key={x.k} className={`mc-cc-stat ${x.tone || ''}${x.v === '—' ? ' na' : ''}`} title={x.k==='Rule of 40'?undefined:x.tip}><i>{x.k}</i><b>{x.k==='Rule of 40'?ruleScoreText(x.v):x.v}</b></span>)}
             </div>
           </div>}
           </>}
@@ -1653,7 +1653,6 @@ const CC_CSS = `
 .mc-cc-chart-fund .mc-cc-label { color:var(--mc-text-3); font-style:normal; text-transform: none; font-size: 12px; letter-spacing: 0; }
 .mc-cc-chart-fund .mc-cc-cash-pair { display: inline-flex; align-items: baseline; flex-wrap: wrap; max-width: 100%; gap: 4px; background: transparent; padding: 0; color: var(--mc-info); border: 0; cursor: pointer; font: inherit; }
 .mc-cc-chart-fund .mc-cc-cash-pair:is(:hover,:focus-visible,[aria-expanded=true]) { text-decoration:none; background:var(--mc-bg-2); border-radius:4px; }
-.mc-cc-chart-fund .mc-cc-gap { color:var(--mc-text-3); font-size:11px; font-variant-numeric:tabular-nums; }
 .mc-cc-chart-fund .mc-cc-cash-pair .mc-cc-stat { flex-wrap: wrap; padding-right: 0; }
 .mc-cc-cash-pair .mc-cc-stat:first-child { margin-right: 6px; }
 .mc-cc-cash-pair .mc-cc-stat b { white-space: normal; overflow-wrap: anywhere; }

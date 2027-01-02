@@ -23,3 +23,6 @@
 .grid button small:last-child{grid-column:1/-1}
 @container(min-width:650px){.filters{grid-template-columns:2fr repeat(4,1fr)}.filters input{grid-column:auto}.grid{grid-template-columns:1fr 1fr}.grid button{border-right:1px solid var(--line)}.reason{padding:10px 14px;font-size:13px}}
 @media(max-width:1100px){.scan{flex:0 1 auto;max-height:76vh}}
+.grid button .callout{color:var(--accent);font-weight:600;margin-top:3px}
+.grid button .cash{font-weight:600}
+.scan .line button[aria-pressed=true]{border-color:var(--accent);background:var(--tint);font-weight:650}

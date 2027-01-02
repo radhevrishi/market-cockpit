@@ -1,0 +1,216 @@
+[
+  {
+    "t": "BHAGERIA",
+    "date": "2027-01-01",
+    "doc": "BHAGERIA_01012027122513_Sign-Reg_30_HACID-Commissioned.pdf",
+    "note": "Boisar started expanded H-acid production on 1 Jan. Capacity rose 400 → 500 tonnes/month (+25%) for this product. Check dispatches and selling prices before assuming sales growth.",
+    "source": "https://nsearchives.nseindia.in/corporate/BHAGERIA_01012027122513_Sign-Reg_30_HACID-Commissioned.pdf#page=1",
+    "watch": false,
+    "available": "2027-01-02"
+  },
+  {
+    "t": "FILATEX",
+    "date": "2026-12-21",
+    "doc": "FILATEX_21122026181053_FILtoSE4321122026_comm_of_prodn.pdf",
+    "note": "Dahej began yarn production on 21 Dec. Added annual capacity of 19,800 tonnes POY, 28,800 FDY and 14,400 DTY. Check utilisation and sales to external buyers before adding the volumes together.",
+    "source": "https://nsearchives.nseindia.in/corporate/FILATEX_21122026181053_FILtoSE4321122026_comm_of_prodn.pdf#page=1",
+    "watch": false,
+    "available": "2027-01-02"
+  },
+  {
+    "t": "RNBDENIMS",
+    "date": "2026-12-16",
+    "doc": "RBDENIMS_16122026184433_Regulation_30__Manufacturing_unit-RTL.pdf",
+    "note": "Subsidiary Ricon Textile started woven fabric production at Surat Unit II on 16 Dec. About ₹30 Cr invested. Check utilisation and consolidated cash generation as orders ramp up.",
+    "source": "https://nsearchives.nseindia.in/corporate/RBDENIMS_16122026184433_Regulation_30__Manufacturing_unit-RTL.pdf#page=1",
+    "watch": false,
+    "extra": "https://nsearchives.nseindia.in/corporate/RBDENIMS_16122026184433_Regulation_30__Manufacturing_unit-RTL.pdf#page=2",
+    "subsidiary": true,
+    "available": "2027-01-02"
+  },
+  {
+    "t": "NITINSPIN",
+    "date": "2026-12-01",
+    "doc": "NITINSPIN_01122026143542_INTIMATION.pdf",
+    "note": "The 1 Dec update covered captive solar plants of 33 MW and 7.83 MW. Check power cost per unit. Textile capacity was unchanged by this project.",
+    "source": "https://nsearchives.nseindia.in/corporate/NITINSPIN_01122026143542_INTIMATION.pdf#page=1",
+    "watch": true,
+    "available": "2027-01-02"
+  },
+  {
+    "t": "NITINSPIN",
+    "date": "2026-12-31",
+    "doc": "NITINSPIN_31122026160534_CAPACITY_EXPANSION.pdf",
+    "note": "Textile production started 31 Dec. New annual capacity of about 22,000 tonnes of yarn and 35 million metres of fabric is separate from the solar project. Check actual volumes and margins.",
+    "source": "https://nsearchives.nseindia.in/corporate/NITINSPIN_31122026160534_CAPACITY_EXPANSION.pdf#page=1",
+    "watch": false,
+    "extra": "https://nsearchives.nseindia.in/corporate/NITINSPIN_01012027114641_PRESS_RELEASE.pdf#page=2",
+    "available": "2027-01-02"
+  },
+  {
+    "t": "COMSYN",
+    "date": "2026-11-14",
+    "doc": "e120f9e0-c333-4f2f-8d75-e2ba853ea338.pdf",
+    "note": "Techtex started on 22 Jul. The November report repeats that event. Added 1,500 tonnes/year versus 24,530 across all units (+6.1%). Check utilisation and margins.",
+    "source": "https://nsearchives.nseindia.in/corporate/COMSYN1984_22072026183046_SEletter.pdf#page=2",
+    "watch": true,
+    "extra": "https://nsearchives.nseindia.in/corporate/COMSYN1984_14112026185328_SE_Results_Q2.pdf#page=11",
+    "recap": true,
+    "available": "2027-01-02"
+  },
+  {
+    "t": "UFLEX",
+    "date": "2026-11-12",
+    "doc": "cd65413d-4a47-4914-a1ea-54b707e8135b.pdf",
+    "note": "The Mexico subsidiary started production on 31 Jul. November repeats that launch. Capacity of 80 million bags/year needs confirmation through shipments and margin contribution.",
+    "source": "https://nsearchives.nseindia.in/corporate/DineshSharma_31072026234328_SignedUFLEXNSEBSEREG3031JUL26.pdf#page=1",
+    "watch": true,
+    "extra": "https://nsearchives.nseindia.in/corporate/DineshSharma_12112026200119_SIGNEDUFLEXNSEBSERESULTS30SEP2026.pdf#page=14",
+    "recap": true,
+    "available": "2027-01-02"
+  },
+  {
+    "t": "INTERARCH",
+    "date": "2026-11-06",
+    "doc": "c1fcaf71-7ea1-43da-8b72-14519fdbaf10.pdf",
+    "note": "Kheda began production on 5 Nov. Installed capacity rose 245,000 → 265,000 tonnes (+8.2%). Previous utilisation was 80%. Check actual output and orders before assuming incremental demand.",
+    "source": "https://nsearchives.nseindia.in/corporate/INTERARCH1983_06112026143731_IntimationunderRegulation30GujaratPhase2Production.pdf#page=1",
+    "watch": false,
+    "extra": "https://nsearchives.nseindia.in/corporate/INTERARCH1983_06112026143731_IntimationunderRegulation30GujaratPhase2Production.pdf#page=3",
+    "available": "2027-01-02"
+  },
+  {
+    "t": "SANSTAR",
+    "date": "2026-11-06",
+    "doc": "06b2759c-6927-4796-acf1-1928fcadeef2.pdf",
+    "note": "The 3 MW Kutch solar plant was already commissioned by 12 Aug. Captive power only. Compare actual savings with the estimated ₹3 Cr/year.",
+    "source": "https://nsearchives.nseindia.in/corporate/SANSTAR_12082026183312_Press_Release_120826.pdf#page=1",
+    "watch": true,
+    "extra": "https://nsearchives.nseindia.in/corporate/SANSTAR_06112026193507_Press_Release-Q2_FY_2026-27-signed.pdf#page=2",
+    "recap": true,
+    "available": "2027-01-02"
+  },
+  {
+    "t": "TPLPLASTEH",
+    "date": "2026-11-04",
+    "doc": "4a904bfc-03b3-40d2-9416-f3fc2007a965.pdf",
+    "note": "Bhuj subsidiary operations were underway by 20 Aug. The November update targets about ₹100 Cr additional annual revenue in three years. Check actual container sales.",
+    "source": "https://nsearchives.nseindia.in/corporate/TPLPLASTEH_20082026191426_Intimation_Bhuj_factory.pdf#page=1",
+    "watch": true,
+    "extra": "https://nsearchives.nseindia.in/corporate/TPLPLASTEH_04112026210152_Pressrelease04112026.pdf#page=2",
+    "recap": true,
+    "available": "2027-01-02"
+  },
+  {
+    "t": "ADROITIND",
+    "date": "2026-10-28",
+    "doc": "2a54c338-ce55-4f28-bcd4-5f99b7ae71b9.pdf",
+    "note": "₹5 Cr of machinery commissioned. New machining capacity scheduled from Q4 FY27 and forging by Q1 FY28. Check commercial output before counting a production expansion.",
+    "source": "https://nsearchives.nseindia.in/corporate/ADROIT_28102026172810_Intimation_of_Press_Release.pdf#page=3",
+    "watch": true,
+    "available": "2027-01-02"
+  },
+  {
+    "t": "EKC",
+    "date": "2026-10-26",
+    "doc": "aec9bad2-efcb-406e-b13c-bcff995b7b2b.pdf",
+    "note": "EKC Egypt began CNG cylinder dispatches by 26 Oct after announcing production on 29 Sep. Check shipped volumes and collections at the subsidiary.",
+    "source": "https://nsearchives.nseindia.in/corporate/EKC_26102026184906_EKCLintimationofEgyptDispatchofcylinders.pdf#page=1",
+    "watch": false,
+    "extra": "https://nsearchives.nseindia.in/corporate/EKC_29092026184711_EKCLIntimationofEgyptcommercialproduction.pdf#page=1",
+    "subsidiary": true,
+    "available": "2027-01-02"
+  },
+  {
+    "t": "BAJEL",
+    "date": "2026-12-31",
+    "doc": "BAJEL_31122026191053_CoverPressreleasesigned.pdf",
+    "note": "POWERGRID awarded a 400 kV line worth ₹350 Cr+ including GST, a lower bound. This is ordinary business over 21 months. Track construction milestones and margin.",
+    "source": "https://nsearchives.nseindia.in/corporate/BAJEL_31122026190652_Intimationunderreg30pressreleasesigned.pdf#page=2",
+    "watch": false,
+    "extra": "https://nsearchives.nseindia.in/corporate/BAJEL_31122026191053_CoverPressreleasesigned.pdf#page=2",
+    "available": "2027-01-02"
+  },
+  {
+    "t": "SPMLINFRA",
+    "date": "2026-12-29",
+    "doc": "SPMLINFRA_29122026081038_Press_Release.pdf",
+    "note": "POWERGRID awarded a ₹532 Cr substation EPC project including taxes. Delivery spans 33 months. Check milestone billing and collections before assuming a revenue jump.",
+    "source": "https://nsearchives.nseindia.in/corporate/SPMLINFRA_29122026102534_Cover_letter_signed-output__1_.pdf#page=2",
+    "watch": false,
+    "extra": "https://nsearchives.nseindia.in/corporate/SPMLINFRA_29122026081038_Press_Release.pdf#page=1",
+    "available": "2027-01-02"
+  },
+  {
+    "t": "PACEDIGITK",
+    "date": "2026-12-15",
+    "doc": "PACE_15122026140927_Intimation-_Press_Release.pdf",
+    "note": "Coal India’s ₹1,073.74 Cr battery project includes GST and 15 years of maintenance. First disclosed 14 Dec. Check commissioning within 11 months of award and the EPC share.",
+    "source": "https://nsearchives.nseindia.in/corporate/PACE_14122026114723_Order_Intimation-Coal_India.pdf#page=2",
+    "watch": false,
+    "extra": "https://nsearchives.nseindia.in/corporate/PACE_15122026140927_Intimation-_Press_Release.pdf#page=2",
+    "amount": 1073.74,
+    "first": "2026-12-14",
+    "available": "2027-01-02"
+  },
+  {
+    "t": "ACSTECH",
+    "date": "2026-12-14",
+    "doc": "23ecddac-5d02-45ad-a135-d2741dc24f1a.pdf",
+    "note": "₹88.19 Cr smart metering purchase order. The customer is confidential and the filing gives no completion date. Check rollout and cash collections.",
+    "source": "https://assets.stockscans.in/docs/uun1b7y74kpmk1dcrtul89ax.pdf#page=1",
+    "watch": false,
+    "extra": "https://assets.stockscans.in/docs/uun1b7y74kpmk1dcrtul89ax.pdf#page=2",
+    "available": "2027-01-02"
+  },
+  {
+    "t": "VASCONEQ",
+    "date": "2026-12-07",
+    "doc": "VASCONEQ_07122026114026_07122026LetterofIntent_HDFC_Sd.pdf",
+    "note": "HDFC Bank issued a letter of intent for ₹159 Cr excluding taxes over 36 months. Wait for a binding contract and a site start.",
+    "source": "https://nsearchives.nseindia.in/corporate/VASCONEQ_07122026114026_07122026LetterofIntent_HDFC_Sd.pdf#page=1",
+    "watch": true,
+    "extra": "https://nsearchives.nseindia.in/corporate/VASCONEQ_07122026114026_07122026LetterofIntent_HDFC_Sd.pdf#page=2",
+    "available": "2027-01-02"
+  },
+  {
+    "t": "TALBROAUTO",
+    "date": "2026-11-11",
+    "doc": "dd107b6c-c069-4e39-83ac-b065daa78da5.pdf",
+    "note": "₹1,000 Cr+ includes joint ventures over five years. On 12 Nov management said these orders were announced last fiscal year. Check execution and fresh orders.",
+    "source": "https://nsearchives.nseindia.in/corporate/TALBROAUTO_11112026142531_PressReleasesigned.pdf#page=4",
+    "watch": true,
+    "extra": "https://nsearchives.nseindia.in/corporate/TALBROAUTO_18112026112349_Transcriptmergedsigned.pdf#page=10",
+    "original": "https://nsearchives.nseindia.in/corporate/TALBROAUTO_06022026083242_Orderintimationsigned.pdf#page=2",
+    "recap": true,
+    "available": "2027-01-02"
+  },
+  {
+    "t": "OSWALPUMPS",
+    "date": "2026-10-30",
+    "doc": "02d3ab1b-0095-44c2-a4d8-4d04ba7141a0.pdf",
+    "note": "Repeat MSEDCL award for 10,000 pumps, about ₹235.92 Cr including GST. The 60-day installation clock starts on notice to proceed or work order. Check installations and collections.",
+    "source": "https://nsearchives.nseindia.in/corporate/OSWALPUMPS_30102026115715_SELetterPMKusumOPL30102026.pdf#page=2",
+    "watch": false,
+    "extra": "https://nsearchives.nseindia.in/corporate/OSWALPUMPS_30102026115715_SELetterPMKusumOPL30102026.pdf#page=3",
+    "available": "2027-01-02"
+  },
+  {
+    "t": "SRM",
+    "date": "2026-10-26",
+    "doc": "be9eb584-ec86-405c-8ad7-8d308abe2371.pdf",
+    "note": "Road ministry awarded ₹138.37 Cr to treat four landslide sites in Uttarakhand. The 18 months start on the appointed date. Check site access and milestone billing.",
+    "source": "https://nsearchives.nseindia.in/corporate/SRMCONTRACT_26102026143013_Tender_Intimations_PRESS_RELEASE_26-10-2026.pdf#page=2",
+    "watch": false,
+    "available": "2027-01-02"
+  },
+  {
+    "t": "GKENERGY",
+    "date": "2026-10-23",
+    "doc": "5f9d5256-3faa-4724-9ea6-a805b9e71d29.pdf",
+    "note": "MSEDCL awarded 14,000 pumps for ₹330.29 Cr including GST. The 60 days start on work order or notice to proceed. Check installations and collections.",
+    "source": "https://nsearchives.nseindia.in/corporate/GKENERGY_23102026125147_Intimation_sd.pdf#page=2",
+    "watch": false,
+    "available": "2027-01-02"
+  }
+]
