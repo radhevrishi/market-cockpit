@@ -178,3 +178,55 @@ test('cash paid on allotment only parses unambiguous exact rupees',()=>{
   for(const text of [s+' at Rs. 7.50',s.replace('/-',''),s.replace('37,50','37,500'),s.replace('Received','Expected')])
     assert.notEqual(one(text)?.status,'signal');
 });
+
+test('joint order values never stand in for the listed issuer share',()=>{
+  const text='Gayatri Projects wins Rs.342 crore JV contract for Bengaluru Suburban Transport Project corridor-4 works.';
+  for(const s of [text,text.replace('JV','joint-venture'),text.replace('JV','consortium'),
+    'Our consortium has been awarded a contract of ₹342 crore',
+    'We won the ₹342 crore contract jointly with another contractor']){
+    const r=earlyChange([company([event(s,{amountCr:342})],{mc:710})],asOf)[0];
+    assert.equal(r.status,'watch',s);
+    assert.equal(r.evidence[0].confirmed,false);
+    assert.equal(r.evidence[0].amountCr,undefined);
+    assert.equal(r.evidence[0].amountFloor,undefined);
+    assert.match(r.risks.join(' '),/issuer’s share/);
+    assert.doesNotMatch(r.why,/342|48\.2|market cap/);
+    assert.equal(r.evidence[0].text,s);
+  }
+  assert.equal(one(text.replace('JV ',''),{mc:710}).status,'signal');
+});
+
+test('preserve and round down disclosed order minima without claiming an exact issuer amount',()=>{
+  const text='Bajel Projects Limited Bags a Mega order worth INR 350 Cr+ for the construction of 400 kV Transmission Line';
+  const r=one(text,{mc:3000});
+  assert.equal(r.status,'signal');
+  assert.match(r.why,/₹350 Cr\+ · ≥11\.6% of market cap/);
+  assert.equal(r.evidence[0].amountCr,undefined);
+  assert.deepEqual(r.evidence[0].amountFloor,{cr:350,qualifier:'+'});
+  const over=one('Wins contract worth over Rs. 350 crore',{salesCr:3000});
+  assert.match(over.why,/over ₹350 Cr · >11\.6% of annual sales/);
+  const boundary=one('Wins order worth at least ₹350 Cr',{mc:3500});
+  assert.equal(boundary.status,'signal');
+  assert.match(boundary.why,/at least ₹350 Cr · ≥10\.0%/);
+  const low=one(text,{mc:3501});
+  assert.equal(low.status,'watch');
+  assert.match(low.why,/≥9\.9%/);
+  assert.match(low.risks.join(' '),/10% screen threshold/);
+  assert.equal(one(text.replace('Cr+','Cr'),{mc:3501}),undefined);
+  assert.equal(one(text.replace('INR','approximately INR')).status,'watch');
+  assert.equal(one(text.replace('Cr+','Cr+ JV')).status,'watch');
+  assert.equal(one(text.replace('INR','up to INR')).status,'watch');
+});
+
+test('operating announcements distinguish subsidiary scope and bare commencement headings',()=>{
+  const header='R&B Denims Limited has informed the Exchange about Commencement of commercial production/operations';
+  const generic=one(header);
+  assert.equal(generic.status,'signal');
+  assert.match(generic.risks.join(' '),/facility, scale and operating entity in the original filing/);
+  const sub=one('A wholly owned subsidiary commenced commercial production at its new plant');
+  assert.equal(sub.status,'signal');
+  assert.match(sub.why,/Subsidiary/);
+  assert.match(sub.risks.join(' '),/ownership and consolidated impact/);
+  assert.equal(one('The company commenced commercial production at its new plant').risks.length,0);
+  assert.equal(one('The subsidiary plans to start commercial production at the new plant').status,'watch');
+});

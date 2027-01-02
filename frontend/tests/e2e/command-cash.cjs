@@ -19,6 +19,20 @@ async function run() {
         const stats=chartFundamentals(null,loading?undefined:{cash3,rows});
         root.render(<ChartFigures key={ticker} ticker={ticker} stats={stats} loading={loading}/>);
       };
+
+      window.reads=[]; window.aborts=[];
+      window.selectRule=(ticker,lender=false)=>{
+        const stats=[{k:'Rule of 40',v:'—',quality:true,tip:lender?'not comparable':'Checking annual cash flow'}];
+        const onCheckRule=async signal=>{
+          window.reads.push(ticker);
+          if(ticker==='FAIL'&&window.reads.filter(t=>t==='FAIL').length===1)throw Error('offline');
+          if(ticker==='WAIT')await new Promise(resolve=>signal.addEventListener('abort',()=>{
+            window.aborts.push(ticker);
+            resolve();
+          }));
+        };
+        root.render(<ChartFigures key={ticker} ticker={ticker} stats={stats} loading={false} onCheckRule={onCheckRule}/>);
+      };
     ` },
   });
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--no-sandbox'] });
@@ -74,6 +88,22 @@ async function run() {
     assert.match(await us.innerText(), /Combined net profit over the three years is zero or negative/);
     assert.deepEqual(await us.locator('tfoot td').allTextContents(), ['80', '0']);
     assert.doesNotMatch(await us.innerText(), /NaN|Infinity|÷ 0/);
+    const select=async(t,lender=false)=>{
+      await p.evaluate(([t,lender])=>window.selectRule(t,lender),[t,lender]);
+      await p.locator('[aria-label="'+t+' chart fundamentals"]').waitFor();
+    };
+    await select('LENDER',true);
+    await p.waitForTimeout(720);
+    await select('SKIPPED');
+    await select('WAIT');
+    await p.waitForFunction(()=>window.reads.includes('WAIT'));
+    await select('FAIL');
+    await p.waitForFunction(()=>window.reads.includes('FAIL'));
+    await p.getByRole('button',{name:/Rule of 40/}).click();
+    await p.getByRole('button',{name:'Retry'}).click();
+    await p.getByText(/statement did not confirm/).waitFor();
+    assert.deepEqual(await p.evaluate(()=>window.aborts),['WAIT']);
+    assert.deepEqual(await p.evaluate(()=>window.reads),['WAIT','FAIL','FAIL']);
     console.log('Command Center FY and 3Y conversion, loss years, missing history, keyboard and four screen widths passed');
   } finally { await browser.close(); }
 }

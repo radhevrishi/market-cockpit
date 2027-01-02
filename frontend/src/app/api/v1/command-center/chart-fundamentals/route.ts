@@ -12,7 +12,9 @@ export async function GET(req: NextRequest) {
   }
   try {
     const figures = await chartFilingFigures(market, ticker, req.nextUrl.searchParams.get('cashLine')==='1');
-    return NextResponse.json({ ok: true, market, ticker, figures }, { headers: { 'Cache-Control': 'private, max-age=300' } });
+    // A cached miss could otherwise outlive a successful cash-line check.
+    const cache=figures.indiaChart?.checkCash?'private, no-store':'private, max-age=300';
+    return NextResponse.json({ ok: true, market, ticker, figures }, { headers: { 'Cache-Control': cache } });
   } catch {
     return NextResponse.json({ ok: false, error: 'Chart filings unavailable' }, { status: 503 });
   }

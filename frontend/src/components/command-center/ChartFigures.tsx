@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useState } from 'react';
+import { bareSymbol } from '@/lib/thesis/filing-dates';
 import type { ChartStat } from '@/lib/command-center/chart-fundamentals';
 
 const fyLabel = 'CFO / PAT · FY';
@@ -43,25 +44,56 @@ function CashDetails({ stat, loading }: { stat: ChartStat; loading: boolean }) {
 }
 
 /** Both ratios stay together. Tap or use the keyboard to check their periods and evidence. */
-export function ChartFigures({ ticker, stats, loading, onCheckRule }: { ticker: string; stats: ChartStat[]; loading: boolean; onCheckRule?:()=>Promise<void> }) {
+export function ChartFigures({ ticker, stats, loading, onCheckRule, cashBasis }: { ticker: string; cashBasis?:string; stats: ChartStat[]; loading: boolean; onCheckRule?:(signal:AbortSignal)=>Promise<void> }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const [detail,setDetail]=useState<string|null>(null);
-  const [cashCheck,setCashCheck]=useState<'idle'|'reading'|'done'>('idle');
+  const [cashCheck,setCashCheck]=useState<'idle'|'reading'|'done'|'failed'>('idle');
+  const [retry,setRetry]=useState(0);
   const metricKey=(x:ChartStat)=>x.k.split(' · ')[0];
   const focused=stats.find(x=>x.quality&&metricKey(x)===detail);
+  // The missing line can be checked once for a settled, visible selection.
+  // Never run this for the whole watchlist or on each keypress.
+  const needsCash=stats.some(x=>x.quality&&x.k==='Rule of 40'&&x.v==='—'&&!x.tip?.includes('not comparable'));
   useEffect(()=>{
-    if(detail!=='Rule of 40'||!onCheckRule||cashCheck!=='idle'||focused?.v!=='—'||focused.tip?.includes('not comparable'))return;
-    setCashCheck('reading');
-    void onCheckRule().catch(()=>{}).finally(()=>setCashCheck('done'));
-  },[detail,focused,onCheckRule,cashCheck]);
+    if(!needsCash||!onCheckRule)return;
+    const ctl=new AbortController();
+    let started=false;
+    let timer:ReturnType<typeof setTimeout>;
+    const schedule=()=>{
+      clearTimeout(timer);
+      if(started||document.hidden||navigator.onLine===false)return;
+      timer=setTimeout(()=>{
+        if(ctl.signal.aborted||document.hidden||navigator.onLine===false)return;
+        started=true;
+        setCashCheck('reading');
+        void onCheckRule(ctl.signal).then(()=>{
+          if(!ctl.signal.aborted)setCashCheck('done');
+        },()=>{
+          if(!ctl.signal.aborted)setCashCheck('failed');
+        });
+      },retry?0:600);
+    };
+    document.addEventListener('visibilitychange',schedule);
+    window.addEventListener('online',schedule);
+    schedule();
+    return ()=>{
+      ctl.abort();
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange',schedule);
+      window.removeEventListener('online',schedule);
+    };
+  },[needsCash,onCheckRule,retry]);
+  const cashSource=(cashBasis==='consolidated'||cashBasis==='standalone')&&/^[A-Z0-9][A-Z0-9.&-]*$/.test(ticker)
+    ?'https://www.screener.in/company/'+encodeURIComponent(bareSymbol(ticker))+'/'+(cashBasis==='consolidated'?'consolidated/':'')+'#cash-flow':null;
+  const pending=needsCash&&!!onCheckRule&&(cashCheck==='idle'||cashCheck==='reading');
   const fy = stats.find(x => x.k === fyLabel);
   const three = stats.find(x => x.k === threeLabel);
   return <div className="mc-cc-stats mc-cc-chart-fund" aria-label={ticker + ' chart fundamentals'}>
     {stats.map(x => {
       if (x.quality) return <button key={metricKey(x)} type="button" className="mc-cc-cash-pair mc-cc-quality" aria-expanded={focused===x}
         aria-controls={id+'-quality'} onClick={()=>{setOpen(false);setDetail(focused===x?null:metricKey(x))}}>
-        <Metric stat={x}/><span aria-hidden="true">{focused===x?'▴':'▾'}</span>
+        <Metric stat={x.k==='Rule of 40'&&pending?{...x,v:'Checking…',tip:'Checking reported free cash flow'}:x}/><span aria-hidden="true">{focused===x?'▴':'▾'}</span>
       </button>;
       if (!fy || !three || (x !== fy && x !== three)) return <Metric stat={x} key={x.k} />;
       if (x === three) return null;
@@ -72,8 +104,13 @@ export function ChartFigures({ ticker, stats, loading, onCheckRule }: { ticker: 
       </button>;
     })}
     <section id={id+'-quality'} hidden={!focused} aria-live="polite" className="mc-cc-cash-detail">
-      {focused&&<><strong>{focused.k} · {focused.v}</strong><div>{focused.tip}</div>
-        {detail==='Rule of 40'&&focused.v==='—'&&cashCheck!=='idle'&&<small>{cashCheck==='reading'?'Checking the original cash flow table…':'Could not confirm matching figures. The regular refresh will check again.'}</small>}</>}
+      {focused&&<><strong>{focused.k} · {detail==='Rule of 40'&&pending?'Checking…':focused.v}</strong><div>{focused.tip}</div>
+        {detail==='Rule of 40'&&needsCash&&onCheckRule&&<small>
+          {pending?'Checking the original cash flow table…':cashCheck==='failed'?
+            <>Could not load the cash flow statement. <button type="button" onClick={()=>setRetry(x=>x+1)}>Retry</button></>:
+            'The statement did not confirm matching cash flow, annual sales and quarterly growth.'}
+        </small>}
+        {detail==='Rule of 40'&&cashSource&&<div><a className="mc-mlink" href={cashSource} target="_blank" rel="noopener noreferrer">Cash flow statement · {cashBasis} ↗</a></div>}</>}
     </section>
     {loading && <small className="dim">Loading filings…</small>}
     {three && <section id={id} hidden={!open} className="mc-cc-cash-detail" aria-label={ticker + ' cash conversion'}>
