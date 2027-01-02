@@ -190,9 +190,9 @@ export async function writeEventStatuses(events: readonly GuidanceEvent[]): Prom
 }
 /**
  * Production loader for the universe: the persisted event store (both markets) run through the SAME event engine (pure), plus the optional digest.
- * Never throws; an unreadable store gives an empty list and says so in `source`.
+ * A failed shared extraction rejects so the universe can retain its saved state.
  */
-export async function loadEventStatuses(now: Date): Promise<{ statuses: GuEventStatus[]; source: string }> {
+export async function loadEventStatuses(now: Date, extracted?:Promise<import('./guidance-universe-service').GuExtractedIn>): Promise<{ statuses: GuEventStatus[]; source: string }> {
   const parts: string[] = []; let fromStore: GuEventStatus[] = []; let fromDigest: GuEventStatus[] = [];
   try {
     const [led, eng] = await Promise.all([import('./guidance-upgrades-ledger'), import('./guidance-upgrades')]);
@@ -204,11 +204,15 @@ export async function loadEventStatuses(now: Date): Promise<{ statuses: GuEventS
   // zzz857: the company documents read by the AI extractor, through the same engine (a NEW figure is first guidance -> NO_NUMBERS, never a raise)
   let fromDocs: GuEventStatus[] = [];
   try {
-    const [xr, eng] = await Promise.all([import('./guidance-extract-reader'), import('./guidance-upgrades')]);
-    const l = await xr.listExtractResults({});
+    const eng = await import('./guidance-upgrades');
+    const l = extracted
+      ? await extracted.then(x=>({results:x.results,error:x.coverage.error}))
+      : await (await import('./guidance-extract-reader')).listExtractResults({});
     if (l.results.length) { const evs = eng.buildExtractedEvents(l.results, () => ({}), now, '120D'); fromDocs = eventStatusesOf(evs); parts.push(`company documents: ${evs.length} events`); }
     else parts.push(`company documents: none${l.error ? ` (${l.error.slice(0, 60)})` : ''}`);
-  } catch (e: any) { parts.push(`company documents: failed (${String(e?.message || e).slice(0, 60)})`); }
+  } catch (e: any) {
+    if(extracted)throw Error('Could not reconcile company document guidance');
+    parts.push(`company documents: failed (${String(e?.message || e).slice(0, 60)})`); }
   try {
     const { kvGet } = await import('./kv');
     const d = await kvGet<{ statuses: GuEventStatus[] }>(EVENT_STATUS_KEY);

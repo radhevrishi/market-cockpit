@@ -105,6 +105,19 @@ export function retainUsPriors(old:readonly GbRecord[],rows:readonly GbRecord[],
   return [...byKey.values()].sort((a,b)=>b.d.localeCompare(a.d)||a.id.localeCompare(b.id)).slice(0,2000);
 }
 
+// Some release extracts provide unitless EPS even when both endpoints
+// of both ranges carry dollar signs. Require an unambiguous per-share
+// statement for this year and all four exact amounts, separately from
+// funds from operations (FFO), an adjusted figure or a currency proxy.
+function dollarEPS(r:GbRecord,c:GbChange):GbChange{
+  if(r.src.primary!==true||!secIssuer(r)||c.m!=='EPS'||c.cur!==''||c.u!==''||c.pct||!c.b||!c.quote||
+     c.review||r.review?.length||c.scope==='segment'||c.scope==='standalone'||
+     (c.basis&&!['GAAP','UNSTATED','REPORTED'].includes(c.basis)))return c;
+  const match=/^(?:(?:the company is (?:also )?)?increasing (?:its )?(?:previously announced )?)?(20\d\d) net income guidance range from \$(\d+(?:\.\d+)?)\s*[-–]\s*\$(\d+(?:\.\d+)?) per share to \$(\d+(?:\.\d+)?)\s*[-–]\s*\$(\d+(?:\.\d+)?) per share\.?$/i.exec(c.quote.trim());
+  if(!match||c.per!=='FY'+match[1].slice(-2)||!equal(c.b,[+match[2],+match[3]])||!equal(c.a,[+match[4],+match[5]]))return c;
+  return {...c,cur:'$'};
+}
+
 function earlierStatement(r:GbRecord,c:GbChange,priors:readonly GbRecord[]):UsPrior|undefined {
   const cik=secIssuer(r);
   if(!cik||r.src.primary===false||c.review||!c.b||!c.quote||c.scope==='segment'||c.scope==='standalone'||
@@ -124,7 +137,7 @@ function earlierStatement(r:GbRecord,c:GbChange,priors:readonly GbRecord[]):UsPr
   // Verified archived disclosures predating retention. The current source,
   // amounts and complete comparison must still match. No ticker-only fills.
   const item=filings.find(f=>f.t===r.t&&f.date===r.d&&archive+f.path===r.src.u&&f.period===c.per&&f.m===c.m&&
-    f.unit===c.u&&equal(c.b,f.b)&&equal(c.a,f.a)&&c.pct===(f.unit==='%')&&(c.pct||c.cur==='$'));
+    (!f.statement||f.statement===c.quote)&&f.unit===c.u&&equal(c.b,f.b)&&equal(c.a,f.a)&&c.pct===(f.unit==='%')&&(c.pct||c.cur==='$'));
   if(!item||item.prior.d>=r.d||item.prior.u.split('/')[6]!==cik||
     (c.m==='EBITDA'&&c.basis==='GAAP')||(c.m==='EPS'&&c.basis==='NON_GAAP'))return;
   return {...item.prior,action:item.prior.action==='raise'?'raise':'repeat'};
@@ -133,7 +146,8 @@ function earlierStatement(r:GbRecord,c:GbChange,priors:readonly GbRecord[]):UsPr
 export function reviewUsTargets(record:GbRecord,priors:readonly GbRecord[]=[]):GbRecord {
   const r=verify(record);
   if(r.m!=='US'||r.k!=='RAISE')return r;
-  const ch=r.ch.map(c=>{
+  const ch=r.ch.map(raw=>{
+    const c=dollarEPS(r,raw);
     const prior=earlierStatement(r,c,priors);
     if(prior)return {...c,usPrior:prior};
     if(!c.usPrior)return c;

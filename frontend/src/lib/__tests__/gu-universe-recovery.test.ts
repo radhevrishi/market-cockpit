@@ -114,3 +114,31 @@ test('future statements cannot replace a known guide before publication in each 
   assert.equal(india[0].points[0].low,40);
   assert.equal(at('2026-11-18T16:00:00Z').length,2);
 });
+
+test('event reconciliation and the company list share a single extract even when documents arrive later',async()=>{
+  const {run,writes}=service();
+  const results:import('../guidance-docs-types').GuidanceExtractResult[]=[];
+  let reads=0,seen:unknown;
+  const bundle=await run({
+    getExtracted:async()=>{
+      reads++;
+      await new Promise(resolve=>setTimeout(resolve,30));
+      return {results,actuals:new Map(),coverage:{docs:0,extracted:0,rows:0,lastExtractAt:null}};
+    },
+    getEventStatuses:async(_date,shared)=>{
+      seen=(await shared).results;
+      return {statuses:[],source:'shared'};
+    },
+  });
+  assert.equal(reads,1);
+  assert.equal(seen,results);
+  assert.equal(bundle.servedFrom,'live');
+  assert.deepEqual(writes,['IN','US',UNIVERSE_LASTGOOD_KEY]);
+  writes.length=0;
+  const retry=await run({
+    getExtracted:async()=>{throw Error('upstream unavailable')},
+    getEventStatuses:async(_date,shared)=>{await shared;return {statuses:[],source:'empty'}},
+  });
+  assert.equal(retry.servedFrom,'last_good');
+  assert.deepEqual(writes,[]);
+});
