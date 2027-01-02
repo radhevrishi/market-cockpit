@@ -180,7 +180,7 @@ export function ConvictionTable({ entries, onRemove, sort, setSort, renderMark, 
                 <td style={{ ...td, fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>
                   {e.source_url ? (
                     <a href={e.source_url} target="_blank" rel="noreferrer" style={{ color: 'var(--mc-text-2)', textDecoration: 'none', borderBottom: '1px dotted var(--mc-text-4)' }}>{e.ticker}</a>
-                  ) : e.ticker}
+                  ) : e.ticker} <AdrBadge ticker={e.ticker} market="IN"/>
                 </td>
                 <td style={{ ...td, color: 'var(--mc-text-1)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis' }}>{cbCompany(e)}{tierNowLabel(e) ? <span style={{ color: '#F59E0B', fontWeight: 700 }}> · {tierNowLabel(e)}</span> : null}</td>
                 <td style={{ ...td, color: 'var(--mc-text-3)' }}>{e.filing_date || '—'}</td>
@@ -258,6 +258,7 @@ export function ConvictionRow({ entry, onRemove, density = 'comfy', radarEntry, 
             ) : (
               <span style={{ fontWeight: 700 }}>{entry.ticker}</span>
             )}
+            <AdrBadge ticker={entry.ticker} market="IN"/>
             {/* zzz525 — one-click Stock Passport (filing link stays untouched) */}
             <span onClick={() => openPassport(entry.ticker)} title="Open Stock Passport"
               style={{ cursor: 'pointer', fontSize: 10, opacity: 0.75 }}>🪪</span>
@@ -287,7 +288,7 @@ export function ConvictionRow({ entry, onRemove, density = 'comfy', radarEntry, 
         {/* zzz254 — right-side stack: TierPill + Composite bar + PEAD bar + × */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 3 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {markBadge} <AdrBadge ticker={entry.ticker} market="IN"/>
+            {markBadge}
             <TierPill tier={entry.tier} />
             <button onClick={() => onRemove(entry.ticker)} title="Remove from Conviction Beats"
               style={{ background: 'none', border: 'none', color: 'var(--mc-text-4)', cursor: 'pointer', padding: '2px 6px', fontSize: 15, lineHeight: 1, marginLeft: 2 }}>×</button>
