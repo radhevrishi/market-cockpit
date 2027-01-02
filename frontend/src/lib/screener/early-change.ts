@@ -113,6 +113,17 @@ const control=/\b(?:change (?:in|of) (?:management )?control|transfer of control
 const executive=/\b(?:managing director|chief executive officer|whole[- ]time director|CEO|(?<![/])CMD(?![/])|executive chairman)\b/i;
 const product=/\b(?:new product|product launch|new drug|first commercial|new model|new formulation|new business line|new molecule|new market|new technology|new vertical|ANDA|drug approval|marketing authori[sz]ation)\b/i;
 const setback=/\b(?:corrigendum|rectification|clarification|amendment|revised disclosure|addendum|correction)\b/i;
+const stoppage=/\b(?:suspend\w*|suspension|closure|shut ?down|halted|ceased|discontinued|stoppage)\b/i;
+function blocksProduction(s:string){
+  if(!plant.test(s)||!(stoppage.test(s)||cancel.test(s)||setback.test(s)))return false;
+  // Remove only the unrelated phrase. A mixed notice may still report
+  // an actual shutdown, and another kind (such as an order) can still lapse.
+  const operating=s
+    .replace(/\b(?:credit|loan|banking|borrowing|overdraft|working capital) facilit(?:y|ies)\b/gi,'')
+    .replace(/\b(?:closure of (?:the )?trading window|trading window closure)\b/gi,'')
+    .replace(/\bcancell?ation of (?:a |the )?(?:customer|sales) orders?\b/gi,'');
+  return plant.test(operating)&&(stoppage.test(operating)||cancel.test(operating)||setback.test(operating));
+}
 const rating=/\b(?:credit ratings?|long[- ]term ratings?|short[- ]term ratings?|ICRA|CRISIL|CARE Ratings?|India Ratings?|IND RATINGS?|Acuite|Infomerics|Brickwork)\b/i;
 const worse=/\b(?:downgrad\w*|outlook (?:revised |changed )?(?:from positive )?to (?:stable|negative)|credit watch with negative)\b/i;
 function creditChange(s:string){
@@ -288,13 +299,12 @@ function readCompany(c:EarlyCompany,cut:number): EarlyRow|null {
         /\b(?:resignation of (?:the |our |a )?(?:statutory )?auditors?|auditor (?:has )?resigned|admitted (?:to|into) (?:CIRP|insolvency)|fraud reported)\b/i.test(s);
       if(hold)risks.push(e.date+' · '+clean(e.source)+' · '+s.slice(0,150));
       if(rating.test(s)&&worse.test(s))blocked.set('credit',e.date);
-      if(plant.test(s)&&/\b(?:suspend\w*|suspension|closure|shut ?down|halted|ceased|discontinued|stoppage)\b/i.test(s))blocked.set('capacity',e.date);
+      if(blocksProduction(s))blocked.set('capacity',e.date);
       if(cancel.test(s)||setback.test(s)){
         // Without stable transaction IDs, a later adverse notice for the same
         // kind blocks promotion. Never re-use a superseded amount as live.
         if(rating.test(s))blocked.set('credit',e.date);
         if(orderNoun.test(s))blocked.set('order',e.date);
-        if(plant.test(s))blocked.set('capacity',e.date);
         if(/\b(?:acquisition|stake|acquir\w*)\b/i.test(s))blocked.set('acquisition',e.date);
         if(control.test(s))blocked.set('control',e.date);
         if(capitalNoun.test(s))blocked.set('capital',e.date);

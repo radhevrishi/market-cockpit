@@ -1,3 +1,4 @@
+import type {BseRef} from '../command-center/bse-index';
 // zzz939 — builds the INDIA screener snapshot (server only). Free sources, no AI:
 //   1. NSE's list of listed companies (EQUITY_L.csv) — the universe (EQ + BE series);
 //   2. NSE's daily price files (sec_bhavdata_full) — close, day change, volume, open / high / low; old days are kept;
@@ -259,7 +260,7 @@ export function sameCompanyNewer(group: InRaw, parent: InRaw): boolean {
   const a = at(g, gl!), b = at(p, gl!);
   return a != null && b != null && a > 0 && b > 0 && Math.abs(a - b) <= Math.max(2, a * 0.1);
 }
-export async function readCompany(t: string): Promise<FundStore> {
+export async function readCompany(t: string, collect?: (html:string)=>void): Promise<FundStore> {
   const sym = encodeURIComponent(screenerSymbol(t));
   let last = '';
   for (const [basis, url] of [['consolidated', `https://www.screener.in/company/${sym}/consolidated/`], ['standalone', `https://www.screener.in/company/${sym}/`]] as const) {
@@ -283,6 +284,7 @@ export async function readCompany(t: string): Promise<FundStore> {
     const expQ = await sched('Expenses', 'quarters');
     const expA = await sched('Expenses', 'profit-loss');
     const otherAssets = await sched('Other Assets', 'balance-sheet');
+    collect?.(got.html);
     return { raw: rawFromHtml(got.html, { expQ, expA, otherAssets }), basis };
   }
   return { err: last || 'not read' };
@@ -315,12 +317,17 @@ async function refreshFunds(universe: string[], budgetMs: number, notes: string[
     .sort((a, b) => rank(a) - rank(b) || (age.get(b) ?? 0) - (age.get(a) ?? 0));
   const t0 = Date.now();
   const today = iso(new Date());
+  const refs:BseRef[]=[];
+  const refIndex=due.length?await import('../command-center/bse-index').catch(()=>null):null;
   let i = 0, ok = 0, bad = 0;
   const worker = async () => {
     while (i < due.length && Date.now() - t0 < budgetMs) {
       const t = due[i++];
       const prev = store.get(t);
-      const r = await readCompany(t).catch((e: any) => ({ err: String(e?.message || e).slice(0, 120) }) as FundStore);
+      const r = await readCompany(t,html=>{
+        try{if(refIndex)refs.push(...refIndex.pageReferences(t,html,new Date()));}
+        catch{ /* missing optional document links must not invalidate accounts */ }
+      }).catch((e: any) => ({ err: String(e?.message || e).slice(0, 120) }) as FundStore);
       if (r.raw) {
         ok++;
         // when did these results come out? a read that finds a newer quarter than the last read dates it (within a week)
@@ -336,6 +343,7 @@ async function refreshFunds(universe: string[], budgetMs: number, notes: string[
     }
   };
   await Promise.all([worker(), worker(), worker()]);
+  if(refIndex&&refs.length)await refIndex.saveReferences(refs).catch(()=>notes.push('BSE filing links could not be saved'));
   const have = Array.from(store.values()).filter((s) => s.raw || s.f).length;
   const legacy = universe.filter((t) => store.get(t)?.f && !store.get(t)?.raw).length;
   notes.push(`company figures (screener.in): ${ok} read this run, ${bad} could not be read, ${have} of ${universe.length} companies known, ${Math.max(0, due.length - ok - bad)} still waiting (read in the next runs)${legacy ? ` — ${legacy} of them are re-read for the new figures (ROE, ROCE, margins, TTM growth, balance-sheet ratios); until then those figures are blank` : ''}`);

@@ -5,6 +5,7 @@ import {reviewGet} from '@/lib/review-fetch';
 import {visibleUpdates} from '@/lib/visible-updates';
 import {EARLY_URL,EARLY_TITLE,earlyMatches,START,validEarly} from '@/lib/command-center/early-view';
 import type {EarlyScan} from '@/lib/screener/early-change-server';
+import {EarlyHistory} from './EarlyHistory';
 import css from './EarlyChange.module.css';
 
 export function useEarlyChange(enabled:boolean,pass?:(t:string,m:'IN',x:string)=>boolean){
@@ -57,6 +58,7 @@ export function EarlyChangePanel({scan,selected,list,pick,chart,full,toggle,copy
       <button onClick={scan.refresh} disabled={busy}>{busy?'Checking…':'Refresh'}</button>
       <button onClick={toggle}>{full?'Exit full screen':'Full screen'}</button></div>
     <div className={css.meta}>India · Small companies with a change in ownership, funding or operations. No EMA requirement.</div>
+    <EarlyHistory ticker={chosen?.t??""}/>
     {error&&<div role="alert" className={css.warning}>{error} {data&&'Showing a previous read.'}</div>}
     {!data&&!error&&<p role="status">Reading disclosures and market values…</p>}
     {data&&c&&<>
